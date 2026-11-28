@@ -27,3 +27,12 @@ test('compact payload prioritizes older relevant category totals and exact match
   assert.match(result.monthlyCategoryTotals,/2026-09\|E\|תחבורה\|667\.03/);
   assert.deepEqual(result.matchedExpenseTotals,data.matchedExpenseTotals);
 });
+test('compact provider keeps creditor notes matching the earlier conversation topic',()=>{
+  const debts=Array.from({length:20},(_,i)=>({name:`Other ${i}`,note:'unrelated'}));
+  debts.push({name:'גמח ירקות',note:'4 תפוחי אדמה'});
+  const data={debts,matchedKeywords:['גמח','ירקות']};
+  const result=JSON.parse(compactForGroq(data,'איזה מצרכים'));
+  assert.equal(result.debts[0].name,'גמח ירקות');
+  assert.equal(result.debts[0].note,'4 תפוחי אדמה');
+  assert.match(result.coverage,/partial/);
+});

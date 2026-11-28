@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { buildAiData, questionKeywords } from "./aiSummary";
 
 describe("questionKeywords", () => {
+  it('never searches for casual conversational words', () => {
+    expect(questionKeywords('מה המצב')).toEqual([]);
+    expect(questionKeywords('לא הבנתי')).toEqual([]);
+  });
   it("מסיר מילות שאלה כלליות ומוסיף צורה בלי אות שימוש", () => {
     const k = questionKeywords("כמה הוצאתי לכבוד שבת קודש החודש?");
     expect(k).toContain("שבת");
@@ -40,6 +44,12 @@ describe("buildAiData", () => {
     const out = buildAiData({ ...base, items: [], currency: "USD", omittedForeignTransactions: 2 });
     expect(out.currency).toBe("USD");
     expect(out.omittedForeignTransactions).toBe(2);
+  });
+  it('calculates today separately from the selected month and keyword matches', () => {
+    const out = buildAiData({ ...base, selected: '2026-10', items: [item('2026-11-06','today',1234),item('2026-11-05','המצב',32000)] }, 'מה המצב');
+    expect(out.todayTotals).toEqual({date:'2026-11-06',income:0,expenses:12.34,count:1});
+    expect(out.todayTransactions).toContain('today');
+    expect(out.matchedExpenseTotals).toEqual([]);
   });
 
   it("שולח פעולות החודש הנבחר בנפרד וסיכום חודשי על כל ההיסטוריה", () => {

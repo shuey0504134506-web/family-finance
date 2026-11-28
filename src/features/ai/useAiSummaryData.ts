@@ -153,7 +153,7 @@ export function useAiSummaryData(): {
             paid:
               Math.round(d.payments.reduce((a, p) => a + p.amountAgorot, 0)) /
               100,
-            note: d.note.slice(0, 80),
+            note: d.note.slice(0, 500),
           })),
         standingOrders: orders
           .filter((o) => inSpace(o, space))

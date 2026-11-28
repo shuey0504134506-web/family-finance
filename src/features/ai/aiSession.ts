@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { newId } from "../../services/ids";
 import { chatTitle } from "../../domain/aiChats";
+import { retrievalQuestion } from "../../domain/aiQuestionContext";
 import {
   askAi,
   describeAiError,
@@ -147,7 +148,7 @@ export function askInSession(
     state !== null && state.uid === uid && state.chatId === chatId;
   void (async () => {
     try {
-      const result = await askAi(q, build([...before.filter(m => m.role === 'user').slice(-3).map(m => m.text), q].join(' ')), before, {
+      const result = await askAi(q, build(retrievalQuestion(q, before)), before, {
         ...options,
         generateTitle: before.length === 0,
         onText: (partial) => {

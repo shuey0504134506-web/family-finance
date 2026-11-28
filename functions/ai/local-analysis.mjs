@@ -11,7 +11,25 @@ function analyzeInternal(summary, question, history) {
   const fmt = (n, currency = summary?.currency) => new Intl.NumberFormat('he-IL', { style: 'currency', currency: currencyCode(currency) }).format(n / 100);
   const rows = Array.isArray(summary?.monthlyTotals) ? summary.monthlyTotals.filter(r => r && /^\d{4}-\d{2}$/.test(r.month)) : [];
   const raw = String(question ?? '');
+  if (/^(?:מה (?:המצב|חדש)(?: היום)?|מה קורה(?: היום)?|עדכון יומי|מה קרה היום|what(?:'s| is) (?:new|the status)(?: today)?|how are things|daily update)[?!.\s]*$/iu.test(raw.trim())) {
+    const today = summary?.todayTotals;
+    if (!today || !/^\d{4}-\d{2}-\d{2}$/.test(today.date) || !Number.isInteger(today.count)) return 'אין בסיכום נתונים מספיקים לעדכון היומי.';
+    const income = cents(today.income), expenses = cents(today.expenses);
+    return [`העדכון להיום (${today.date}):`, `פעולות המתוארכות להיום: ${today.count}`, `הכנסות: ${fmt(income)}`, `הוצאות: ${fmt(expenses)}`, `יתרה יומית: ${fmt(income-expenses)}`].join('\n');
+  }
   const previous = Array.isArray(history) ? [...history].reverse().find(m => m?.role === 'user' && typeof m.text === 'string')?.text : '';
+  const debtQuestion = /חייב|חוב|הלווא|owe|debt/i;
+  const itemQuestion = /מצרכים|פריטים|מוצרים|ירקות|items|products|groceries/i;
+  const debtAnchor = debtQuestion.test(raw) ? raw : itemQuestion.test(raw) && !/הוצאתי|קניתי|שילמתי|spent|bought|paid/i.test(raw) && debtQuestion.test(previous ?? '') ? previous : '';
+  if (debtAnchor && itemQuestion.test(raw)) {
+    const normalized = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const query = normalized(debtAnchor);
+    const debts = (Array.isArray(summary?.debts) ? summary.debts : []).filter(d => {
+      const name = normalized(d?.name);
+      return name.length >= 3 && query.includes(name) && d.direction === 'אני חייב' && cents(d.amount) > cents(d.paid);
+    });
+    if (debts.length) return ['פירוט המצרכים לפי ההערות ברשומות הפתוחות:', ...debts.map(d => `${d.date ?? ''}: ${d.note || 'אין פירוט מצרכים'}${cents(d.paid) > 0 ? ' (בוצע תשלום חלקי; לא ידוע אילו פריטים הוחזרו)' : ''}`), 'סכום כספי אינו מעיד על כמות או על מחיר המצרכים.'].join('\n');
+  }
   const followup = /^(למה|מדוע|איך|ומה|ואיך|why|how)[?\s]*$/i.test(raw.trim());
   const q = followup && previous ? previous : raw;
   const baseMonth=summary?.selectedMonth;
