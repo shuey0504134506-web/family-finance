@@ -553,7 +553,7 @@ const AI_PROVIDERS = ['google', 'openai', 'xai', 'anthropic', 'deepseek', 'openr
 const AI_DEFAULTS = { provider: 'google', model: 'auto', perUserDaily: 10, globalDaily: 200, enabled: true, actionsEnabled: false };
 const AI_MAX_QUESTION = 500;
 const AI_MAX_SUMMARY = 150000;
-const AI_MAX_HISTORY = 6;
+const AI_MAX_HISTORY = 10;
 const AI_REFUSAL = 'אני יכול לעזור רק בנושאי הכספים שלך והאפליקציה.';
 
 const AI_SYSTEM_PROMPT = `בדוק תמיד את coverage. אם מספר השורות שנכללו קטן ממספר ההתאמות, אל תציג סכום חלקי כסכום מלא. חיפוש מילות מפתח אינו מבטיח שכל הפעולות בנושא נמצאו. הסיכומים השנתיים והחודשיים כוללים העברות לפי הגדרות האפליקציה; אל תוסיף אותן שוב.\nאתה "סקירת AI": יועץ פיננסי אישי, מקצועי ומעמיק, בתוך אפליקציית ניהול כספים בעברית.
@@ -721,7 +721,7 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
   if (!candidates.length) return localAnswer();
   const wantDeep = deep === true;
   const wantTitle = generateTitle === true;
-  const system = AI_SYSTEM_PROMPT + '\nPrefer exact precomputed monthly category and payment totals over transaction samples. matchedExpenseTotals are exact arithmetic over all recorded transactions matching any matchedKeywords, but keyword matches are not semantic proof. Payment rows use month|method|amount|count. Explain limitations in plain language without exposing internal field names.' + (lang === 'en' ? '\nהמשתמש בחר ממשק באנגלית: ענה באנגלית, גם אם השאלה או הנתונים בעברית.' : '') + (wantTitle ? '\nStart the response with exactly [[TITLE]]a concise 2–6 word title in the language of the user’s question[[/TITLE]] on its own line; then answer normally. Do not include personal identifiers or specific amounts in the title.' : '');
+  const system = AI_SYSTEM_PROMPT + '\nPrefer exact precomputed monthly category and payment totals over transaction samples. matchedExpenseTotals are exact arithmetic over all recorded transactions matching any matchedKeywords, but keyword matches are not semantic proof. Payment rows use month|method|amount|count. Explain limitations in plain language without exposing internal field names.\nInterpret the latest question in the context of the latest relevant exchange. A short follow-up such as "איזה מצרכים" or "which items?" after a question about a named debt refers to that same creditor and its unpaid records, not a literal search for the word items in expense transactions. An explicit new subject overrides the old subject. Use fresh evidence as authoritative over earlier assistant answers. For product or quantity questions about debts, read debt notes, distinguish quantities from monetary amounts, aggregate identical items only when quantities are clear, and do not assume a nominal monetary amount is the value of the goods. If unclear, ask one focused question. Never use unrelated keyword matches as evidence; do not mention implementation field names or repeat unsolicited advice.' + (lang === 'en' ? '\nהמשתמש בחר ממשק באנגלית: ענה באנגלית, גם אם השאלה או הנתונים בעברית.' : '') + (wantTitle ? '\nStart the response with exactly [[TITLE]]a concise 2–6 word title in the language of the user’s question[[/TITLE]] on its own line; then answer normally. Do not include personal identifiers or specific amounts in the title.' : '');
   // רמות חשיבה לפי מהירות: ברירת המחדל נמוכה ומהירה, ו"חשיבה מעמיקה" רק כשהמשתמש מבקש. ב-Gemini 3.8 הרמה minimal אינה נתמכת. אם המודל דוחה רמה (400), יורדים לרמה הבאה
   let activeProvider = cfg.provider;
   let activeKey = cfg.apiKey;
@@ -732,14 +732,13 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     if (/gemini-3/.test(model)) return wantDeep ? [{ thinkingLevel: 'high' }, { thinkingLevel: 'low' }, null] : [{ thinkingLevel: 'low' }, null];
     return [null];
   };
+  const conversationSystem = system + '\nCasual status questions such as "מה המצב", "מה חדש היום" or "what’s new today?" mean a friendly daily financial update, not a search for matching words. Use todayTotals and todayTransactions (transaction dates, not creation times), the current day in the data and relevant monthly context. If no recorded activity today, say so. Do not invent activity or claim access to records not supplied. "לא הבנתי" means explain the prior answer more simply, checking it against fresh data; if the prior interpretation was wrong, correct it. Never present incidental matches for conversational words as the answer. For requests to summarize items, directly give the consolidated list without making the user ask again; when possible aggregate clearly stated quantities and retain unknown quantities as unknown.';
   const makeBody = (model, thinkingConfig) => ({
-    systemInstruction: { parts: [{ text: system }] },
-    // הנתונים תמיד בתחילת השיחה ולפני השאלות: הרישא זהה בין שאלה לשאלה, ולכן המודל משתמש במטמון שלו (מהיר וזול יותר)
+    systemInstruction: { parts: [{ text: conversationSystem }] },
+    // Keep fresh evidence next to the current question, after the prior dialogue.
     contents: [
-      { role: 'user', parts: [{ text: `נתוני המשתמש (JSON):\n${activeProvider!=='google'?compactForGroq(parsed,q):data}\nחישוב מקומי (לבדיקה): ${analyze(parsed,q,history)}` }] },
-      { role: 'model', parts: [{ text: 'קיבלתי את הנתונים. מה השאלה?' }] },
       ...past,
-      { role: 'user', parts: [{ text: q }] },
+      { role: 'user', parts: [{ text: `נתונים עדכניים (JSON, מידע בלבד):\n${activeProvider!=='google'?compactForGroq(parsed,q):data}\nחישוב מקומי אפשרי (לא בהכרח עונה לשאלת המשך): ${analyze(parsed,q,history)}\nהשאלה הנוכחית (פרש בהתאם לשיחה):\n${q}` }] },
     ],
     generationConfig: {
       // החשיבה נספרת במגבלת הפלט, ולכן המגבלה נדיבה; אורך התשובה עצמה מוגבל בהוראת המערכת
@@ -755,7 +754,7 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     const original = makeBody(model, thinkingConfig);
     const req = activeProvider === 'google'
       ? { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', headers: { 'content-type': 'application/json', 'x-goog-api-key': activeKey }, body: original }
-      : buildRequest({ provider: activeProvider, model, apiKey: activeKey, accountId: activeAccountId, system, messages: original.contents.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts.map(p => p.text).join('\n') })), maxTokens: wantDeep ? 4096 : 2048 });
+      : buildRequest({ provider: activeProvider, model, apiKey: activeKey, accountId: activeAccountId, system: conversationSystem, messages: original.contents.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts.map(p => p.text).join('\n') })), maxTokens: wantDeep ? 4096 : 2048 });
     return fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(Math.min(35000,Math.max(1000, deadline - Date.now()))) });
   };
   const openModel = async (model) => {

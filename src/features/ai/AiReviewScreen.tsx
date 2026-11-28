@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { AI_QUESTION_BANK, pickQuestions } from "../../domain/aiQuestions";
+import { shouldSendOnEnter } from "../../domain/aiQuestionContext";
 import { getLang } from "../../i18n/lang";
 import { tr } from "../../i18n/translate";
 import {
@@ -291,7 +292,11 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
 
         </div>
         <form className="card ai-composer" onSubmit={onSubmit}>
-          <textarea className="input" rows={1} value={draft} maxLength={500} placeholder="שאל שאלה…" aria-label="שאלה" onChange={e => setDraft(e.target.value)} disabled={!consent || exhausted} />
+          <textarea className="input" rows={1} value={draft} maxLength={500} placeholder="שאל שאלה…" aria-label="שאלה" enterKeyHint="send" onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+            e.preventDefault();
+            if (shouldSendOnEnter(e.nativeEvent)) ask(draft);
+          }} disabled={!consent || exhausted} />
           <div className="ai-composer-actions">
             <div className="ai-thinking-picker" data-deep={deep}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 2v4M12 18v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/><circle cx="12" cy="12" r="3"/></svg>

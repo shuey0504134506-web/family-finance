@@ -67,6 +67,7 @@ const STOP_WORDS = new Set([
   "תעשה",
   "תן",
   "תני",
+  "איזה", "אילו", "סיכום", "בסך", "בסהכ", "לדוגמא", "לדוגמה", "פרט", "פרטי", "חייב", "חובות", "חוב", "which", "summary", "total", "owe", "debt",
   "הוצאת",
   "how",
   "much",
@@ -89,6 +90,7 @@ const STOP_WORDS = new Set([
 
 /** מילות מפתח מהשאלה לחיפוש בפעולות ישנות (כולל צורה בלי אות שימוש בתחילת המילה: "לשבת" -> "שבת"). */
 export function questionKeywords(question: string): string[] {
+  if (/^(?:מה (?:המצב|חדש)(?: היום)?|מה קורה(?: היום)?|עדכון יומי|מה קרה היום|לא הבנתי|לא ברור|what(?:'s| is) (?:new|the status)(?: today)?|how are things|daily update|i don.t understand)[?!.\s]*$/iu.test(question.trim())) return [];
   const words =
     question.toLowerCase().match(/[\u0590-\u05ffa-z0-9"']{3,}/g) ?? [];
   const out = new Set<string>();
@@ -158,6 +160,9 @@ export function buildAiData(
   const prevRows = sorted
     .filter((t) => t.date.startsWith(prevMonth))
     .map(line);
+  const todayItems = sorted.filter(t => t.date === input.today);
+  const todayRows = todayItems.map(line);
+  const todayTotals = { date: input.today, income: money(todayItems.filter(t => t.type === 'income').reduce((sum,t) => sum + t.amountAgorot,0)), expenses: money(todayItems.filter(t => t.type === 'expense').reduce((sum,t) => sum + t.amountAgorot,0)), count: todayItems.length };
   const keywords = questionKeywords(question);
   const matchesQuestion = (value: string) => keywords.some(k => value.toLowerCase().includes(k));
   const allMatchedOld = keywords.length
@@ -224,6 +229,8 @@ export function buildAiData(
     kind: input.scopeLabel,
     today: input.today,
     selectedMonth: input.selected,
+    todayTotals,
+    todayTransactions: todayRows.slice(0, 100).join('\n'),
     monthlyTotals: input.months.map((m) => ({
       month: m.yearMonth,
       income: money(m.incomeAgorot),
@@ -236,7 +243,7 @@ export function buildAiData(
     monthlySavingsGoal:
       input.savingsGoal === null ? null : money(input.savingsGoal),
     budgets: input.budgets,
-    debts: input.debts,
+    debts: [...input.debts].sort((a,b) => Number(matchesQuestion(String(b.name ?? ''))) - Number(matchesQuestion(String(a.name ?? '')))),
     standingOrders: input.standingOrders,
     categories: input.categories,
     matchedExpenseTotals: [...matchedByMonth].sort((a,b) => b[0].localeCompare(a[0])).map(([month, value]) => ({ month, amount: money(value.amount), count: value.count })),
@@ -261,7 +268,7 @@ export function buildAiData(
       ...head,
       selectedMonthTransactions: monthRows.slice(0, keepMonthRows).join("\n"),
       previousMonthTransactions: prevRows.slice(0, keepPrevRows).join("\n"),
-      coverage: { selectedRowsTotal: monthRows.length, selectedRowsIncluded: keepMonthRows, previousRowsTotal: prevRows.length, previousRowsIncluded: keepPrevRows, matchedOlderTotal: allMatchedOld.length, matchedOlderIncluded: keepRows, categoryTotalsTotal: categoryTotals.length, categoryTotalsIncluded: keepTotals, olderRowsAreKeywordMatchesOnly: true, yearlyTotalsIncludeConfiguredTransfers: true },
+      coverage: { todayRowsTotal: todayRows.length, todayRowsIncluded: Math.min(todayRows.length,100), selectedRowsTotal: monthRows.length, selectedRowsIncluded: keepMonthRows, previousRowsTotal: prevRows.length, previousRowsIncluded: keepPrevRows, matchedOlderTotal: allMatchedOld.length, matchedOlderIncluded: keepRows, categoryTotalsTotal: categoryTotals.length, categoryTotalsIncluded: keepTotals, olderRowsAreKeywordMatchesOnly: true, yearlyTotalsIncludeConfiguredTransfers: true },
       monthlyCategoryTotals: categoryTotals.slice(0, keepTotals).join("\n"),
       relatedOlderTransactions: rows.slice(0, keepRows).join("\n"),
     });
@@ -277,7 +284,7 @@ export function buildAiData(
   // evidence without ever truncating the JSON or changing computed amounts.
   const result = JSON.parse(json) as Record<string, unknown>;
   const omitted: string[] = [];
-  for (const field of ["largestExpensesAllTime","topMerchantsAllTime","categories","standingOrders","debts","budgets","monthlyPaymentTotals","matchedCategoryTotals","matchedExpenseTotals","yearlyTotals","monthlyTotals"] as const) {
+  for (const field of ["largestExpensesAllTime","topMerchantsAllTime","categories","standingOrders","debts","budgets","monthlyPaymentTotals","matchedCategoryTotals","matchedExpenseTotals","yearlyTotals","monthlyTotals","todayTransactions"] as const) {
     if (JSON.stringify(result).length <= AI_DATA_MAX_CHARS - 200) break;
     delete result[field];
     omitted.push(field);

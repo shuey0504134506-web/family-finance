@@ -37,11 +37,13 @@ function recordProviderFailure(candidate, status, now=Date.now()) {
   retryAfter.set(providerWide?candidate.provider:`${candidate.provider}:${candidate.model}`,now+retryMs);
 }
 function compactForGroq(data, question) {
-  const words=String(question).match(/[\p{L}\p{N}]{3,}/gu)??[];
+  const words=[...new Set([...(String(question).match(/[\p{L}\p{N}]{3,}/gu)??[]), ...(Array.isArray(data.matchedKeywords)?data.matchedKeywords.filter(w=>typeof w==='string'):[])])];
   const relevant=(value,limit)=>String(value??'').split('\n').filter(Boolean).sort((a,b)=>Number(words.some(w=>b.includes(w)))-Number(words.some(w=>a.includes(w)))).slice(0,limit).join('\n');
   const array=(value)=>Array.isArray(value)?value:[];
-  const summary={currency:['ILS','USD','EUR','GBP'].includes(data.currency)?data.currency:'ILS',omittedForeignTransactions:Number.isSafeInteger(data.omittedForeignTransactions)?Math.max(0,data.omittedForeignTransactions):0,selectedMonth:String(data.selectedMonth??'').slice(0,7),monthlyTotals:array(data.monthlyTotals).slice(-24),yearlyTotals:array(data.yearlyTotals).slice(0,10),monthlySavingsGoal:Number.isFinite(data.monthlySavingsGoal)?data.monthlySavingsGoal:null,matchedKeywords:array(data.matchedKeywords),matchedExpenseTotals:array(data.matchedExpenseTotals),budgets:array(data.budgets).slice(0,15),debts:array(data.debts).slice(0,10),coverage:'Compact fallback: matchedExpenseTotals are calculated from all recorded expense transactions using the stated keywords, not necessarily a complete semantic match. Other row lists may be partial. Never label a subtotal as complete.'};
-  const fields=['matchedCategoryTotals','monthlyCategoryTotals','monthlyPaymentTotals','selectedMonthTransactions','previousMonthTransactions','relatedOlderTransactions'];
+  const score=(d)=>words.reduce((n,w)=>n+Number(String(d?.name??'').includes(w)),0);
+  const summary={currency:['ILS','USD','EUR','GBP'].includes(data.currency)?data.currency:'ILS',omittedForeignTransactions:Number.isSafeInteger(data.omittedForeignTransactions)?Math.max(0,data.omittedForeignTransactions):0,selectedMonth:String(data.selectedMonth??'').slice(0,7),monthlyTotals:array(data.monthlyTotals).slice(-24),yearlyTotals:array(data.yearlyTotals).slice(0,10),monthlySavingsGoal:Number.isFinite(data.monthlySavingsGoal)?data.monthlySavingsGoal:null,matchedKeywords:array(data.matchedKeywords),matchedExpenseTotals:array(data.matchedExpenseTotals),budgets:array(data.budgets).slice(0,15),debts:[...array(data.debts)].sort((a,b)=>score(b)-score(a)).slice(0,10),coverage:'Compact fallback: matchedExpenseTotals are calculated from all recorded expense transactions using the stated keywords, not necessarily a complete semantic match. Debt and other row lists may be partial. Never label a subtotal as complete.'};
+  if (data.todayTotals && typeof data.todayTotals === 'object') summary.todayTotals = data.todayTotals;
+  const fields=['todayTransactions','matchedCategoryTotals','monthlyCategoryTotals','monthlyPaymentTotals','selectedMonthTransactions','previousMonthTransactions','relatedOlderTransactions'];
   for(const field of fields) {
     const rows=relevant(data[field],field.includes('CategoryTotals')?150:field==='monthlyPaymentTotals'?60:15).split('\n').filter(Boolean);
     const kept=[];
