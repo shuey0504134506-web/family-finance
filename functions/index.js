@@ -703,6 +703,13 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
   const { question, summary, history, deep, lang, remoteConsent, consentVersion, generateTitle } = request.data ?? {};
   const q = cleanText(question, AI_MAX_QUESTION);
   if (!q) throw new HttpsError('invalid-argument', 'יש לכתוב שאלה.');
+  const { calculateQuestion } = await import('./ai/calculator.mjs');
+  const arithmetic = calculateQuestion(q, lang);
+  if (arithmetic !== null) {
+    const u = await db.collection('aiUsage').doc(uid).get();
+    const used = u.exists && u.data().day === dayKey(Date.now()) ? Number(u.data().count) || 0 : 0;
+    return { answer: arithmetic, source: 'local', title: lang === 'en' ? 'Calculation' : 'חישוב', remaining: Math.max(0,cfg.perUserDaily-used), limit: cfg.perUserDaily };
+  }
   const data = cleanText(typeof summary === 'string' ? summary : JSON.stringify(summary ?? {}), AI_MAX_SUMMARY);
   const past = (Array.isArray(history) ? history : [])
     .filter((m) => m && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string')
@@ -733,8 +740,9 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     return [null];
   };
   const conversationSystem = system + '\nCasual status questions such as "מה המצב", "מה חדש היום" or "what’s new today?" mean a friendly daily financial update, not a search for matching words. Use todayTotals and todayTransactions (transaction dates, not creation times), the current day in the data and relevant monthly context. If no recorded activity today, say so. Do not invent activity or claim access to records not supplied. "לא הבנתי" means explain the prior answer more simply, checking it against fresh data; if the prior interpretation was wrong, correct it. Never present incidental matches for conversational words as the answer. For requests to summarize items, directly give the consolidated list without making the user ask again; when possible aggregate clearly stated quantities and retain unknown quantities as unknown.';
+  const responseSystem = conversationSystem + '\nArithmetic, percentages, comparisons and financial planning calculations are in scope, even without transaction references. Answer straightforward questions directly in one or two sentences; do not repeat context or advice unless useful. ' + (wantDeep ? 'For complex requests give the necessary detailed analysis.' : 'Use concise answers by default; expand only as needed.');
   const makeBody = (model, thinkingConfig) => ({
-    systemInstruction: { parts: [{ text: conversationSystem }] },
+    systemInstruction: { parts: [{ text: responseSystem }] },
     // Keep fresh evidence next to the current question, after the prior dialogue.
     contents: [
       ...past,
@@ -742,26 +750,29 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     ],
     generationConfig: {
       // החשיבה נספרת במגבלת הפלט, ולכן המגבלה נדיבה; אורך התשובה עצמה מוגבל בהוראת המערכת
-      maxOutputTokens: wantDeep ? 8192 : 4096,
+      maxOutputTokens: wantDeep ? 8192 : 2048,
       // Gemini 3: גוגל ממליצים להשאיר את ברירת המחדל (1.0). טמפרטורה נמוכה מורידה את איכות החשיבה
       ...(/gemini-3/.test(model) ? {} : { temperature: 0.3 }),
       ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   });
   const startedMs = Date.now();
-  const deadline = startedMs + 100000;
-  const openStream = (model, thinkingConfig) => {
+  const { responseBudget, attemptBudget } = require('./ai/response-budget');
+  const budget = responseBudget(wantDeep, startedMs);
+  const deadline = budget.deadline;
+  const openStream = (model, thinkingConfig, signal) => {
     const original = makeBody(model, thinkingConfig);
     const req = activeProvider === 'google'
       ? { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', headers: { 'content-type': 'application/json', 'x-goog-api-key': activeKey }, body: original }
-      : buildRequest({ provider: activeProvider, model, apiKey: activeKey, accountId: activeAccountId, system: conversationSystem, messages: original.contents.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts.map(p => p.text).join('\n') })), maxTokens: wantDeep ? 4096 : 2048 });
-    return fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(Math.min(35000,Math.max(1000, deadline - Date.now()))) });
+      : buildRequest({ provider: activeProvider, model, apiKey: activeKey, accountId: activeAccountId, system: responseSystem, messages: original.contents.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts.map(p => p.text).join('\n') })), maxTokens: wantDeep ? 4096 : 1536 });
+    return fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal });
   };
-  const openModel = async (model) => {
+  const openModel = async (model, signal) => {
     let res = null;
     for (const thinkingConfig of ladderFor(model)) {
-      res = await openStream(model, thinkingConfig);
+      res = await openStream(model, thinkingConfig, signal);
       if (!(res.status === 400 && thinkingConfig !== null)) return res;
+      await res.body?.cancel().catch(()=>undefined);
     }
     return res;
   };
@@ -776,17 +787,21 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     // Try configured free-capable providers in order, without retrying quota or payment failures.
     const failures = [];
     const unavailableProviders = new Set();
+    let attempts = 0;
     for (const candidate of candidates) {
-      if(Date.now() >= deadline) break;
+      if(Date.now() >= deadline || attempts >= budget.maxAttempts) break;
       if(unavailableProviders.has(candidate.provider) || !availableCandidate(candidate)) continue;
+      attempts++;
+      const timing = attemptBudget(budget);
       const { model } = candidate;
       activeProvider = candidate.provider;
       activeKey = candidate.apiKey;
       activeAccountId = candidate.accountId;
       usedModel = model;
       let res;
-      try { res=await openModel(model); } catch { recordProviderFailure(candidate,0); failures.push({model,status:0,detail:'network or timeout'}); continue; }
+      try { res=await openModel(model,timing.signal); } catch { timing.close(); recordProviderFailure(candidate,0); failures.push({model,status:0,detail:'network or timeout'}); continue; }
       if(!res?.ok || !res.body) {
+        timing.close();
         failures.push({model,status:res?.status??0,detail:'Provider request rejected'});
         recordProviderFailure(candidate,res?.status??0);
         if ([401,402,403,429].includes(res?.status)) unavailableProviders.add(candidate.provider);
@@ -794,6 +809,7 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
       }
       lastUsage=null; finishReason='';
     const titleStream = createTitleStream(wantTitle, (delta) => {
+      if (delta.trim()) timing.answered();
       text += delta;
       if (streaming) { try { response.sendChunk({ text: delta }); } catch { /* disconnected */ } }
     });
@@ -843,12 +859,14 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
       }
     } catch {
       // נקטע באמצע (זמן או רשת): אם כבר יש תשובה חלקית, מחזירים אותה עם סימון במקום לזרוק הכול
-      if (!text) { failures.push({model,status:0,detail:'stream failed before answer'}); continue; }
+      if (!text.trim()) { text=''; timing.close(); recordProviderFailure(candidate,0); failures.push({model,status:0,detail:'stream failed before answer'}); continue; }
       text += lang === 'en' ? '\n\n(The answer was cut off.)' : '\n\n(התשובה נקטעה.)';
     }
     generatedTitle = titleStream.finish();
+    timing.close();
     text = text.trim();
     if(text) break;
+    recordProviderFailure(candidate,0);
     failures.push({model,status:0,detail:'empty stream'});
     }
     if(!text && failures.length) {

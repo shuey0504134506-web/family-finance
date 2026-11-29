@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { newId } from "../../services/ids";
 import { chatTitle } from "../../domain/aiChats";
 import { retrievalQuestion } from "../../domain/aiQuestionContext";
+import { calculateQuestion } from "../../../functions/ai/calculator.mjs";
 import {
   askAi,
   describeAiError,
@@ -148,7 +149,8 @@ export function askInSession(
     state !== null && state.uid === uid && state.chatId === chatId;
   void (async () => {
     try {
-      const result = await askAi(q, build(retrievalQuestion(q, before)), before, {
+      const arithmetic = calculateQuestion(q, options.lang);
+      const result = arithmetic !== null ? { answer: arithmetic, title: before.length === 0 ? (options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, build(retrievalQuestion(q, before)), before, {
         ...options,
         generateTitle: before.length === 0,
         onText: (partial) => {
@@ -159,6 +161,8 @@ export function askInSession(
         ...withQuestion,
         { role: "model", text: result.answer },
       ];
+      // Display the answer immediately; history persistence must not delay it.
+      if (stillHere() && state) set({ ...state, messages: next, partial: "" });
       // כל שיחה נשמרת אוטומטית בהיסטוריה ואפשר להמשיך אותה, גם אם המשתמש כבר עבר למסך אחר
       const existing = ctx.saved.find((c) => c.id === chatId);
       const title = existing?.title ?? (typeof result.title === 'string' && result.title.trim() ? result.title.trim().slice(0,55) : chatTitle(next.find((m) => m.role === "user")?.text ?? "שיחה"));
@@ -180,7 +184,7 @@ export function askInSession(
           busy: false,
           startedAt: null,
           partial: "",
-          quota: { remaining: result.remaining, limit: result.limit },
+          quota: arithmetic !== null ? state.quota : { remaining: result.remaining!, limit: result.limit! },
           unread: true,
           error: notSaved
             ? "לא ניתן היה להשלים את שמירת השיחה בהיסטוריה. בדוק את החיבור ואת מקום השמירה."
