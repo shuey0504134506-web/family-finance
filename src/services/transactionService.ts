@@ -26,6 +26,12 @@ interface SharedEntry {
 
 const sharedSubscriptions = new Map<string, SharedEntry>();
 
+/** Reuse an already-listening, account-scoped snapshot on the first render.
+ * null means no snapshot received; [] is a valid empty snapshot. */
+export function peekTransactionSnapshot(uid: string, scope: Scope, mode: 'month' | 'upTo', yearMonth: YearMonth): TransactionRecord[] | null {
+  return sharedSubscriptions.get(`${uid}|${scope}|${mode}|${yearMonth}`)?.last ?? null;
+}
+
 /** כמה זמן ההאזנה נשארת פתוחה אחרי שהמסך האחרון שהשתמש בה נסגר (מעבר בין מסכים לא קורא שוב מהמטמון). */
 const SHARE_GRACE_MS = 60_000;
 

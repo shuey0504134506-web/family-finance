@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { AI_QUESTION_BANK, pickQuestions } from "../../domain/aiQuestions";
 import { shouldSendOnEnter } from "../../domain/aiQuestionContext";
+import { aiAddress, aiAddressText, addressSuggestion } from "../../domain/aiAddress";
 import { calculateQuestion } from "../../../functions/ai/calculator.mjs";
 import { getLang } from "../../i18n/lang";
 import { tr } from "../../i18n/translate";
@@ -66,6 +67,8 @@ function ThinkingIndicator({ startedAt }: { startedAt: number | null }) {
 
 export function AiReviewScreen({ initialHistory = false }: { initialHistory?: boolean } = {}) {
   const { user, profile } = useReadyAuth();
+  const addressMode = aiAddress(profile.firstName);
+  const address = aiAddressText[addressMode];
   const space = useSpace();
   const { nameOf } = useSpaces();
   const { reportFailure } = useSyncNotice();
@@ -89,10 +92,10 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
     if (!welcomeVisible) return;
     let previous = lastQuestion.current;
     try { previous = sessionStorage.getItem("ff.ai.lastSuggestion") || previous; } catch { /* storage unavailable */ }
-    questionQueue.current = pickQuestions(AI_QUESTION_BANK.length).map(tr);
+    questionQueue.current = pickQuestions(AI_QUESTION_BANK.length).map(q => getLang() === 'he' ? addressSuggestion(q, addressMode) : tr(q));
     if (questionQueue.current[0] === previous && questionQueue.current.length > 1) questionQueue.current.push(questionQueue.current.shift()!);
     setSuggestion(questionQueue.current.shift() ?? "");
-  }, [chatId, welcomeVisible]);
+  }, [chatId, welcomeVisible, addressMode]);
   useEffect(() => {
     if (!welcomeVisible || !suggestion) return;
     lastQuestion.current = suggestion;
@@ -114,14 +117,14 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
     if (!welcomeVisible || !suggestion || typed !== suggestion || suggestionFocused) return;
     const timer = window.setTimeout(() => {
       if (!questionQueue.current.length) {
-        questionQueue.current = pickQuestions(AI_QUESTION_BANK.length).map(tr);
+        questionQueue.current = pickQuestions(AI_QUESTION_BANK.length).map(q => getLang() === 'he' ? addressSuggestion(q, addressMode) : tr(q));
         if (questionQueue.current[0] === suggestion && questionQueue.current.length > 1) questionQueue.current.push(questionQueue.current.shift()!);
       }
       setTyped("");
       setSuggestion(questionQueue.current.shift() ?? "");
     }, 10000);
     return () => window.clearTimeout(timer);
-  }, [welcomeVisible, suggestion, typed, suggestionFocused]);
+  }, [welcomeVisible, suggestion, typed, suggestionFocused, addressMode]);
   const [deep, setDeep] = useState(false);
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState<StoredAiChat[]>([]);
@@ -242,7 +245,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
         )}
 
         {messages.length === 0 && !busy && consent && (
-          <section className="ai-welcome"><h2>שלום{profile.firstName ? `, ${profile.firstName}` : ""}</h2><p>מה תרצה לשאול היום?</p><div className="ai-welcome-prompt">{suggestion && <button type="button" className="ai-welcome-suggestion" disabled={!canAsk || exhausted || typed !== suggestion} onFocus={() => setSuggestionFocused(true)} onBlur={() => setSuggestionFocused(false)} onClick={() => ask(suggestion)} aria-label={suggestion}><span aria-hidden="true">{typed}{typed !== suggestion && <span className="ai-type-cursor">|</span>}</span>{typed === suggestion && <small className="ai-suggestion-hint">לחץ לשאול</small>}</button>}</div></section>
+          <section className="ai-welcome"><h2>שלום{profile.firstName ? `, ${profile.firstName}` : ""}</h2><p>{address.question}</p><div className="ai-welcome-prompt">{suggestion && <button type="button" className="ai-welcome-suggestion" disabled={!canAsk || exhausted || typed !== suggestion} onFocus={() => setSuggestionFocused(true)} onBlur={() => setSuggestionFocused(false)} onClick={() => ask(suggestion)} aria-label={suggestion}><span aria-hidden="true">{typed}{typed !== suggestion && <span className="ai-type-cursor">|</span>}</span>{typed === suggestion && <small className="ai-suggestion-hint">{address.hint}</small>}</button>}</div></section>
         )}
         {error && (
           <div className="card error-card" role="alert">
@@ -294,7 +297,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
 
         </div>
         <form className="card ai-composer" onSubmit={onSubmit}>
-          <textarea className="input" rows={1} value={draft} maxLength={500} placeholder="שאל שאלה…" aria-label="שאלה" enterKeyHint="send" onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+          <textarea className="input" rows={1} value={draft} maxLength={500} placeholder={address.placeholder} aria-label="שאלה" enterKeyHint="send" onChange={e => setDraft(e.target.value)} onKeyDown={e => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
             e.preventDefault();
             if (shouldSendOnEnter(e.nativeEvent)) ask(draft);
