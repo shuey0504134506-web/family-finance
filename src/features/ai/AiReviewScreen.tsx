@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { AI_QUESTION_BANK, pickQuestions } from "../../domain/aiQuestions";
 import { shouldSendOnEnter } from "../../domain/aiQuestionContext";
+import { calculateQuestion } from "../../../functions/ai/calculator.mjs";
 import { getLang } from "../../i18n/lang";
 import { tr } from "../../i18n/translate";
 import {
@@ -174,7 +175,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
 
   const ask = (raw: string) => {
     const q = raw.trim();
-    if (!q || busy || !data.ready || data.error || !consent || (quota !== null && quota.remaining <= 0)) return;
+    if (!q || busy || !consent || (calculateQuestion(q, getLang()) === null && (!data.ready || data.error || (quota !== null && quota.remaining <= 0)))) return;
     setDraft("");
     askInSession(user.uid, q, data.build, { saved }, { deep, lang: getLang(), remoteConsent: consent });
   };
@@ -208,6 +209,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
 
   const canAsk = consent && data.ready && !data.error && !busy;
   const exhausted = quota !== null && quota.remaining <= 0;
+  const canCalculate = consent && !busy && calculateQuestion(draft, getLang()) !== null;
   const title = useMemo(() => `סקירת AI · ${nameOf(space)}`, [nameOf, space]);
 
   return (
@@ -262,7 +264,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
             {busy && partial ? (
               <div className="ai-msg ai-msg-model"><AiMarkdown message={{text:partial}}/></div>
             ) : null}
-            {busy && !partial ? (
+            {busy && !partial && messages[messages.length - 1]?.role !== 'model' ? (
               <ThinkingIndicator startedAt={startedAt} />
             ) : null}
             <div ref={threadEnd} />
@@ -296,7 +298,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
             e.preventDefault();
             if (shouldSendOnEnter(e.nativeEvent)) ask(draft);
-          }} disabled={!consent || exhausted} />
+          }} disabled={!consent} />
           <div className="ai-composer-actions">
             <div className="ai-thinking-picker" data-deep={deep}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 2v4M12 18v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/><circle cx="12" cy="12" r="3"/></svg>
@@ -304,7 +306,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
               <option value="normal">חשיבה רגילה</option><option value="deep">חשיבה מעמיקה</option>
             </select>
             </div>
-            <button type="submit" className="btn btn-primary ai-send" aria-label="שליחה" disabled={!canAsk || exhausted || !draft.trim()}><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+            <button type="submit" className="btn btn-primary ai-send" aria-label="שליחה" disabled={(!canCalculate && (!canAsk || exhausted)) || !draft.trim()}><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
           </div>
           {(!data.ready || exhausted || data.error) && <p className="muted small" role="status">{data.error ? "טעינת הנתונים נכשלה" : exhausted ? "המכסה היומית נגמרה" : "טוען נתונים…"}</p>}
         </form>
