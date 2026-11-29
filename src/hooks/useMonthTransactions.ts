@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useConvertedTransactions } from './useConvertedTransactions';
 import type { YearMonth } from '../domain/dates';
 import type { Scope, TransactionRecord } from '../domain/types';
-import { subscribeMonthTransactions } from '../services/transactionService';
+import { peekTransactionSnapshot, subscribeMonthTransactions } from '../services/transactionService';
 
 interface Result {
   /** לחישובים (סיכומים, תקציב, מעשרות): פעולות במטבע הראשי, ופעולות זרות אחרי המרה לפי שער יום הפעולה. */
@@ -32,7 +32,10 @@ export function useMonthTransactions(
     key: string;
     items: TransactionRecord[];
     error: Error | null;
-  }>({ key: '', items: [], error: null });
+  }>(() => {
+    const cached = enabled ? peekTransactionSnapshot(uid, scope, 'month', yearMonth) : null;
+    return { key: cached === null ? '' : key, items: cached ?? [], error: null };
+  });
 
   useEffect(() => {
     if (!enabled) return;

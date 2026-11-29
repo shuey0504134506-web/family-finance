@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useConvertedTransactions } from './useConvertedTransactions';
 import type { YearMonth } from '../domain/dates';
 import type { Scope, TransactionRecord } from '../domain/types';
-import { subscribeTransactionsUpTo } from '../services/transactionService';
+import { peekTransactionSnapshot, subscribeTransactionsUpTo } from '../services/transactionService';
 
 const EMPTY: TransactionRecord[] = [];
 
@@ -21,7 +21,10 @@ export function useTransactionsUpTo(
     key: string;
     items: TransactionRecord[];
     error: Error | null;
-  }>({ key: '', items: [], error: null });
+  }>(() => {
+    const cached = enabled ? peekTransactionSnapshot(uid, scope, 'upTo', yearMonth) : null;
+    return { key: cached === null ? '' : key, items: cached ?? [], error: null };
+  });
 
   useEffect(() => {
     if (!enabled) return;

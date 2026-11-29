@@ -41,6 +41,7 @@ import {
   uptoDayOfMonth,
 } from "./homeText";
 import { TotalsTiles } from "./TotalsTiles";
+import { homeMonthLoading } from "./homeLoading";
 
 /**
  * מסך הבית של מרחב אחד: עסק מסוים או משק הבית, לפי הנתיב.
@@ -278,23 +279,16 @@ export function HomeScreen() {
   );
 
   const active = isBusiness ? business : household;
-  const monthLoading = isBusiness
-    ? business.loading
-    : household.loading || (countedIds.length > 0 && business.loading);
-  // המסך נפתח בבת אחת: מחכים גם לחודש הקודם, להיסטוריה (מתחילת התיעוד) ולתקציבים, ולא מציגים חלק מהמסך לפני השאר.
-  // כשאחד מהם נכשל לא מחכים לו (השורה שלו פשוט לא תוצג, כמו קודם).
-  const extrasLoading =
-    (compare &&
-      ((prevBusiness.loading && !prevBusiness.error) ||
-        (prevHousehold.loading && !prevHousehold.error))) ||
-    (allBusiness.loading && !allBusiness.error) ||
-    (allHousehold.loading && !allHousehold.error) ||
-    budgetsLoading;
-  const loading = monthLoading || (month.status !== "future" && extrasLoading);
+  // Only the current month's required data blocks its totals. Independent
+  // historical comparisons, cumulative balances and budgets arrive separately.
+  const loading = homeMonthLoading(isBusiness, countedIds.length, household.loading, business.loading);
+  const monthError = active.error || (!isBusiness && countedIds.length > 0 ? business.error : null);
+  const previousLoading = isBusiness ? prevBusiness.loading : prevHousehold.loading;
+  const previousError = isBusiness ? prevBusiness.error : prevHousehold.error;
   const totals = isBusiness ? businessTotals : householdSummary;
   const title = nameOf(space);
   useCompactToFit(
-    `${space.key}|${loading}|${active.error ? 1 : 0}|${month.status}|${month.selected}|${previousHeadline ? 1 : 0}|${savingsGoal ?? ""}|${totals.incomeAgorot === 0 && totals.expenseAgorot === 0 ? 1 : 0}|${totals.balanceAgorot}`,
+    `${space.key}|${loading}|${monthError ? 1 : 0}|${month.status}|${month.selected}|${previousHeadline ? 1 : 0}|${budgetsLoading ? "" : savingsGoal ?? ""}|${totals.incomeAgorot === 0 && totals.expenseAgorot === 0 ? 1 : 0}|${totals.balanceAgorot}`,
   );
   const logo = useBusinessLogo(user.uid, isBusiness ? space.businessId : "");
   const manyBusinesses = countedIds.length > 1;
@@ -322,13 +316,13 @@ export function HomeScreen() {
           {title}
         </h1>
 
-        {active.error ? (
+        {monthError ? (
           <div className="card error-card" role="alert">
             <p>לא הצלחנו לטעון את הנתונים.</p>
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={active.retry}
+              onClick={() => { active.retry(); if (!isBusiness && countedIds.length > 0 && business.error) business.retry(); }}
             >
               ניסיון חוזר
             </button>
@@ -353,7 +347,7 @@ export function HomeScreen() {
             yearMonth={month.selected}
             currentYearMonth={month.current}
             savings={
-              savingsGoal === null ? undefined : (
+              budgetsLoading || savingsGoal === null ? undefined : (
                 <SavingsMeter
                   goalAgorot={savingsGoal}
                   savedAgorot={totals.balanceAgorot}
@@ -364,7 +358,7 @@ export function HomeScreen() {
           />
         )}
 
-        {!loading && !active.error && previousHeadline && (
+        {!loading && !monthError && previousHeadline && (
           <p className="previous-stage">
             <span className="previous-stage-text">{previousHeadline.text}</span>
             {previousHeadline.amountAgorot !== null && (
@@ -385,12 +379,12 @@ export function HomeScreen() {
         <TotalsTiles
           incomeAgorot={totals.incomeAgorot}
           expenseAgorot={totals.expenseAgorot}
-          loading={loading}
+          loading={loading || Boolean(monthError)}
           onOpenIncome={() => navigate(`/${space.key}/list/income`)}
           onOpenExpense={() => navigate(`/${space.key}/list/expense`)}
         />
 
-        {!active.error && (
+        {!monthError && (
           <div className="add-actions">
             <button
               type="button"
@@ -409,10 +403,10 @@ export function HomeScreen() {
           </div>
         )}
 
-        {!loading && !active.error && <AiEntryButton />}
-        {!loading && !active.error && <AiActionEntryButton />}
+        {!monthError && <AiEntryButton />}
+        {!monthError && <AiActionEntryButton />}
 
-        {!loading && !active.error && (
+        {!loading && !monthError && (
           <MultiCurrencySummary
             items={
               isBusiness
@@ -426,7 +420,7 @@ export function HomeScreen() {
           />
         )}
 
-        {!loading && !active.error && month.status !== "future" && (
+        {!loading && !monthError && month.status !== "future" && (
           <SpendingCard
             key={`${space.key}|${month.selected}`}
             scope={scope}
@@ -435,11 +429,13 @@ export function HomeScreen() {
             monthItems={activeItems}
             prevItems={prevScopeItems}
             prevStageItems={prevStageScopeItems}
+            previousLoading={previousLoading}
+            previousError={Boolean(previousError)}
             onOpenBreakdown={() => navigate(`/${space.key}/budget`)}
           />
         )}
 
-        {!loading && !active.error && recent.length > 0 && (
+        {!loading && !monthError && recent.length > 0 && (
           <section className="card recent-card" aria-labelledby="recent-title">
             <h2 id="recent-title" className="recent-title">
               פעולות אחרונות
@@ -488,7 +484,7 @@ export function HomeScreen() {
           </section>
         )}
 
-        {!isBusiness && countedIds.length > 0 && !loading && (
+        {!isBusiness && countedIds.length > 0 && !loading && !monthError && (
           <section
             className="card business-income-card"
             aria-label={

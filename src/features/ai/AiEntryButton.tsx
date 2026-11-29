@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { AI_SUPPORTED, useAiAccess } from "../../services/aiService";
 import { useReadyAuth } from "../auth/AuthContext";
@@ -11,6 +12,18 @@ export function AiEntryButton() {
   const space = useSpace();
   const allowed = useAiAccess(user.uid, (user as { offlineOnly?: boolean }).offlineOnly === true);
   const activity = useAiActivity(user.uid);
+  useEffect(() => {
+    if (!AI_SUPPORTED || !allowed) return;
+    // Download only the UI code, after the home screen has had a chance to paint.
+    // No AI calls or financial data are prefetched here.
+    const preload = () => { void import('./AiReviewScreen').catch(() => undefined); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preload, { timeout: 1500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(preload, 200);
+    return () => window.clearTimeout(id);
+  }, [allowed]);
   if (!AI_SUPPORTED || !allowed) return null;
   const hint =
     activity === "busy"

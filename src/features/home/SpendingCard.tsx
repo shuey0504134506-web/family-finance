@@ -27,11 +27,13 @@ interface Props {
   prevItems: readonly TransactionRecord[];
   /** הוצאות החודש הקודם עד אותו יום בחודש, להשוואה בחודש הנוכחי. חסר = להשוות לחודש הקודם במלואו */
   prevStageItems?: readonly TransactionRecord[];
+  previousLoading?: boolean;
+  previousError?: boolean;
   onOpenBreakdown: () => void;
 }
 
 /** "לאן הלך הכסף": עוגה של הקטגוריות הגדולות, עם מעבר בין החודש, החודש הקודם והשנה. */
-export function SpendingCard({ scope, businessId, selected, monthItems, prevItems, prevStageItems, onOpenBreakdown }: Props) {
+export function SpendingCard({ scope, businessId, selected, monthItems, prevItems, prevStageItems, previousLoading = false, previousError = false, onOpenBreakdown }: Props) {
   const { user } = useReadyAuth();
   const settings = useSettings();
   const [tab, setTab] = useState<Tab>('month');
@@ -48,10 +50,10 @@ export function SpendingCard({ scope, businessId, selected, monthItems, prevItem
   const loadingYear = tab === 'year' && (!ready || year.loading);
 
   const change = useMemo(() => {
-    if (tab !== 'month') return null;
+    if (tab !== 'month' || previousLoading || previousError) return null;
     const previous = spendingBreakdown(prevStageItems ?? prevItems).totalAgorot;
     return spendingChangePercent(breakdown.totalAgorot, previous);
-  }, [tab, breakdown.totalAgorot, prevStageItems, prevItems]);
+  }, [tab, breakdown.totalAgorot, prevStageItems, prevItems, previousLoading, previousError]);
 
   const tabs: Array<[Tab, string]> = [
     ['month', hebrewMonthName(selected)],
@@ -84,10 +86,12 @@ export function SpendingCard({ scope, businessId, selected, monthItems, prevItem
         ))}
       </div>
 
-      {loadingYear ? (
+      {loadingYear || (tab === 'prev' && previousLoading) ? (
         <p className="muted small" role="status">
           טוען נתונים…
         </p>
+      ) : tab === 'prev' && previousError ? (
+        <p className="muted small" role="status">לא הצלחנו לטעון את הנתונים.</p>
       ) : total === 0 ? (
         <p className="muted small">אין הוצאות בתקופה הזאת.</p>
       ) : (
