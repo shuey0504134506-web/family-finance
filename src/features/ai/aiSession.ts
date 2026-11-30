@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { newId } from "../../services/ids";
 import { chatTitle } from "../../domain/aiChats";
 import { retrievalQuestion } from "../../domain/aiQuestionContext";
+import { exactReview } from "../../../functions/ai/exact-review.mjs";
 import { calculateQuestion } from "../../../functions/ai/calculator.mjs";
 import {
   askAi,
@@ -150,7 +151,9 @@ export function askInSession(
   void (async () => {
     try {
       const arithmetic = calculateQuestion(q, options.lang);
-      const result = arithmetic !== null ? { answer: arithmetic, title: before.length === 0 ? (options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, build(retrievalQuestion(q, before)), before, {
+      const summary = arithmetic === null ? build(retrievalQuestion(q, before)) : null;
+      const local = arithmetic ?? exactReview(summary, q, options.lang);
+      const result = local !== null ? { answer: local, title: before.length === 0 ? (arithmetic === null ? 'סיכום חודשי' : options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, summary, before, {
         ...options,
         generateTitle: before.length === 0,
         onText: (partial) => {

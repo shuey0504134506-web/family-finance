@@ -32,6 +32,10 @@ function groupByMonth(items: readonly Transaction[]): Map<string, Transaction[]>
  * ההיסטוריה משתפת את ההאזנה של מסך הבית ("מתחילת התיעוד"), ולכן אין קריאה נוספת מהשרת.
  * `build()` מחזיר את הנתונים שנשלחים למודל, ו-ready כשהכול נטען.
  */
+function uniqueRecords<T extends { id: string }>(rows: readonly T[]): T[] {
+  return [...new Map(rows.map(row => [row.id, row])).values()];
+}
+
 export function useAiSummaryData(): {
   ready: boolean;
   error: boolean;
@@ -63,11 +67,12 @@ export function useAiSummaryData(): {
 
   const businessForCalc = useMemo(() => {
     if (isBusiness)
-      return business.items.filter((t) => businessIdOf(t) === space.businessId);
+      return uniqueRecords(business.items.filter((t) => businessIdOf(t) === space.businessId));
     const counted = new Set(countedIds);
-    return business.items.filter((t) => counted.has(businessIdOf(t)));
+    return uniqueRecords(business.items.filter((t) => counted.has(businessIdOf(t))));
   }, [isBusiness, business.items, space.businessId, countedIds]);
-  const scopeItems = isBusiness ? businessForCalc : household.items;
+  const householdItems = useMemo(() => uniqueRecords(household.items), [household.items]);
+  const scopeItems = isBusiness ? businessForCalc : householdItems;
 
   const ready =
     !business.loading &&
@@ -93,7 +98,7 @@ export function useAiSummaryData(): {
       ym = addMonths(ym, 1)
     )
       months.push(ym);
-    const householdByMonth = groupByMonth(household.items);
+    const householdByMonth = groupByMonth(householdItems);
     const businessByMonth = groupByMonth(businessForCalc);
     const totals: MonthTotals[] = months.map((ym) => {
       const t = periodTotals(
@@ -112,8 +117,8 @@ export function useAiSummaryData(): {
     const catName = new Map(categories.map((c) => [c.id, c.name]));
     const counted = new Set(countedIds);
     const rawBusiness = business.all.filter(t => isBusiness ? businessIdOf(t) === space.businessId : counted.has(businessIdOf(t)));
-    const omittedForeignTransactions = Math.max(0, rawBusiness.length - businessForCalc.length)
-      + (isBusiness ? 0 : Math.max(0, household.all.length - household.items.length));
+    const omittedForeignTransactions = Math.max(0, uniqueRecords(rawBusiness).length - businessForCalc.length)
+      + (isBusiness ? 0 : Math.max(0, uniqueRecords(household.all).length - householdItems.length));
     return buildAiData(
       {
         currency: getCurrency(),

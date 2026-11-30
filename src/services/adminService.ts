@@ -187,6 +187,12 @@ export interface ExtraAiConfig { provider: ExtraAiProvider; enabled: boolean; fr
 
 export type ManagedAiProvider = 'google' | 'groq' | ExtraAiProvider;
 export interface ProviderUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
+  completed?: number;
+  totalMs?: number;
+  models?: Record<string, { completed: number; successes?: number; failures?: number; tokens?: number }>;
   requests?: number;
   successes?: number;
   failures?: number;
@@ -212,7 +218,11 @@ export async function saveManagedProvider(patch: Pick<ManagedProvider, 'provider
   await httpsCallable(functions(), 'adminSetAiProvider')(patch);
 }
 
+export interface ReviewControls { cacheEnabled: boolean; maxProviderRequests: number; maxOutputTokens: number }
+
 export interface AdminAiInfo {
+  reviewControls?: ReviewControls;
+  reviewRoutes?: { local?: number; cache?: number };
   providers?: ManagedProvider[];
   primaryProvider?: ManagedAiProvider | '';
   reviewPrompt?: string;
@@ -243,7 +253,7 @@ export async function loadAdminAi(): Promise<AdminAiInfo> {
   return (await httpsCallable<void, AdminAiInfo>(functions(), 'adminGetAi')()).data;
 }
 
-export async function saveAdminAi(patch: { reviewPrompt?: string;  extraProvider?: Omit<ExtraAiConfig, 'hasKey'> & { apiKey?: string }; freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; apiKey?: string }; provider?: AiProvider; apiKey?: string; model?: string; perUserDaily?: number; globalDaily?: number; enabled?: boolean }): Promise<void> {
+export async function saveAdminAi(patch: { reviewControls?: ReviewControls; reviewPrompt?: string;  extraProvider?: Omit<ExtraAiConfig, 'hasKey'> & { apiKey?: string }; freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; apiKey?: string }; provider?: AiProvider; apiKey?: string; model?: string; perUserDaily?: number; globalDaily?: number; enabled?: boolean }): Promise<void> {
   await httpsCallable(functions(), 'adminSetAi')(patch);
 }
 
