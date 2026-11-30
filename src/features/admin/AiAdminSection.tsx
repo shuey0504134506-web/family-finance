@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadAdminAi, saveAdminAi, saveManagedProvider, setAiAccess, testManagedProvider, type ManagedProvider, type AdminAiInfo, type AdminUserRow } from '../../services/adminService';
+import { loadAdminAi, saveAdminAi, saveManagedProvider, setAiAccess, testManagedProvider, type ManagedProvider, type ReviewControls, type AdminAiInfo, type AdminUserRow } from '../../services/adminService';
 
 const providerInfo = {
   google: { name: 'Google Gemini', limits: 'מגבלות בקשות וטוקנים לפי המודל, הפרויקט והמסלול', url: 'https://ai.google.dev/gemini-api/docs/rate-limits' },
@@ -48,6 +48,13 @@ function ProviderCard({ config, primary, busy, run }: {
         <dl className="detail-list">
           <div><dt>היום</dt><dd>{day.requests ?? 0}{config.dailyLimit != null ? ` מתוך ${config.dailyLimit}` : ''} בקשות · {day.successes ?? 0} הצלחות · {day.failures ?? 0} כשלים</dd></div>
           <div><dt>החודש</dt><dd>{month.requests ?? 0}{config.monthlyLimit != null ? ` מתוך ${config.monthlyLimit}` : ''} בקשות · {(month.tokens ?? 0).toLocaleString()} טוקנים מדווחים</dd></div>
+          {month.completed ? <div><dt>זמן ניסיון ממוצע</dt><dd>{((month.totalMs ?? 0) / month.completed / 1000).toFixed(1)} שניות</dd></div> : null}
+          {month.inputTokens !== undefined && <div><dt>טוקני קלט מדווחים</dt><dd>{month.inputTokens.toLocaleString()}</dd></div>}
+          {month.outputTokens !== undefined && <div><dt>טוקני פלט מדווחים</dt><dd>{month.outputTokens.toLocaleString()}</dd></div>}
+          {month.cachedTokens !== undefined && <div><dt>טוקנים ממטמון הספק</dt><dd>{month.cachedTokens.toLocaleString()}</dd></div>}
+          {Object.entries(month.models ?? {}).map(([modelId, usage]) => (
+            <div key={modelId}><dt dir="ltr">{modelId}</dt><dd>{usage.completed} דיווחים · {usage.successes ?? 0} הצלחות · {usage.failures ?? 0} כשלים</dd></div>
+          ))}
           {month.lastAt && <div><dt>תוצאה אחרונה</dt><dd>{month.lastStatus} · {new Date(month.lastAt).toLocaleString()}</dd></div>}
         </dl>
         <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> ספק פעיל</label>
@@ -79,6 +86,7 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState('');
+  const [controls, setControls] = useState<ReviewControls | null>(null);
   const [perUser, setPerUser] = useState('');
   const [global, setGlobal] = useState('');
   const [search, setSearch] = useState('');
@@ -89,6 +97,7 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
       .then((r) => {
         setInfo(r);
         setPrompt(r.reviewPrompt ?? '');
+        setControls(r.reviewControls ?? null);
         setPerUser(String(r.perUserDaily));
         setGlobal(String(r.globalDaily));
       })
@@ -140,6 +149,7 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
         <div><dt>מורשים</dt><dd>{info.accessUids.length}</dd></div>
         <div><dt>שאלות שנשאלו היום</dt><dd>{`${info.usedToday} מתוך ${info.globalDaily}`}</dd></div>
         <div><dt>החודש: שאלות וטוקנים</dt><dd>{`${info.monthQuestions ?? 0} · ${(info.monthTokens ?? 0).toLocaleString('en-US')}`}</dd></div>
+        {info.reviewRoutes && <div><dt>החודש: מענה מקומי בשרת ופגיעות במטמון</dt><dd>{info.reviewRoutes.local ?? 0} מקומי · {info.reviewRoutes.cache ?? 0} מטמון</dd></div>}
         {info.last && (
           <div>
             <dt>השאלה האחרונה (אבחון)</dt>
@@ -158,6 +168,18 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
       {info.providers?.map(config => <ProviderCard key={JSON.stringify([config.provider, config.enabled, config.freeConfirmed, config.model, config.accountId, config.dailyLimit, config.monthlyLimit, config.hasKey, info.primaryProvider])}
         config={config} primary={info.primaryProvider === config.provider} busy={busy} run={run} />)}
       {!info.providers && <p role="status">הגדרות ספקים יהיו זמינות לאחר עדכון פונקציות השרת.</p>}
+      {controls && <details className="card">
+        <summary>חיסכון במכסת סקירה</summary>
+        <form className="stack" onSubmit={e => {
+          e.preventDefault();
+          void run(() => saveAdminAi({ reviewControls: controls }));
+        }}>
+          <label><input type="checkbox" checked={controls.cacheEnabled} onChange={e => setControls({ ...controls, cacheEnabled: e.target.checked })} /> מטמון תשובות קצר בזיכרון השרת</label>
+          <label>מספר פניות מרבי לספקים בשאלה אחת<input className="input" type="number" required min={1} max={12} value={controls.maxProviderRequests || ''} onChange={e => setControls({ ...controls, maxProviderRequests: Number(e.target.value) })} /></label>
+          <label>תקרת טוקני פלט לבקשה<input className="input" type="number" required min={256} max={8192} value={controls.maxOutputTokens || ''} onChange={e => setControls({ ...controls, maxOutputTokens: Number(e.target.value) })} /></label>
+          <button type="submit" className="btn btn-secondary" disabled={busy}>שמירת מגבלות סקירה</button>
+        </form>
+      </details>}
       {info.reviewPrompt !== undefined && <details className="card">
         <summary>פרומפט סקירת AI</summary>
         <label>הנחיות לספקי הסקירה<textarea className="input" rows={12} maxLength={12000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>

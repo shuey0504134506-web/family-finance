@@ -19,9 +19,25 @@ function createProviderMeter(db, increment, dayKey) {
     });
     if (!allowed) return null;
 
-    const report = async (ok, tokens, status) => {
+    const startedAt = Date.now();
+    const report = async (ok, tokens, status, reported = {}) => {
       const values = { [ok ? 'successes' : 'failures']: increment(1), lastStatus: status, lastAt: Date.now() };
       if (Number.isSafeInteger(tokens) && tokens > 0) values.tokens = increment(tokens);
+      const actual = {};
+      for (const field of ['inputTokens', 'outputTokens', 'cachedTokens']) {
+        if (Number.isSafeInteger(reported[field]) && reported[field] >= 0) actual[field] = increment(reported[field]);
+      }
+      Object.assign(values, actual);
+      values.completed = increment(1);
+      values.totalMs = increment(Date.now() - startedAt);
+      if (candidate.model) {
+        values.models = { [candidate.model]: {
+          [ok ? 'successes' : 'failures']: increment(1),
+          completed: values.completed,
+          ...(values.tokens ? { tokens: values.tokens } : {}),
+          ...actual,
+        } };
+      }
       const batch = db.batch();
       for (const ref of [day, month]) batch.set(ref, values, { merge: true });
       await batch.commit().catch(() => console.warn('AI provider metrics write failed'));
