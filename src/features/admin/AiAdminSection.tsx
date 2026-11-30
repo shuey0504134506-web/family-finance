@@ -1,32 +1,76 @@
 import { useEffect, useState } from 'react';
-import { compatibleAiModel, defaultAiModel } from '../../domain/aiModels';
-import { loadAdminAi, saveAdminAi, setAiAccess, type AiProvider, type ExtraAiProvider, type ExtraAiConfig, type AdminAiInfo, type AdminUserRow } from '../../services/adminService';
+import { loadAdminAi, saveAdminAi, saveManagedProvider, setAiAccess, testManagedProvider, type ManagedProvider, type AdminAiInfo, type AdminUserRow } from '../../services/adminService';
 
-const additionalProviders = [
-  { id: 'openrouter', name: 'OpenRouter', link: 'https://openrouter.ai/keys', available: true, description: 'Free models only (openrouter/free)' },
-  { id: 'cloudflare', name: 'Cloudflare Workers AI', link: 'https://dash.cloudflare.com/', available: true, description: 'Workers Free: 10,000 neurons/day' },
-  { id: 'nvidia', name: 'NVIDIA NIM', link: 'https://build.nvidia.com/', available: false, description: 'Free prototyping access; production requires verification' },
-  { id: 'cohere', name: 'Cohere', link: 'https://dashboard.cohere.com/api-keys', available: false, description: 'Evaluation key only; production is paid' },
-  { id: 'zai', name: 'Z.AI', link: 'https://z.ai/', available: true, description: 'Free GLM-4.7-Flash and GLM-4.5-Flash' },
-  { id: 'sambanova', name: 'SambaNova', link: 'https://cloud.sambanova.ai/', available: false, description: 'Requires acquired credits' },
-  { id: 'ollama', name: 'Ollama Cloud', link: 'https://ollama.com/settings/keys', available: false, description: 'Starter credits; recurring free quota not verified' },
-  { id: 'mistral', name: 'Mistral', link: 'https://console.mistral.ai/', available: false, description: 'Free evaluation and prototyping only' },
-  { id: 'cerebras', name: 'Cerebras', link: 'https://cloud.cerebras.ai/', available: false, description: 'Limited promotional credit; payment method required' },
-] as const;
+const providerInfo = {
+  google: { name: 'Google Gemini', limits: 'מגבלות בקשות וטוקנים לפי המודל, הפרויקט והמסלול', url: 'https://ai.google.dev/gemini-api/docs/rate-limits' },
+  groq: { name: 'GroqCloud', limits: 'מגבלות בקשות וטוקנים לדקה וליום לפי המודל והארגון. תמלול נמדד גם לפי משך אודיו', url: 'https://console.groq.com/docs/rate-limits' },
+  openrouter: { name: 'OpenRouter', limits: 'מגבלות בקשות לפי החשבון ומסלול המודלים החינמיים', url: 'https://openrouter.ai/docs/api-reference/limits' },
+  cloudflare: { name: 'Cloudflare Workers AI', limits: 'המכסה של Cloudflare נמדדת ב-Neurons. מוני האפליקציה מודדים בקשות וטוקנים שדווחו', url: 'https://developers.cloudflare.com/workers-ai/platform/pricing/' },
+  zai: { name: 'Z.AI', limits: 'מגבלות לפי המודל והחשבון במודלי Flash החינמיים', url: 'https://docs.z.ai/guides/overview/rate-limit' },
+};
 
-function AdditionalProviderSettings({ config, provider, busy, save }: { config?: ExtraAiConfig; provider: ExtraAiProvider; busy: boolean; save: (value: Omit<ExtraAiConfig, 'hasKey'> & { apiKey?: string }) => void }) {
-  const [enabled, setEnabled] = useState(config?.enabled ?? false);
-  const [confirmed, setConfirmed] = useState(config?.freeConfirmed ?? false);
-  const [apiKey, setApiKey] = useState('');
-  const [accountId, setAccountId] = useState(config?.accountId ?? '');
-  return <div className="stack">
-    <label><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)} /> הפעלת ספק</label>
-    <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} /> אני מאשר שהחשבון במסלול חינמי ללא חיוב</label>
-    {provider === 'cloudflare' && <label>Account ID<input className="input" dir="ltr" value={accountId} onChange={e=>setAccountId(e.target.value)} /></label>}
-    <label>{config?.hasKey ? 'החלפת מפתח (אפשר להשאיר ריק)' : 'מפתח API'}<input className="input" type="password" dir="ltr" autoComplete="off" value={apiKey} onChange={e=>setApiKey(e.target.value)} /></label>
-    <p className="muted small">מודל: Auto</p>
-    <button type="button" className="btn btn-secondary" disabled={busy || (enabled && (!confirmed || (!apiKey.trim() && !config?.hasKey)))} onClick={()=>{save({provider, enabled, freeConfirmed:confirmed, accountId, model:'auto', ...(apiKey.trim()?{apiKey:apiKey.trim()}: {})});setApiKey('');}}>שמירת הגדרות ספק</button>
-  </div>;
+function ProviderCard({ config, primary, busy, run }: {
+  config: ManagedProvider;
+  primary: boolean;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => Promise<void>;
+}) {
+  const [enabled, setEnabled] = useState(config.enabled);
+  const [confirmed, setConfirmed] = useState(config.freeConfirmed);
+  const [model, setModel] = useState(config.model);
+  const [testMessage, setTestMessage] = useState('');
+  const [key, setKey] = useState('');
+  const [accountId, setAccountId] = useState(config.accountId);
+  const [daily, setDaily] = useState(config.dailyLimit?.toString() ?? '');
+  const [monthly, setMonthly] = useState(config.monthlyLimit?.toString() ?? '');
+  const [makePrimary, setMakePrimary] = useState(primary);
+  const details = providerInfo[config.provider];
+  const { day, month } = config.usage;
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      await saveManagedProvider({
+        provider: config.provider, enabled, freeConfirmed: confirmed, model, apiKey: key.trim(),
+        accountId: accountId.trim(), primary: enabled && makePrimary,
+        dailyLimit: daily === '' ? null : Number(daily),
+        monthlyLimit: monthly === '' ? null : Number(monthly),
+      });
+      setKey('');
+    });
+  }
+
+  return (
+    <details className="card" open={config.enabled || undefined}>
+      <summary>{details.name} · {config.enabled ? 'פעיל' : config.hasKey ? 'מושהה' : 'זמין להוספה'}{primary && config.enabled ? ' · ראשי' : ''}</summary>
+      <form className="stack" onSubmit={submit}>
+        <p className="muted small">{details.limits} · <a href={details.url} target="_blank" rel="noreferrer">מגבלות אצל הספק</a></p>
+        <dl className="detail-list">
+          <div><dt>היום</dt><dd>{day.requests ?? 0}{config.dailyLimit != null ? ` מתוך ${config.dailyLimit}` : ''} בקשות · {day.successes ?? 0} הצלחות · {day.failures ?? 0} כשלים</dd></div>
+          <div><dt>החודש</dt><dd>{month.requests ?? 0}{config.monthlyLimit != null ? ` מתוך ${config.monthlyLimit}` : ''} בקשות · {(month.tokens ?? 0).toLocaleString()} טוקנים מדווחים</dd></div>
+          {month.lastAt && <div><dt>תוצאה אחרונה</dt><dd>{month.lastStatus} · {new Date(month.lastAt).toLocaleString()}</dd></div>}
+        </dl>
+        <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> ספק פעיל</label>
+        <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> אישרתי שהחשבון במסלול ללא חיוב</label>
+        <label><input type="checkbox" checked={enabled && makePrimary} disabled={!enabled || primary} onChange={e => setMakePrimary(e.target.checked)} /> ספק ראשי לסקירה</label>
+        <label>{config.hasKey ? 'החלפת מפתח API (ריק שומר את הקיים)' : 'מפתח API'}<input className="input" type="password" dir="ltr" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} /></label>
+        {config.provider === 'cloudflare' && <label>Cloudflare Account ID<input className="input" dir="ltr" value={accountId} onChange={e => setAccountId(e.target.value)} /></label>}
+        <label>מודל מועדף<select className="input" dir="ltr" value={model} onChange={e => setModel(e.target.value)}>
+          <option value="auto">Auto</option>
+          {config.models.map(choice => <option key={choice}>{choice}</option>)}
+        </select></label>
+        <label>תקרת בקשות יומית באפליקציה<input className="input" type="number" min="0" max="1000000" placeholder="ללא תקרה נוספת" value={daily} onChange={e => setDaily(e.target.value)} /></label>
+        <label>תקרת בקשות חודשית באפליקציה<input className="input" type="number" min="0" max="1000000" placeholder="ללא תקרה נוספת" value={monthly} onChange={e => setMonthly(e.target.value)} /></label>
+        <button className="btn btn-secondary" type="submit" disabled={busy}>שמירת ספק</button>
+        {config.enabled && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void run(async () => {
+          setTestMessage('');
+          const result = await testManagedProvider(config.provider);
+          setTestMessage(result.status === 200 ? `הספק השיב בהצלחה · ${result.model}` : `הספק דחה את בקשת הבדיקה · HTTP ${result.status}`);
+        })}>בדיקת חיבור עם בקשת דמה</button>}
+        {testMessage && <p role="status">{testMessage}</p>}
+      </form>
+    </details>
+  );
 }
 
 /** סקירת AI: מפתח, מכסות, כיבוי כללי, ומי מורשה להשתמש. כל ההגבלות נאכפות בשרת. */
@@ -34,40 +78,30 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
   const [info, setInfo] = useState<AdminAiInfo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [apiKey, setApiKey] = useState('');
-  const [provider, setProvider] = useState<AiProvider>('google');
-  const [backupEnabled, setBackupEnabled] = useState(false);
-  const [backupProvider, setBackupProvider] = useState<'google' | 'groq'>('groq');
-  const [backupModel, setBackupModel] = useState('auto');
-  const [backupKey, setBackupKey] = useState('');
-  const [model, setModel] = useState('');
+  const [prompt, setPrompt] = useState('');
   const [perUser, setPerUser] = useState('');
   const [global, setGlobal] = useState('');
   const [search, setSearch] = useState('');
 
   const load = () => {
     setError('');
-    loadAdminAi()
+    return loadAdminAi()
       .then((r) => {
         setInfo(r);
-        setProvider(r.provider ?? 'google');
-        setModel(compatibleAiModel(r.provider ?? 'google', r.model));
-        setBackupEnabled(r.freeBackup?.enabled ?? false);
-        setBackupProvider(r.freeBackup?.provider ?? 'groq');
-        setBackupModel(compatibleAiModel(r.freeBackup?.provider ?? 'groq', r.freeBackup?.model ?? ''));
+        setPrompt(r.reviewPrompt ?? '');
         setPerUser(String(r.perUserDaily));
         setGlobal(String(r.globalDaily));
       })
       .catch(() => setError('לא הצלחנו לטעון את הגדרות ה-AI. ייתכן שפונקציות השרת עדיין לא עודכנו.'));
   };
-  useEffect(load, []);
+  useEffect(() => { void load(); }, []);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError('');
     try {
       await fn();
-      load();
+      await load();
     } catch (caught) {
       const message = (caught as { message?: string })?.message;
       setError(message && !/internal/i.test(message) ? message : 'הפעולה נכשלה. יש לנסות שוב.');
@@ -79,15 +113,9 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
   const saveSettings = () =>
     run(async () => {
       await saveAdminAi({
-        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-        provider,
-        freeBackup: { enabled: backupEnabled, provider: backupProvider, model: compatibleAiModel(backupProvider, backupModel), ...(backupKey.trim() ? { apiKey: backupKey.trim() } : {}) },
-        model: compatibleAiModel(provider, model),
         perUserDaily: Number(perUser),
         globalDaily: Number(global),
       });
-      setApiKey('');
-      setBackupKey('');
     });
 
   if (!info) {
@@ -124,44 +152,18 @@ export function AiAdminSection({ users }: { users: AdminUserRow[] }) {
         )}
       </dl>
 
-      <label className="field-label" htmlFor="ai-provider">ספק AI</label>
-      <select id="ai-provider" className="input" value={provider} onChange={(e) => { setProvider(e.target.value as AiProvider); setModel(defaultAiModel(e.target.value)); setApiKey(''); }}>
-        <option value="google">Google Gemini</option>
-        <option value="openai">OpenAI</option>
-        <option value="xai">xAI Grok</option>
-        <option value="anthropic">Anthropic Claude</option>
-        <option value="deepseek">DeepSeek</option>
-        <option value="openrouter">OpenRouter</option>
-        <option value="groq">GroqCloud</option>
-      </select>
-      {provider !== (info.provider ?? 'google') && <p className="muted small">בהחלפת ספק יש להזין מפתח ומודל חדשים. מודל הגיבוי הקודם יוסר.</p>}
-      <label className="field-label" htmlFor="ai-key">{info.hasKey ? 'החלפת מפתח (אפשר להשאיר ריק)' : 'מפתח API'}</label>
-      <input id="ai-key" className="input" type="password" dir="ltr" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-      <label className="field-label" htmlFor="ai-model">מודל</label>
-      <input id="ai-model" className="input" dir="ltr" value={model} onChange={(e) => setModel(e.target.value)} />
-      <h3 className="subhead">ספק גיבוי</h3>
-      <label><input type="checkbox" checked={backupEnabled} onChange={e => setBackupEnabled(e.target.checked)} /> הפעלת גיבוי אוטומטי</label>
-      <label className="field-label" htmlFor="ai-backup-provider">ספק גיבוי</label>
-      <select id="ai-backup-provider" className="input" value={backupProvider} onChange={e => { const p = e.target.value as 'google' | 'groq'; setBackupProvider(p); setBackupModel('auto'); setBackupKey(''); }}>
-        <option value="google">Google Gemini</option><option value="groq">GroqCloud</option>
-      </select>
-      <label className="field-label" htmlFor="ai-backup-model">מודל גיבוי</label>
-      <input id="ai-backup-model" className="input" dir="ltr" value={backupModel} onChange={e => setBackupModel(e.target.value)} />
-      <label className="field-label" htmlFor="ai-backup-key">{info.freeBackup?.hasKey && info.freeBackup.provider === backupProvider ? 'מפתח גיבוי שמור (אפשר להשאיר ריק)' : 'מפתח גיבוי'}</label>
-      <input id="ai-backup-key" className="input" type="password" dir="ltr" autoComplete="off" value={backupKey} onChange={e => setBackupKey(e.target.value)} />
-      <p className="muted small">Gemini ו-Groq עובדים עם מודלים הזמינים במסלול חינמי. יש לוודא שהחשבון אצל הספק נשאר ללא חיוב; מפתח API אינו מוכיח מסלול חינמי. אם הספקים אינם זמינים, המנוע המקומי עונה.</p>
-      <h3 className="subhead">ספקי גיבוי נוספים</h3>
-      {additionalProviders.filter(p=>p.available&&info.extraProviders?.some(c=>c.provider===p.id&&c.hasKey)).map(p=>{
-        const config=info.extraProviders?.find(c=>c.provider===p.id);
-        return <section key={p.id} className="card stack"><h4>{p.name} · {config?.enabled&&config.freeConfirmed?'פעיל':'מושהה'}</h4><p className="muted small" translate="no">{p.description}</p><AdditionalProviderSettings provider={p.id as ExtraAiProvider} config={config} busy={busy} save={entry=>void run(()=>saveAdminAi({extraProvider:entry}))}/></section>;
-      })}
-      <h3 className="subhead">ספקי AI נוספים</h3>
-      {additionalProviders.filter(p=>!info.extraProviders?.some(c=>c.provider===p.id&&c.hasKey)).map(p=><details key={p.id} className="card">
-        <summary>{p.name} · {p.available ? 'זמין להגדרה' : 'לא זמין במסלול חינמי קבוע'}</summary>
-        <p className="muted small" translate="no">{p.description}</p>
-        <a href={p.link} target="_blank" rel="noreferrer">קבלת מפתח</a>
-        {p.available && <AdditionalProviderSettings provider={p.id as ExtraAiProvider} config={info.extraProviders?.find(c=>c.provider===p.id)} busy={busy} save={entry=>void run(()=>saveAdminAi({extraProvider:entry}))}/>}
-      </details>)}
+      <h3 className="subhead">ספקים ומכסות</h3>
+      <p className="muted small">הנתונים נספרים מהפעלת המעקב וכוללים ניסיונות וגיבויים מהאפליקציה. מכסות החשבון אצל הספק עשויות לכלול גם שימוש מחוץ לאפליקציה. ערך ריק משאיר את התקרה ללא הגבלה נוספת, ו-0 חוסם בקשות.</p>
+      <button type="button" className="btn btn-secondary" disabled={busy} onClick={load}>רענון נתוני שימוש</button>
+      {info.providers?.map(config => <ProviderCard key={JSON.stringify([config.provider, config.enabled, config.freeConfirmed, config.model, config.accountId, config.dailyLimit, config.monthlyLimit, config.hasKey, info.primaryProvider])}
+        config={config} primary={info.primaryProvider === config.provider} busy={busy} run={run} />)}
+      {!info.providers && <p role="status">הגדרות ספקים יהיו זמינות לאחר עדכון פונקציות השרת.</p>}
+      {info.reviewPrompt !== undefined && <details className="card">
+        <summary>פרומפט סקירת AI</summary>
+        <label>הנחיות לספקי הסקירה<textarea className="input" rows={12} maxLength={12000} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
+        <p className="muted small">ההנחיות חלות על הסקירה אצל ספקים חיצוניים. שמירת שדה ריק מחזירה את ברירת המחדל.</p>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(() => saveAdminAi({ reviewPrompt: prompt }))}>שמירת פרומפט</button>
+      </details>}
       <label className="field-label" htmlFor="ai-user">מכסה יומית למשתמש (שאלות)</label>
       <input id="ai-user" className="input" inputMode="numeric" value={perUser} onChange={(e) => setPerUser(e.target.value)} />
       <label className="field-label" htmlFor="ai-global">תקרה יומית לכל המשתמשים ביחד</label>

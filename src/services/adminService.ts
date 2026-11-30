@@ -185,7 +185,37 @@ export type AiProvider = 'google' | 'openai' | 'xai' | 'anthropic' | 'deepseek' 
 export type ExtraAiProvider = 'openrouter' | 'cloudflare' | 'zai';
 export interface ExtraAiConfig { provider: ExtraAiProvider; enabled: boolean; freeConfirmed: boolean; model: string; accountId: string; hasKey: boolean }
 
+export type ManagedAiProvider = 'google' | 'groq' | ExtraAiProvider;
+export interface ProviderUsage {
+  requests?: number;
+  successes?: number;
+  failures?: number;
+  tokens?: number;
+  lastStatus?: string | number;
+  lastAt?: number;
+}
+export interface ManagedProvider extends Omit<ExtraAiConfig, 'provider'> {
+  provider: ManagedAiProvider;
+  models: string[];
+  dailyLimit: number | null;
+  monthlyLimit: number | null;
+  usage: { day: ProviderUsage; month: ProviderUsage };
+}
+
+export async function testManagedProvider(provider: ManagedAiProvider) {
+  return (await httpsCallable<{ provider: ManagedAiProvider }, { status: number; model: string }>(
+    functions(), 'adminTestAiProvider',
+  )({ provider })).data;
+}
+
+export async function saveManagedProvider(patch: Pick<ManagedProvider, 'provider' | 'enabled' | 'freeConfirmed' | 'model' | 'accountId' | 'dailyLimit' | 'monthlyLimit'> & { apiKey: string; primary: boolean }): Promise<void> {
+  await httpsCallable(functions(), 'adminSetAiProvider')(patch);
+}
+
 export interface AdminAiInfo {
+  providers?: ManagedProvider[];
+  primaryProvider?: ManagedAiProvider | '';
+  reviewPrompt?: string;
   provider?: AiProvider;
   extraProviders?: ExtraAiConfig[];
   freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; hasKey: boolean };
@@ -213,7 +243,7 @@ export async function loadAdminAi(): Promise<AdminAiInfo> {
   return (await httpsCallable<void, AdminAiInfo>(functions(), 'adminGetAi')()).data;
 }
 
-export async function saveAdminAi(patch: { extraProvider?: Omit<ExtraAiConfig, 'hasKey'> & { apiKey?: string }; freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; apiKey?: string }; provider?: AiProvider; apiKey?: string; model?: string; perUserDaily?: number; globalDaily?: number; enabled?: boolean }): Promise<void> {
+export async function saveAdminAi(patch: { reviewPrompt?: string;  extraProvider?: Omit<ExtraAiConfig, 'hasKey'> & { apiKey?: string }; freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; apiKey?: string }; provider?: AiProvider; apiKey?: string; model?: string; perUserDaily?: number; globalDaily?: number; enabled?: boolean }): Promise<void> {
   await httpsCallable(functions(), 'adminSetAi')(patch);
 }
 

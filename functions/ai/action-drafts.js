@@ -30,7 +30,10 @@ async function requestDrafts(candidate, input, signal) {
     req.url = req.url.replace(':streamGenerateContent?alt=sse', ':generateContent');
     req.body.generationConfig.responseMimeType = 'application/json';
     if (/gemini-3/.test(candidate.model)) req.body.generationConfig.thinkingConfig={thinkingLevel:'low'};
-  } else req.body.stream = false;
+  } else {
+    req.body.stream = false;
+    delete req.body.stream_options;
+  }
   const res = await fetch(req.url,{method:'POST',headers:req.headers,body:JSON.stringify(req.body),signal});
   if (!res.ok) return {status:res.status};
   const json=await res.json();

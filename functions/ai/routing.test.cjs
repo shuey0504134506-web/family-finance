@@ -36,3 +36,22 @@ test('compact provider keeps creditor notes matching the earlier conversation to
   assert.equal(result.debts[0].note,'4 תפוחי אדמה');
   assert.match(result.coverage,/partial/);
 });
+
+test('unified providers preserve legacy keys and support a different primary', () => {
+  const { configuredProviders } = require('./routing');
+  const providers = configuredProviders(cfg);
+  assert.equal(providers.google.apiKey, key);
+  assert.equal(providers.groq.apiKey, key);
+  providers.openrouter = { enabled: true, freeConfirmed: true, apiKey: key, dailyLimit: 15, monthlyLimit: 40 };
+  const unified = { ...cfg, providers, primaryProvider: 'openrouter' };
+  assert.equal(candidatesFor(unified, true, 3)[0].provider, 'groq');
+  const first = candidatesFor(unified, true, 4)[0];
+  assert.deepEqual([first.provider, first.dailyLimit, first.monthlyLimit], ['openrouter', 15, 40]);
+  assert.ok(!candidatesFor({ ...unified, providers: {} }, true, 4).length);
+});
+
+test('413 retry produces valid tighter JSON', () => {
+  const result = compactForGroq({ monthlyCategoryTotals: Array(150).fill('office ' + 'A'.repeat(140)).join('\n') }, 'office', 3500);
+  assert.ok(result.length <= 3500);
+  assert.match(JSON.parse(result).coverage, /partial/);
+});
