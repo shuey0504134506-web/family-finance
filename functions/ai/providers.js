@@ -44,6 +44,7 @@ function buildRequest({ provider = 'google', model, apiKey, system, messages, ma
     model, messages: [{ role: 'system', content: system }, ...messages],
     ...(provider === 'openai' ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
     stream: true,
+    ...(provider === 'openrouter' ? { stream_options: { include_usage: true } } : {}),
   } };
 }
 

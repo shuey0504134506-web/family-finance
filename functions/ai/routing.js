@@ -2,10 +2,23 @@
 // Models documented as available on these providers' free plans. API keys do
 // not reveal the account billing tier; never upgrade accounts or use paid-only models.
 const FREE_MODELS = Object.freeze({google:['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-2.5-flash'],groq:['openai/gpt-oss-120b','openai/gpt-oss-20b'],openrouter:['openrouter/free'],cloudflare:['@cf/openai/gpt-oss-120b','@cf/meta/llama-3.3-70b-instruct-fp8-fast'],zai:['glm-4.7-flash','glm-4.5-flash']});
+function configuredProviders(cfg) {
+  if (cfg.providers) return cfg.providers;
+  const legacy = {};
+  for (const [id, value] of Object.entries(cfg.extraProviders ?? {})) {
+    legacy[id] = { ...value, enabled: value.enabled === true && value.freeConfirmed === true };
+  }
+  const backup = cfg.freeBackup;
+  if (backup?.enabled && backup.provider !== cfg.provider) legacy[backup.provider] = { ...backup, freeConfirmed: true };
+  const primary = cfg.provider ?? 'google';
+  if (cfg.apiKey) legacy[primary] = { model: cfg.model, apiKey: cfg.apiKey, enabled: true, freeConfirmed: true };
+  return legacy;
+}
+
 function candidatesFor(cfg, consent, consentVersion = 3) {
   if (consent !== true) return [];
   const out=[];
-  const add=(provider,model,apiKey,accountId)=>{
+  const add=(provider,{model,apiKey,accountId,dailyLimit,monthlyLimit})=>{
     if (!Object.hasOwn(FREE_MODELS,provider) || !/^[A-Za-z0-9._~+/=-]{20,400}$/.test(apiKey??'')) return;
     if (consentVersion < 4 && !['google','groq'].includes(provider)) return;
     if (provider === 'cloudflare' && !/^[a-f0-9]{32}$/i.test(accountId??'')) return;
@@ -13,14 +26,14 @@ function candidatesFor(cfg, consent, consentVersion = 3) {
     // Stale/retired model identifiers are replaced with the free-capable default.
     const resolved=allowed.includes(model)?model:allowed[0];
     for (const choice of [resolved,...allowed.filter(m=>m!==resolved)]) {
-      if (!out.some(c=>c.provider===provider && c.model===choice)) out.push({provider,model:choice,apiKey,accountId});
+      if (!out.some(c=>c.provider===provider && c.model===choice)) out.push({provider,model:choice,apiKey,accountId,...(dailyLimit != null ? {dailyLimit} : {}),...(monthlyLimit != null ? {monthlyLimit} : {})});
     }
   };
-  add(cfg.provider??'google',cfg.model,cfg.apiKey);
-  if(cfg.freeBackup?.enabled===true && cfg.freeBackup.provider!==cfg.provider) add(cfg.freeBackup.provider,cfg.freeBackup.model,cfg.freeBackup.apiKey);
-  for (const provider of Object.keys(FREE_MODELS)) {
-    const entry=cfg.extraProviders?.[provider];
-    if(entry?.enabled===true && entry.freeConfirmed===true) add(provider,entry.model,entry.apiKey,entry.accountId);
+  const configured = configuredProviders(cfg);
+  const order = new Set([cfg.primaryProvider ?? cfg.provider ?? 'google', cfg.freeBackup?.provider, ...Object.keys(FREE_MODELS)]);
+  for (const provider of order) {
+    const entry = configured[provider];
+    if (entry?.enabled === true && entry.freeConfirmed === true) add(provider, entry);
   }
   // Try the strongest available model from each provider before alternatives.
   const providers=[...new Set(out.map(c=>c.provider))];
@@ -36,7 +49,7 @@ function recordProviderFailure(candidate, status, now=Date.now()) {
   const retryMs=status===429?60000:providerWide?300000:status===404?600000:30000;
   retryAfter.set(providerWide?candidate.provider:`${candidate.provider}:${candidate.model}`,now+retryMs);
 }
-function compactForGroq(data, question) {
+function compactForGroq(data, question, maxLength = 10000) {
   const words=[...new Set([...(String(question).match(/[\p{L}\p{N}]{3,}/gu)??[]), ...(Array.isArray(data.matchedKeywords)?data.matchedKeywords.filter(w=>typeof w==='string'):[])])];
   const relevant=(value,limit)=>String(value??'').split('\n').filter(Boolean).sort((a,b)=>Number(words.some(w=>b.includes(w)))-Number(words.some(w=>a.includes(w)))).slice(0,limit).join('\n');
   const array=(value)=>Array.isArray(value)?value:[];
@@ -50,12 +63,12 @@ function compactForGroq(data, question) {
     for(const row of rows) {
       kept.push(row);
       summary[field]=kept.join('\n');
-      if(JSON.stringify(summary).length>10000) { kept.pop(); summary[field]=kept.join('\n'); break; }
+      if(JSON.stringify(summary).length>maxLength) { kept.pop(); summary[field]=kept.join('\n'); break; }
     }
   }
   for(const field of ['debts','budgets','monthlyTotals','yearlyTotals','matchedExpenseTotals','matchedKeywords']) {
-    while(JSON.stringify(summary).length>10000 && Array.isArray(summary[field]) && summary[field].length) summary[field]=summary[field].slice(0,Math.floor(summary[field].length/2));
+    while(JSON.stringify(summary).length>maxLength && Array.isArray(summary[field]) && summary[field].length) summary[field]=summary[field].slice(0,Math.floor(summary[field].length/2));
   }
   return JSON.stringify(summary);
 }
-module.exports={FREE_MODELS,candidatesFor,compactForGroq,availableCandidate,recordProviderFailure};
+module.exports={FREE_MODELS,configuredProviders,candidatesFor,compactForGroq,availableCandidate,recordProviderFailure};
