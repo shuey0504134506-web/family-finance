@@ -23,9 +23,13 @@ export function exactReview(summary, question, lang = 'he') {
     if (rows.length !== 1 || omitted.includes('yearlyTotals') || !validMoney(rows[0][field])) return null;
     return `${field === 'expenses' ? 'הוצאות' : 'הכנסות'} בשנת ${year}: ${format(minor(rows[0][field]))}. לפי הסיכום השנתי הזמין של החשבון שנבחר.${limitation}`;
   }
-  let month = q.match(/\d{4}-\d{2}/)?.[0] ?? summary.selectedMonth;
+  const previousMonth = /בחודש (?:הקודם|שעבר)$/.test(q);
+  const mentionsCurrentMonth = /החודש(?: הזה)?$/.test(q);
+  const referenceMonth = /^\d{4}-\d{2}-\d{2}$/.test(summary.today ?? '') ? summary.today.slice(0, 7) : null;
+  let month = q.match(/\d{4}-\d{2}/)?.[0]
+    ?? (previousMonth || mentionsCurrentMonth ? referenceMonth : summary.selectedMonth);
   if (!MONTH.test(month ?? '')) return null;
-  if (/בחודש (?:הקודם|שעבר)/.test(q)) {
+  if (previousMonth) {
     const [year, number] = month.split('-').map(Number);
     month = number === 1 ? `${year - 1}-12` : `${year}-${String(number - 1).padStart(2, '0')}`;
   }

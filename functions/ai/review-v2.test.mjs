@@ -5,7 +5,7 @@ import policy from './review-policy.js';
 import cache from './review-cache.js';
 
 const data = {
-  selectedMonth: '2026-01', currency: 'USD', monthlySavingsGoal: 200,
+  selectedMonth: '2026-01', today: '2026-01-12', currency: 'USD', monthlySavingsGoal: 200,
   monthlyTotals: [
     { month: '2025-12', expenses: 25.17, income: 100, balance: 74.83 },
     { month: '2026-01', expenses: 0, income: 25, balance: 25 },
@@ -16,6 +16,8 @@ const data = {
 
 test('local answers distinguish zero, missing and incomplete money and dates', () => {
   assert.match(exactReview(data, 'כמה הוצאתי החודש?'), /0\.00/);
+  assert.match(exactReview({ ...data, selectedMonth: '2025-12' }, 'כמה הוצאתי החודש?'), /2026-01.*0\.00/);
+  assert.equal(exactReview({ ...data, today: undefined }, 'כמה הוצאתי בחודש הקודם?'), null);
   assert.match(exactReview(data, 'כמה הוצאתי בחודש הקודם?'), /2025-12.*25\.17/);
   assert.match(exactReview(data, 'כמה הכנסתי בשנת 2025?'), /2025.*100\.00/);
   assert.match(exactReview(data, 'כמה חסר ליעד החיסכון החודש?'), /175\.00/);
