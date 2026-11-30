@@ -9,7 +9,7 @@ Reference inputs: [financial behavior, 30 sections](financial-spec.md) and [deve
 | 3 | Available data | Existing `aiSummary.ts`, server projection, and core disclosure. Some datasets, including tithe calculation details, are not supplied. |
 | 4 | Workflow before answering | Existing aggregators, exact router, and core checklist. General model answers are not independently reconciled. |
 | 5 | Intent and follow-ups | Existing retrieval context plus local module selection; ambiguous language is delegated. |
-| 6 | Dates | Exact local explicit month/year and previous-month calculations; periods module for ranges. Hebrew holiday ranges are not computed. |
+| 6 | Dates | Exact local daily, explicit month/year and previous-month calculations; periods module for ranges. Hebrew holiday ranges are not computed. |
 | 7 | Source hierarchy | Core precedence and exact selection of single aggregate rows. General source-conflict detection is model-based. |
 | 8 | Coverage | Existing row counts and truncation metadata; core and local missing-data checks. Semantic recall cannot be certified. |
 | 9 | Zero vs missing | Exact router requires a valid aggregate; local regression tests. |
@@ -40,7 +40,7 @@ Reference inputs: [financial behavior, 30 sections](financial-spec.md) and [deve
 | # | Requirement | Status |
 |---|---|---|
 | 1 | Preserve existing behavior | Shared integration, same API and existing provider configuration; automated tests, no live account regression run. |
-| 2 | Local finance engine | Existing arithmetic, new exact monthly/yearly and savings routes, existing fallbacks. Full list of requested local intents is partial. |
+| 2 | Local finance engine | Existing arithmetic, new exact daily/monthly/yearly and savings routes, existing fallbacks. Full list of requested local intents is partial. |
 | 3 | Smart routing | Exact, cached, remote and existing local fallback; mode selection uses no external classifier. |
 | 4 | Exact calculations | Reuses app totals and minor-unit arithmetic; forecast, tithe and advanced comparisons remain partial. |
 | 5 | Coverage | Existing per-source counts and new conservative exact gates. No universal coverage contract for all calculations. |

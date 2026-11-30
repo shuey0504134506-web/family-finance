@@ -1,6 +1,7 @@
 // Only explicit, single-metric questions whose data source has a complete aggregate.
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const YEAR = /^(?:כמה (?:הוצאתי|הכנסתי)|מה סך (?:ההוצאות|ההכנסות)) ב(?:שנת |שנה )?(\d{4})$/u;
+const DAILY = /^(?:עדכון יומי|מה קרה היום|מה (?:המצב|חדש) היום|כמה (?:הכנסתי|הוצאתי) היום)$/u;
 const SAVINGS = /^(?:מה יעד החיסכון|כמה חסר ליעד החיסכון)(?: החודש)?$/u;
 const SIMPLE = /^(?:כמה (?:סך הכל |בסך הכול )?(?:הוצאתי|הכנסתי)|מה (?:סך )?(?:ההוצאות|ההכנסות|היתרה))(?: (?:ב?החודש(?: הזה)?|בחודש (?:הקודם|שעבר)|ב-?\d{4}-\d{2}))?$/u;
 const validMoney = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e12;
@@ -10,13 +11,26 @@ export function exactReview(summary, question, lang = 'he') {
   const q = String(question).normalize('NFKC').trim().replace(/[?!.]+$/, '').replace(/\s+/g, ' ');
   const year = q.match(YEAR)?.[1];
   const saving = SAVINGS.test(q);
-  if (!year && !saving && !SIMPLE.test(q)) return null;
+  const daily = DAILY.test(q);
+  if (!year && !saving && !daily && !SIMPLE.test(q)) return null;
   const omitted = Array.isArray(summary.coverage?.omitted) ? summary.coverage.omitted : [];
   const currency = summary.currency ?? 'ILS';
   if (!['ILS', 'USD', 'EUR', 'GBP'].includes(currency)) return null;
   const format = (value) => new Intl.NumberFormat('he-IL', { style: 'currency', currency }).format(value / 100);
   const minor = (value) => Math.round(value * 100);
   const limitation = summary.omittedForeignTransactions > 0 ? ' חלק מהפעולות במטבע זר לא נכללו בגלל שערי המרה חסרים.' : '';
+  if (daily) {
+    const totals = summary.todayTotals;
+    if (!totals || omitted.includes('todayTotals') || totals.date !== summary.today
+      || !/^\d{4}-\d{2}-\d{2}$/.test(totals.date) || !Number.isSafeInteger(totals.count)
+      || totals.count < 0 || !validMoney(totals.expenses) || !validMoney(totals.income)) return null;
+    const income = minor(totals.income);
+    const expenses = minor(totals.expenses);
+    const details = q.startsWith('כמה הוצאתי') ? `הוצאות: ${format(expenses)}.`
+      : q.startsWith('כמה הכנסתי') ? `הכנסות: ${format(income)}.`
+        : `הכנסות: ${format(income)}. הוצאות: ${format(expenses)}. הפרש: ${format(income - expenses)}.`;
+    return `${totals.date}, ${totals.count} פעולות מתועדות. ${details}${limitation}`;
+  }
   if (year) {
     const rows = Array.isArray(summary.yearlyTotals) ? summary.yearlyTotals.filter(row => String(row?.year) === year) : [];
     const field = /הוצאתי|הוצאות/.test(q) ? 'expenses' : 'income';
