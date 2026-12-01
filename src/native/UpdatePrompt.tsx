@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { saveDeferredUpdate } from './deferredUpdate';
 import { Modal } from '../components/Modal';
 import { applyUpdate, canInstallUpdates, findUpdate, installDownloaded, readyVersion, setReadyVersion, updatePending, type UpdateInfo } from './appUpdate';
 
@@ -134,6 +135,7 @@ export function UpdatePrompt() {
     // בזמן הורדה לא סוגרים את החלון בטעות (לחיצה על הרקע או Back)
     if (state === 'busy') return;
     skipVersion(info.version);
+    saveDeferredUpdate(info);
     setInfo(null);
   };
 
