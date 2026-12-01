@@ -27,6 +27,8 @@ export function MenuScreen() {
     { to: `/${key}/tasks`, label: 'רשימת משימות' },
     { to: `/${key}/shopping`, label: 'רשימת קניות' },
     { to: '/help', label: 'עזרה' },
+    { to: '/search', label: 'חיפוש' },
+    { to: '/notifications', label: 'התראות והודעות' },
   ];
 
   return (

@@ -1,3 +1,4 @@
+import { NotificationBell } from "../features/notifications/Notifications";
 import { useNavigate } from 'react-router-dom';
 import { formatMonthYear } from '../domain/dates';
 import { useMonth } from '../features/month/MonthContext';
@@ -33,6 +34,7 @@ export function AppHeader() {
           >
             <GearIcon />
           </button>
+          <NotificationBell />
         </div>
 
         <div className="month-nav">
@@ -60,6 +62,7 @@ export function AppHeader() {
             type="button"
             className="icon-btn"
             aria-label="חיפוש"
+            data-header-search
             onClick={() => navigate('/search')}
           >
             <SearchIcon />

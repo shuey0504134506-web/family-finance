@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { FullScreenMessage } from './components/FullScreenMessage';
 import { useAuth } from './features/auth/AuthContext';
+import { NotificationsProvider, NotificationsScreen } from './features/notifications/Notifications';
 import { AdminMessageHost } from './features/admin/AdminMessageHost';
 import { isAdminEmail } from './config/admin';
 import { ApprovalGate } from './features/auth/ApprovalGate';
@@ -125,11 +126,13 @@ function RequireAccount() {
               <ListsProvider uid={state.user.uid}>
                 <LockGate>
                   <RemindersHost />
-                  <StandingOrdersHost />
+                  <NotificationsProvider key={state.user.uid}>
+                    <StandingOrdersHost />
                   {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
                   <AutoBackupHost />
                   <WebShell />
-                </LockGate>
+                </NotificationsProvider>
+                  </LockGate>
               </ListsProvider>
             </SpacesProvider>
           </LockProvider>
@@ -192,6 +195,7 @@ export function AppRoutes() {
           <Route path="/:scope/tasks" element={<TasksScreen />} />
           <Route path="/:scope/shopping" element={<ShoppingScreen />} />
         </Route>
+        <Route path="/notifications" element={<NotificationsScreen />} />
         <Route path="/search" element={<SearchScreen />} />
         <Route path="/summary" element={<SummaryScreen />} />
         <Route path="/tithes" element={<TitheScreen />} />

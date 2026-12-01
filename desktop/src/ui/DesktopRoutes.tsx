@@ -1,6 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
 import { FullScreenMessage } from '../../../src/components/FullScreenMessage';
 import { isAdminEmail } from '../../../src/config/admin';
+import { NotificationsProvider, NotificationsScreen } from '../../../src/features/notifications/Notifications';
 import { AdminMessageHost } from '../../../src/features/admin/AdminMessageHost';
 import { AdminScreen } from '../../../src/features/admin/AdminScreen';
 import { AiReviewScreen } from '../../../src/features/ai/AiReviewScreen';
@@ -71,6 +72,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                 <ListsProvider uid={state.user.uid}>
                   <LockGate>
                     <RemindersHost />
+                    <NotificationsProvider key={state.user.uid}>
                     <StandingOrdersHost />
                     {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
                     <AutoBackupHost />
@@ -81,6 +83,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                         <Outlet />
                       </DesktopShell>
                     )}
+                  </NotificationsProvider>
                   </LockGate>
                 </ListsProvider>
               </SpacesProvider>
@@ -135,6 +138,7 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           {!phone && <Route path="/:scope/ai" element={<ConnectedAi />} />}
           {!phone && <Route path="/:scope/ai/history" element={<ConnectedAi history />} />}
         </Route>
+        <Route path="/notifications" element={<NotificationsScreen />} />
         <Route path="/search" element={<SearchScreen />} />
         <Route path="/summary" element={<SummaryScreen />} />
         <Route path="/tithes" element={<TitheScreen />} />

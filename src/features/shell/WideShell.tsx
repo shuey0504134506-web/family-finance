@@ -94,6 +94,7 @@ export function WideShell({
     { to: '/settings', label: 'הגדרות' },
     ...(showRecovery ? [{ to: '/recovery', label: 'שחזור סיסמה' }] : []),
     { to: '/help', label: 'עזרה' },
+    { to: '/notifications', label: 'התראות והודעות' },
     ...(admin ? [{ to: '/admin', label: 'ניהול' }] : []),
   ];
 

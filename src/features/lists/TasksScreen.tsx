@@ -105,7 +105,7 @@ function TasksBody({ space, uid }: { space: Space; uid: string }) {
         ) : (
           <ul className="task-list" aria-label="משימות פתוחות">
             {open.map((task) => (
-              <li key={task.id} className="task-row">
+              <li id={`task-${task.id}`} key={task.id} className="task-row">
                 <button type="button" className="task-main" onClick={() => setEditing(task)} aria-label={`עריכת המשימה ${task.title}`}>
                   <span className="task-title">{task.title}</span>
                   {describeReminder(task) && <span className="task-meta">{describeReminder(task)}</span>}

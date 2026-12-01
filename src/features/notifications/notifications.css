@@ -1,0 +1,32 @@
+.notification-bell { position: relative; display: inline-grid; place-items: center; }
+.notification-bell > span {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 1px 4px;
+  border-radius: 12px;
+  background: #a32f25;
+  color: #fff;
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+.notification-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.notification-modal { max-height: min(85dvh, 42rem); overflow: auto; }
+.notification-backdrop { animation: notification-fade 160ms ease-out both; }
+.notification-modal { animation: notification-slide 160ms ease-out both; }
+.notification-backdrop.is-closing, .is-closing .notification-modal { animation-direction: reverse; }
+@keyframes notification-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes notification-slide { from { transform: translateY(8px); } to { transform: translateY(0); } }
+@media (max-width: 28rem) {
+  .header-row [data-header-search] { display: none; }
+  .header-row .header-side-start, .header-row .header-side-end { gap: 0; }
+  .notification-modal .form-actions { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notification-backdrop, .notification-modal { animation: none; }
+}
+@media (max-width: 28rem) {
+  .header-row .month-label { min-width: 0; }
+  .header-row .icon-btn { margin-inline: 0; width: 39px; }
+  .header-row .month-nav { gap: 0; }
+}

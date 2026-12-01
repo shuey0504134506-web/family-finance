@@ -1,0 +1,197 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { collection, doc, setDoc } from 'firebase/firestore';
+import { Link, useLocation } from 'react-router-dom';
+import { Modal } from '../../components/Modal';
+import { ScreenHeader } from '../../components/ScreenHeader';
+import { todayIso } from '../../domain/dates';
+import { balanceAgorot, isGoodsDebt } from '../../domain/debt';
+import { spaceOfItem } from '../../domain/spaces';
+import { onSnapshot } from '../../firebase/cacheFirst';
+import { db } from '../../firebase/config';
+import { useDebts } from '../../hooks/useDebts';
+import { subscribeApproval } from '../../services/approvalService';
+import { sendMessageToAdmin, subscribeMyMessages } from '../../services/messageService';
+import { useReadyAuth } from '../auth/AuthContext';
+import { useLists } from '../lists/ListsContext';
+import { useSpaces } from '../spaces/SpacesContext';
+import { useSyncNotice } from '../sync/SyncNotice';
+import './notifications.css';
+
+interface Notice {
+  id: string;
+  title: string;
+  body: string;
+  date: number;
+  to?: string;
+  admin?: boolean;
+  reply?: boolean;
+  popup?: boolean;
+}
+type Flag = 'read' | 'shown' | 'hidden';
+type Flags = Partial<Record<Flag, boolean>>;
+const Context = createContext<{ items: Notice[]; flags: Record<string, Flags>; mark: (id: string, flag: Flag) => void }>({ items: [], flags: {}, mark: () => {} });
+const DAY = 86_400_000;
+
+export function NotificationsProvider({ children }: { children: ReactNode }) {
+  const { user } = useReadyAuth();
+  const { uid, email } = user;
+  const { spaces, nameOf } = useSpaces();
+  const { reportFailure } = useSyncNotice();
+  const { tasks } = useLists();
+  const { debts } = useDebts(uid);
+  const [admin, setAdmin] = useState<Notice[]>([]);
+  const [replies, setReplies] = useState<Notice[]>([]);
+  const [events, setEvents] = useState<Notice[]>([]);
+  const [flagsReady, setFlagsReady] = useState(false);
+  const storageKey = 'ff.notifications.flags.' + uid;
+  const [localFlags, setLocalFlags] = useState<Record<string, Flags>>(() => {
+    try { return JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {}; } catch { return {}; }
+  });
+  const [cloudFlags, setFlags] = useState<Record<string, Flags>>({});
+  const flags = { ...cloudFlags };
+  for (const [id, value] of Object.entries(localFlags)) flags[id] = { ...flags[id], ...value };
+  const [now, setNow] = useState(Date.now);
+  const today = todayIso(new Date(now));
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+  useEffect(() => {
+    const stopApproval = subscribeApproval(uid, ({ notices }) => setAdmin(notices.map(n => ({
+      id: 'admin-' + n.id, title: n.title || 'הודעה מהמנהל', body: n.text,
+      date: n.createdAt ?? 0, admin: true, reply: true, popup: true,
+    }))), () => setAdmin([]));
+    const stopReplies = subscribeMyMessages(uid, messages => setReplies(messages.filter(m => m.reply).map(m => ({
+      id: 'reply-' + m.id, title: 'תשובת המנהל לפנייה', body: m.reply, date: m.repliedAt ?? m.createdAt,
+      admin: true, to: '/privacy',
+    }))), () => setReplies([]));
+    const stopFlags = onSnapshot(collection(db, 'users', uid, 'notificationState'), snap => {
+      setFlagsReady(true);
+      setFlags(Object.fromEntries(snap.docs.map(d => [d.id, d.data() as Flags])));
+    }, () => setFlagsReady(true));
+    const stopEvents = onSnapshot(collection(db, 'users', uid, 'notificationEvents'), snap => {
+      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id })));
+    }, () => setEvents([]));
+    return () => { stopApproval(); stopReplies(); stopFlags(); stopEvents(); };
+  }, [uid, reportFailure]);
+
+  function mark(id: string, flag: Flag) {
+    const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
+    setLocalFlags(updated);
+    try { localStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
+    void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
+      .catch((error: { code?: string }) => {
+        if (error.code !== 'permission-denied') reportFailure('לא ניתן לשמור את מצב ההתראה.');
+      });
+  }
+
+  const taskItems = tasks.flatMap<Notice>(task => {
+    const space = spaceOfItem(task, spaces);
+    if (!space || task.done || task.remind !== 'date' || !task.remindDate || task.remindDate > today) return [];
+    return [{ id: `task-${task.id}-${task.remindDate}`, title: task.title, date: Date.parse(task.remindDate),
+      body: `${nameOf(space)} · ${task.remindDate < today ? 'באיחור' : 'לביצוע היום'}`,
+      to: `/${space.key}/tasks#task-${task.id}` }];
+  });
+  const debtItems = debts.flatMap<Notice>(debt => {
+    const space = spaceOfItem(debt, spaces);
+    const balance = balanceAgorot(debt);
+    if (!space || !debt.dueDate || balance <= 0) return [];
+    const days = (Date.parse(debt.dueDate) - Date.parse(today)) / DAY;
+    const owe = debt.direction === 'owe';
+    if (days > (owe ? 3 : 0)) return [];
+    const status = days < 0 ? 'מועד הפירעון עבר' : days === 0 ? (owe ? 'לתשלום היום' : 'לקבלה היום') : 'מועד הפירעון מתקרב';
+    const amount = isGoodsDebt(debt) ? '' : ' · ' + new Intl.NumberFormat('he', { style: 'currency', currency: debt.currency ?? 'ILS' }).format(balance / 100);
+    return [{ id: `debt-${debt.id}-${debt.dueDate}`, title: debt.name, body: nameOf(space) + ' · ' + status + amount,
+      date: Date.parse(debt.dueDate), popup: owe && days <= 0, to: `/${space.key}/debts#debt-${debt.id}` }];
+  });
+  const items = [...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
+    .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
+  return <Context.Provider value={{ items, flags, mark }}>
+    {children}
+    {flagsReady && <NotificationPopup uid={uid} email={email} />}
+  </Context.Provider>;
+}
+
+export function NotificationBell() {
+  const { items, flags } = useContext(Context);
+  const count = items.filter(n => !flags[n.id]?.read).length;
+  return <Link to="/notifications" className="icon-btn notification-bell" aria-label={`התראות והודעות, ${count} שלא נקראו`}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+    </svg>
+    {!!count && <span aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+  </Link>;
+}
+
+function NotificationReply({ notice, uid, email }: { notice: Notice; uid: string; email: string | null }) {
+  const [draft, setDraft] = useState('');
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'queued' | 'error'>('idle');
+  async function send() {
+    setState('sending');
+    try {
+      setState(await sendMessageToAdmin(uid, email, `תגובה להודעה "${notice.title}" (${notice.id.slice(6)})\n\n${draft.trim()}`));
+    } catch {
+      setState('error');
+    }
+  }
+  if (state === 'sent' || state === 'queued') return <p role="status">{state === 'sent' ? 'התגובה נשלחה' : 'התגובה ממתינה לחיבור'}</p>;
+  return <div className="stack">
+    <textarea className="input" aria-label="תגובה למנהל" value={draft} maxLength={1500} onChange={e => setDraft(e.target.value)} />
+    <button type="button" className="btn btn-primary" disabled={!draft.trim() || state === 'sending'} onClick={() => void send()}>שליחה</button>
+    {state === 'error' && <p role="alert">לא ניתן לשלוח את התגובה. יש לנסות שוב.</p>}
+  </div>;
+}
+
+function NotificationPopup({ uid, email }: { uid: string; email: string | null }) {
+  const { items, flags, mark } = useContext(Context);
+  const { pathname } = useLocation();
+  const [closed, setClosed] = useState<string[]>([]);
+  let seen: string | null = null;
+  try { seen = localStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
+  const next = [...items].reverse().find(n => n.popup && !flags[n.id]?.shown && !closed.includes(n.id) &&
+    (!n.reply || seen !== n.id.slice(6)));
+  if (!next || /\/(edit|add|new|admin|notifications)(\/|$)/.test(pathname)) return null;
+  function close() {
+    if (!next) return;
+    setClosed(ids => [...ids, next.id]);
+    mark(next.id, 'shown');
+  }
+  return <Modal key={next.id} title={next.title} onClose={close} animated>
+    {dismiss => <div className="stack">
+      <p className="notification-body">{next.body}</p>
+      {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
+      {next.to && <Link className="btn btn-primary" to={next.to} onClick={close}>פתיחה</Link>}
+      <button type="button" className="btn btn-secondary" onClick={dismiss}>אחר כך</button>
+    </div>}
+  </Modal>;
+}
+
+export function NotificationsScreen() {
+  const { items, flags, mark } = useContext(Context);
+  const { user } = useReadyAuth();
+  const [filter, setFilter] = useState('all');
+  const visible = items.filter(n => filter === 'all' || (filter === 'admin' ? n.admin : !n.admin));
+  return <div className="app-shell">
+    <ScreenHeader title="התראות והודעות" />
+    <main className="content stack">
+      <select className="input" aria-label="סינון התראות" value={filter} onChange={e => setFilter(e.target.value)}>
+        <option value="all">הכול</option><option value="system">מערכת</option><option value="admin">מנהל</option>
+      </select>
+      {!visible.length && <p className="muted">אין התראות להצגה.</p>}
+      {visible.map(n => <article className="card stack" key={n.id}>
+        <h2 className="card-title">{n.title}</h2><p className="notification-body">{n.body}</p>
+        {n.to && <Link to={n.to} onClick={() => mark(n.id, 'read')}>פתיחה</Link>}
+        {n.reply && <details><summary>השב</summary><NotificationReply uid={user.uid} email={user.email} notice={n} /></details>}
+        <div className="form-actions">
+          {!flags[n.id]?.read && <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'read')}>סימון כנקראה</button>}
+          <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'hidden')}>הסרה</button>
+        </div>
+      </article>)}
+    </main>
+  </div>;
+}
