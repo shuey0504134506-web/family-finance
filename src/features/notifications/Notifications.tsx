@@ -43,7 +43,13 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [replies, setReplies] = useState<Notice[]>([]);
   const [events, setEvents] = useState<Notice[]>([]);
   const [flagsReady, setFlagsReady] = useState(false);
-  const [flags, setFlags] = useState<Record<string, Flags>>({});
+  const storageKey = 'ff.notifications.flags.' + uid;
+  const [localFlags, setLocalFlags] = useState<Record<string, Flags>>(() => {
+    try { return JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {}; } catch { return {}; }
+  });
+  const [cloudFlags, setFlags] = useState<Record<string, Flags>>({});
+  const flags = { ...cloudFlags };
+  for (const [id, value] of Object.entries(localFlags)) flags[id] = { ...flags[id], ...value };
   const [now, setNow] = useState(Date.now);
   const today = todayIso(new Date(now));
   useEffect(() => {
@@ -67,16 +73,21 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const stopFlags = onSnapshot(collection(db, 'users', uid, 'notificationState'), snap => {
       setFlagsReady(true);
       setFlags(Object.fromEntries(snap.docs.map(d => [d.id, d.data() as Flags])));
-    }, () => reportFailure('לא ניתן לסנכרן את מצב ההתראות.'));
+    }, () => setFlagsReady(true));
     const stopEvents = onSnapshot(collection(db, 'users', uid, 'notificationEvents'), snap => {
       setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id })));
-    }, () => reportFailure('לא ניתן לטעון את התראות הרישום.'));
+    }, () => setEvents([]));
     return () => { stopApproval(); stopReplies(); stopFlags(); stopEvents(); };
   }, [uid, reportFailure]);
 
   function mark(id: string, flag: Flag) {
+    const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
+    setLocalFlags(updated);
+    try { localStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
     void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
-      .catch(() => reportFailure('לא ניתן לשמור את מצב ההתראה.'));
+      .catch((error: { code?: string }) => {
+        if (error.code !== 'permission-denied') reportFailure('לא ניתן לשמור את מצב ההתראה.');
+      });
   }
 
   const taskItems = tasks.flatMap<Notice>(task => {

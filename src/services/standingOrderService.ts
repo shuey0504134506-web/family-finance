@@ -95,9 +95,12 @@ export async function runDueOrders(uid: string, orders: readonly StandingOrder[]
     const dates = dueDatesUpTo(order, today);
     if (dates.length === 0) continue;
     const batch = writeBatch(db);
+    const legacyBatch = writeBatch(db);
     for (const date of dates) {
       const tx = transactionFromOrder(order, date, now);
-      batch.set(doc(transactionsCollection(uid, order.scope), tx.id), tx);
+      const txRef = doc(transactionsCollection(uid, order.scope), tx.id);
+      batch.set(txRef, tx);
+      legacyBatch.set(txRef, tx);
       const space = order.scope === 'business' ? businessSpace(order.businessId ?? '').key : 'household';
       const amount = new Intl.NumberFormat('he', { style: 'currency', currency: tx.currency ?? 'ILS' }).format(tx.amountAgorot / 100);
       batch.set(doc(db, 'users', uid, 'notificationEvents', tx.id), {
@@ -109,10 +112,17 @@ export async function runDueOrders(uid: string, orders: readonly StandingOrder[]
     }
     // אם נותרו חיובים שעוד לא נוצרו (תקרת ההשלמה), הם ייווצרו בהרצה הבאה
     const last = dates[dates.length - 1];
-    batch.set(doc(ordersCollection(uid), order.id), { ...order, nextDue: nextDueAfter(order.dayOfMonth, last), updatedAt: now });
+    const orderRef = doc(ordersCollection(uid), order.id);
+    const updated = { ...order, nextDue: nextDueAfter(order.dayOfMonth, last), updatedAt: now };
+    batch.set(orderRef, updated);
+    legacyBatch.set(orderRef, updated);
     // כל הוראה בכתיבה משלה והכתיבות רצות במקביל: בלי חיבור כתיבה אחת לא מחזירה תשובה עד שהחיבור חוזר,
     // ואם היינו ממתינים לה, ההוראות שאחריה (עד 50 ויותר) היו נתקעות מאחוריה
-    commits.push(batch.commit());
+    commits.push(batch.commit().catch((error: { code?: string }) => {
+      // Older deployed rules reject the entire batch containing notification events.
+      if (error.code !== 'permission-denied') throw error;
+      return legacyBatch.commit();
+    }));
     created += dates.length;
   }
   await Promise.all(commits);
