@@ -30,3 +30,9 @@
   .header-row .icon-btn { margin-inline: 0; width: 39px; }
   .header-row .month-nav { gap: 0; }
 }
+
+.app-downloads-compact { display: none; }
+@media (max-width: 28rem) {
+  .header-row .app-downloads-header { display: none; }
+  .app-downloads-compact { display: inline-flex; }
+}
