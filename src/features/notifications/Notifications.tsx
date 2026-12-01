@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { collection, doc, setDoc } from 'firebase/firestore';
 import { Link, useLocation } from 'react-router-dom';
+import { useDeferredUpdate } from '../../native/deferredUpdate';
 import { Modal } from '../../components/Modal';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { todayIso } from '../../domain/dates';
@@ -39,6 +40,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { reportFailure } = useSyncNotice();
   const { tasks } = useLists();
   const { debts } = useDebts(uid);
+  const deferredUpdate = useDeferredUpdate();
   const [admin, setAdmin] = useState<Notice[]>([]);
   const [replies, setReplies] = useState<Notice[]>([]);
   const [events, setEvents] = useState<Notice[]>([]);
@@ -84,6 +86,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
     setLocalFlags(updated);
     try { localStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
+    if (id.startsWith('update-')) return;
     void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
       .catch((error: { code?: string }) => {
         if (error.code !== 'permission-denied') reportFailure('לא ניתן לשמור את מצב ההתראה.');
@@ -109,7 +112,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     return [{ id: `debt-${debt.id}-${debt.dueDate}`, title: debt.name, body: nameOf(space) + ' · ' + status + amount,
       date: Date.parse(debt.dueDate), popup: owe && days <= 0, to: `/${space.key}/debts#debt-${debt.id}` }];
   });
-  const items = [...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
+  const updateItems: Notice[] = deferredUpdate ? [{
+    id: `update-${deferredUpdate.kind}-${deferredUpdate.version}`,
+    title: 'גרסה חדשה זמינה',
+    body: `${deferredUpdate.kind === 'windows' ? 'יצאה גרסה חדשה של התוכנה.' : 'יצאה גרסה חדשה של האפליקציה.'} (${deferredUpdate.version})`,
+    date: deferredUpdate.date,
+    to: '/settings?s=about',
+  }] : [];
+  const items = [...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}
