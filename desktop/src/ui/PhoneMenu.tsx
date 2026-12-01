@@ -13,6 +13,7 @@ export function PhoneMenu() {
   const key = space.key;
 
   const rows: { to: string; label: string; state?: { spaceKey: string } }[] = [
+    { to: '/search', label: 'חיפוש' },
     { to: `/${key}/list/income`, label: 'הכנסות' },
     { to: `/${key}/list/expense`, label: 'הוצאות' },
     { to: `/${key}/budget`, label: 'תקציב' },
@@ -25,7 +26,6 @@ export function PhoneMenu() {
     { to: `/${key}/shopping`, label: 'רשימת קניות' },
     { to: '/recovery', label: 'שחזור סיסמה' },
     { to: '/help', label: 'עזרה' },
-    { to: '/search', label: 'חיפוש' },
     { to: '/notifications', label: 'התראות והודעות' },
   ];
 

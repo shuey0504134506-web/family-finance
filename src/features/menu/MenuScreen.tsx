@@ -15,6 +15,7 @@ export function MenuScreen() {
   const aiAllowed = useAiAccess(user.uid, (user as { offlineOnly?: boolean }).offlineOnly === true);
 
   const rows: { to: string; label: string; state?: { spaceKey: string } }[] = [
+    { to: '/search', label: 'חיפוש' },
     { to: `/${key}/list/income`, label: 'הכנסות' },
     { to: `/${key}/list/expense`, label: 'הוצאות' },
     ...(AI_SUPPORTED && aiAllowed ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
@@ -27,7 +28,6 @@ export function MenuScreen() {
     { to: `/${key}/tasks`, label: 'רשימת משימות' },
     { to: `/${key}/shopping`, label: 'רשימת קניות' },
     { to: '/help', label: 'עזרה' },
-    { to: '/search', label: 'חיפוש' },
     { to: '/notifications', label: 'התראות והודעות' },
   ];
 
