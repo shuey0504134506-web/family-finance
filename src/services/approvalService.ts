@@ -16,6 +16,7 @@ export interface PaymentNotice {
 }
 
 export interface AdminNotice {
+  createdAt?: number;
   id: string;
   title: string;
   text: string;
@@ -25,12 +26,13 @@ export interface ApprovalSnapshot {
   state: ApprovalState;
   payment: PaymentNotice | null;
   notice: AdminNotice | null;
+  notices: AdminNotice[];
 }
 
 function parseNotice(raw: unknown): AdminNotice | null {
   const n = raw as Partial<AdminNotice> | null | undefined;
   if (!n || typeof n.id !== 'string' || typeof n.text !== 'string' || !n.text) return null;
-  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text };
+  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt };
 }
 
 function parsePayment(raw: unknown): PaymentNotice | null {
@@ -80,10 +82,15 @@ export function subscribeApproval(
         onUnavailable();
         return;
       }
+      const data = snap.data();
+      const notice = parseNotice(data?.notice);
+      const history: unknown[] = Array.isArray(data?.noticeHistory) ? data.noticeHistory : [];
+      const notices = Array.from(new Map([...history.map(parseNotice), notice].filter((n): n is AdminNotice => n !== null).map(n => [n.id, n])).values());
       onState({
         state: snap.exists() ? parse(snap.data().status) : 'none',
         payment: snap.exists() ? parsePayment(snap.data().payment) : null,
-        notice: snap.exists() ? parseNotice(snap.data().notice) : null,
+        notice,
+        notices,
       });
     },
     () => onUnavailable(),

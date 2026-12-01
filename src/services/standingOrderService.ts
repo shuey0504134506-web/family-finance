@@ -14,6 +14,7 @@ import { db } from '../firebase/config';
 import { dueDatesUpTo, firstDueDate, nextDueAfter, transactionFromOrder } from '../domain/standingOrder';
 import { monthDateRange, yearMonthOfDate, type IsoDate } from '../domain/dates';
 import type { Scope, StandingOrder, Transaction } from '../domain/types';
+import { businessSpace } from "../domain/spaces";
 import { transactionsCollection } from './transactionService';
 
 const ordersCollection = (uid: string) => collection(db, 'users', uid, 'standingOrders');
@@ -97,6 +98,14 @@ export async function runDueOrders(uid: string, orders: readonly StandingOrder[]
     for (const date of dates) {
       const tx = transactionFromOrder(order, date, now);
       batch.set(doc(transactionsCollection(uid, order.scope), tx.id), tx);
+      const space = order.scope === 'business' ? businessSpace(order.businessId ?? '').key : 'household';
+      const amount = new Intl.NumberFormat('he', { style: 'currency', currency: tx.currency ?? 'ILS' }).format(tx.amountAgorot / 100);
+      batch.set(doc(db, 'users', uid, 'notificationEvents', tx.id), {
+        title: tx.type === 'income' ? 'נרשמה הכנסה אוטומטית' : 'נרשמה הוצאה אוטומטית',
+        body: order.name + ' · ' + amount + ' · ' + date,
+        date: now,
+        to: `/${space}/edit/${tx.id}`,
+      });
     }
     // אם נותרו חיובים שעוד לא נוצרו (תקרת ההשלמה), הם ייווצרו בהרצה הבאה
     const last = dates[dates.length - 1];

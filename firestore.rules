@@ -434,6 +434,25 @@ service cloud.firestore {
     // ---------- הנתיבים ----------
 
     match /users/{uid} {
+      match /notificationState/{id} {
+        allow read: if isReader(uid);
+        allow create, update: if isWriter(uid)
+          && request.resource.data.keys().hasOnly(['read', 'shown', 'hidden'])
+          && request.resource.data.get('read', true) == true
+          && request.resource.data.get('shown', true) == true
+          && request.resource.data.get('hidden', true) == true;
+      }
+      match /notificationEvents/{id} {
+        allow read: if isReader(uid);
+        allow create, update: if isWriter(uid)
+          && request.resource.data.keys().hasOnly(['title', 'body', 'date', 'to'])
+          && isNonEmptyString(request.resource.data.title, 100)
+          && isNonEmptyString(request.resource.data.body, 500)
+          && request.resource.data.date is int
+          && isNonEmptyString(request.resource.data.to, 300)
+          && request.resource.data.to.matches('/[^/]+/edit/[^/]+');
+      }
+
       allow read: if isWriter(uid);
       allow create: if isWriter(uid) && validUser(request.resource.data)
                     && request.resource.data.privacyPolicyVersion == 1;

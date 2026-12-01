@@ -164,7 +164,7 @@ export function DebtsScreen() {
             ) : (
               <ul className="debt-list">
                 {visible.map((d) => (
-                  <DebtCard key={d.id} debt={d} onEdit={() => setEditing(d)} onChange={persist} onDelete={() => remove(d.id)} />
+                  <div id={`debt-${d.id}`} key={d.id}><DebtCard debt={d} onEdit={() => setEditing(d)} onChange={persist} onDelete={() => remove(d.id)} /></div>
                 ))}
               </ul>
             )}

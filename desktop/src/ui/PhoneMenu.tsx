@@ -25,6 +25,8 @@ export function PhoneMenu() {
     { to: `/${key}/shopping`, label: 'רשימת קניות' },
     { to: '/recovery', label: 'שחזור סיסמה' },
     { to: '/help', label: 'עזרה' },
+    { to: '/search', label: 'חיפוש' },
+    { to: '/notifications', label: 'התראות והודעות' },
   ];
 
   return (

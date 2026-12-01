@@ -424,10 +424,10 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       if (u) adminUids.add(u.uid);
     }
     const targets = list.filter((x) => !adminUids.has(x));
-    const notice = { id: String(Date.now()), title: clean(title, 80), text: body, createdAt: Date.now() };
+    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now() };
     for (let i = 0; i < targets.length; i += 400) {
       const batch = db.batch();
-      targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice }, { merge: true }));
+      targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
       await batch.commit();
     }
     await logAction('notice:group', '', '', `${targets.length} חשבונות`);
@@ -443,7 +443,8 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       await ref.set({ notice: FieldValue.delete() }, { merge: true });
       return { sent: 0 };
     }
-    await ref.set({ notice: { id: String(Date.now()), title: clean(title, 80), text: body, createdAt: Date.now() } }, { merge: true });
+    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now() };
+    await ref.set({ notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true });
     await logAction('notice:one', uid, target.email, '');
     return { sent: 1 };
   }
@@ -455,11 +456,11 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
     if (u) adminUids.add(u.uid);
   }
   const snap = await db.collection('approvals').where('status', '==', 'approved').get();
-  const notice = { id: String(Date.now()), title: clean(title, 80), text: body, createdAt: Date.now() };
+  const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now() };
   const docs = snap.docs.filter((d) => !adminUids.has(d.id));
   for (let i = 0; i < docs.length; i += 400) {
     const batch = db.batch();
-    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { notice }, { merge: true }));
+    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
     await batch.commit();
   }
   await logAction('notice:all', '', '', `${docs.length} חשבונות`);
