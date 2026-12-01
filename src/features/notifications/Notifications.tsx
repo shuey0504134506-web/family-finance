@@ -1,3 +1,4 @@
+import { AppDownloads } from "../../components/AppDownloads";
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { collection, doc, setDoc } from 'firebase/firestore';
 import { Link, useLocation } from 'react-router-dom';
@@ -189,6 +190,7 @@ export function NotificationsScreen() {
   return <div className="app-shell">
     <ScreenHeader title="התראות והודעות" />
     <main className="content stack">
+      <AppDownloads compact />
       <select className="input" aria-label="סינון התראות" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">הכול</option><option value="system">מערכת</option><option value="admin">מנהל</option>
       </select>

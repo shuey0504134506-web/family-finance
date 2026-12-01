@@ -1,5 +1,6 @@
 import { NotificationBell } from "../features/notifications/Notifications";
 import { useNavigate } from 'react-router-dom';
+import { AppDownloads } from "./AppDownloads";
 import { formatMonthYear } from '../domain/dates';
 import { useMonth } from '../features/month/MonthContext';
 import { useOptionalSpace } from '../features/spaces/SpaceRoute';
@@ -35,6 +36,7 @@ export function AppHeader() {
             <GearIcon />
           </button>
           <NotificationBell />
+          <AppDownloads />
         </div>
 
         <div className="month-nav">
