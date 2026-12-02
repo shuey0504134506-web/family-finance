@@ -15,6 +15,10 @@ on:
         description: SHA256 hashes of every scanned installer (space separated)
         required: true
         type: string
+      release_notes:
+        description: User-facing changes in this version, one change per line
+        required: true
+        type: string
 permissions:
   actions: read
   contents: write
@@ -32,6 +36,7 @@ jobs:
           TARGET: ${{ inputs.target }}
           RUN_ID: ${{ inputs.run_id }}
           VERIFIED_HASHES: ${{ inputs.verified_hashes }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
@@ -51,4 +56,10 @@ jobs:
           expected=$(tr ' ' '\n' <<< "$VERIFIED_HASHES" | sed '/^$/d' | sort)
           actual=$(sha256sum "${files[@]}" | cut -d ' ' -f 1 | sort)
           [[ -n "$expected" && "$expected" == "$actual" ]]
-          gh release create "$TARGET-v$version" "${files[@]}" --target "$sha" --title "$TARGET $version" --notes "Published from verified candidate $RUN_ID. SHA-256: $actual"
+          [[ "$RELEASE_NOTES" =~ [^[:space:]] ]]
+          notes="$RUNNER_TEMP/client-release-notes.md"
+          {
+            printf '## מה חדש\n\n%s\n\n' "$RELEASE_NOTES"
+            printf '## Build verification\n\nPublished from verified candidate %s. SHA-256:\n%s\n' "$RUN_ID" "$actual"
+          } > "$notes"
+          gh release create "$TARGET-v$version" "${files[@]}" --target "$sha" --title "$TARGET $version" --notes-file "$notes"

@@ -1,6 +1,6 @@
 import { suppressLock } from '../services/lockSuppress';
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { isNewerVersion, latestRelease, RELEASES_API, type ReleaseInfo } from '../domain/releases';
+import { installerUrl, isNewerVersion, latestRelease, RELEASES_API, type ReleaseInfo } from '../domain/releases';
 
 /** עדכון מתוך האפליקציה: באנדרואיד (APK) ובתוכנת Windows. בדפדפן רגיל האתר מתעדכן לבד. */
 export type UpdateKind = 'android' | 'windows';
@@ -9,6 +9,7 @@ export interface UpdateInfo {
   current: string;
   version: string;
   url: string;
+  changes: string[];
 }
 
 declare global {
@@ -49,16 +50,18 @@ export async function installed(): Promise<{ kind: UpdateKind; version: string }
 }
 
 /** בודק אם יצאה גרסה חדשה. כל כשל (בלי רשת, מגבלת GitHub) פשוט מחזיר null. */
-export async function findUpdate(): Promise<UpdateInfo | null> {
+export async function findUpdate(throwOnError = false): Promise<UpdateInfo | null> {
   const cur = await installed();
   if (!cur) return null;
   try {
     const res = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error('release-check-failed');
     const latest = latestRelease((await res.json()) as ReleaseInfo[], cur.kind);
     if (!latest || !isNewerVersion(latest.version, cur.version)) return null;
-    return { kind: cur.kind, current: cur.version, version: latest.version, url: latest.url };
-  } catch {
+    if (latest.url !== installerUrl(cur.kind, latest.version)) throw new Error('unexpected-installer-url');
+    return { kind: cur.kind, current: cur.version, ...latest };
+  } catch (error) {
+    if (throwOnError) throw error;
     return null;
   }
 }
@@ -123,10 +126,12 @@ export async function canInstallUpdates(): Promise<boolean> {
  * באפליקציה ישנה שאין בה את התוסף: נפתח קישור ההורדה בדפדפן.
  */
 export async function applyUpdate(info: UpdateInfo, onProgress?: (percent: number) => void): Promise<ApplyResult> {
+  if (info.url !== installerUrl(info.kind, info.version)) throw new Error('unexpected-installer-url');
   // מסך ההתקנה והגדרות המערכת מוציאים את האפליקציה לרקע: זה לא סיבה לנעול
   suppressLock(10 * 60_000);
   if (info.kind === 'windows') {
-    await window.desktopUpdate?.install(info.url);
+    if (!window.desktopUpdate) throw new Error('updater-unavailable');
+    await window.desktopUpdate.install(info.url);
     return 'started';
   }
   if (!(await canInstallUpdates())) {
@@ -168,6 +173,7 @@ export async function installDownloaded(info: UpdateInfo, onProgress?: (percent:
     await AppUpdater.requestInstallPermission().catch(() => undefined);
     return 'needsPermission';
   }
+  setPending(false);
   try {
     const result = await AppUpdater.install();
     return result.needsPermission ? 'needsPermission' : 'started';

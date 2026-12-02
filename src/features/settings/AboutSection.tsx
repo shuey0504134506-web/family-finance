@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { APP_NAME, PRIVACY_CONTACT_EMAIL, PRIVACY_CONTACT_PHONE } from '../../config/appInfo';
 import { findUpdate, installed, type UpdateInfo } from '../../native/appUpdate';
-import { UpdateStatus, useUpdateRunner } from '../../native/UpdatePrompt';
+import { ReleaseChanges, UpdateAction, useUpdateRunner } from '../../native/updateControls';
 import { ContactAdmin } from '../privacy/ContactAdmin';
 import { InstallOfferButton } from '../install/InstallOffers';
 
@@ -14,7 +14,8 @@ export function AboutSection() {
   const [check, setCheck] = useState<Check>('idle');
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [contact, setContact] = useState(false);
-  const { state, percent, run } = useUpdateRunner(info);
+  const runner = useUpdateRunner(info);
+  const { state } = runner;
   // בגרסת הטלפון הלא מקוונת ובתוכנה אין חיבור לשרת ההודעות
   const canMessage = !window.desktopUpdate && import.meta.env.VITE_TARGET !== 'phone';
 
@@ -29,14 +30,19 @@ export function AboutSection() {
     setCheck('checking');
     setInfo(null);
     try {
-      if (!kind) {
+      const native = kind ? null : await installed();
+      if (!kind && !native) {
         // באתר: בודקים אם יש גרסה חדשה של האתר ומרעננים אליה
         const reg = await navigator.serviceWorker?.getRegistration();
         await reg?.update();
         setCheck('latest');
         return;
       }
-      const found = await findUpdate();
+      if (native) {
+        setKind(native.kind);
+        setVersion(native.version);
+      }
+      const found = await findUpdate(true);
       setInfo(found);
       setCheck(found ? 'found' : 'latest');
     } catch {
@@ -84,10 +90,8 @@ export function AboutSection() {
       {check === 'found' && info ? (
         <div className="stack" role="status">
           <p>יצאה גרסה חדשה: <span dir="ltr">{info.current} → {info.version}</span></p>
-          <UpdateStatus state={state} percent={percent} />
-          <button type="button" className="btn btn-primary" disabled={state === 'busy'} onClick={() => void run()}>
-            עדכון עכשיו
-          </button>
+          <ReleaseChanges changes={info.changes} />
+          <UpdateAction info={info} runner={runner} />
         </div>
       ) : null}
     </div>

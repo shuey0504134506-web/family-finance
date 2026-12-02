@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickInstaller } from './releases';
+import { installerUrl, isNewerVersion, latestRelease, pickInstaller, releaseChanges } from './releases';
 
 const list = [
   { tag_name: 'android-v1.0.15', assets: [{ name: 'family-finance-1.0.15.apk', browser_download_url: 'u-apk15' }] },
@@ -22,11 +22,10 @@ describe('pickInstaller', () => {
   });
 });
 
-import { isNewerVersion, latestRelease } from './releases';
 
 describe('עדכון מתוך האפליקציה', () => {
   it('latestRelease מחזיר גם את מספר הגרסה', () => {
-    expect(latestRelease(list, 'windows')).toEqual({ version: '1.0.13', url: 'u-exe13' });
+    expect(latestRelease(list, 'windows')).toEqual({ version: '1.0.13', url: 'u-exe13', changes: [] });
   });
   it('isNewerVersion משווה מספרית, לא לפי טקסט', () => {
     expect(isNewerVersion('1.0.20', '1.0.19')).toBe(true);
@@ -35,4 +34,13 @@ describe('עדכון מתוך האפליקציה', () => {
     expect(isNewerVersion('1.0.19', '0.1.0')).toBe(true);
     expect(isNewerVersion('abc', '1.0.1')).toBe(false);
   });
+});
+
+it('keeps user-facing release notes and skips older technical-only content', () => {
+  const body = '## מה חדש\r\n- תחזית חדשה\r\n2. שיפור בנעילה\r\n## Build verification\r\nPublished from verified candidate 123. SHA-256: xyz';
+  expect(releaseChanges(body)).toEqual(['תחזית חדשה', 'שיפור בנעילה']);
+  expect(releaseChanges('Published from verified candidate 123. SHA-256: xyz')).toEqual([]);
+  expect(latestRelease([{ tag_name: 'android-v1.0.90', body, assets: [
+    { name: 'family-finance-1.0.90.apk', browser_download_url: installerUrl('android', '1.0.90') },
+  ] }], 'android')?.changes).toEqual(['תחזית חדשה', 'שיפור בנעילה']);
 });
