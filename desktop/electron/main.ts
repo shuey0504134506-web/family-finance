@@ -11,8 +11,7 @@ import { installerMetadata, updateRequest } from './updateIntegrity';
  * תהליך ראשי: חלון אחד, וקבצי נתונים בתיקיית המשתמש בלבד.
  * הרנדרר מבודד (contextIsolation, sandbox) ומקבל גישה רק ל-4 פעולות קבצים בשמות בטוחים.
  */
-// ברירת המחדל של התוכנה היא עברית, בלי קשר לשפת Windows. מעבר לאנגלית נשמר בבחירת המשתמש.
-app.commandLine.appendSwitch('lang', 'he');
+// Follow the system language until the user explicitly selects an interface language.
 
 const dataDir = (): string => path.join(app.getPath('userData'), 'data');
 const SAFE = /^[A-Za-z0-9_.-]{1,120}$/;
@@ -62,14 +61,15 @@ const MIME_EXT: Record<string, string[]> = {
 const MAX_PICK = 60 * 1024 * 1024;
 
 /** בחירת קבצים בחלון מובנה של המערכת. מחליף את חלון הבחירה של הדפדפן, שבחלק מהמחשבים לא נפתח. */
-ipcMain.handle('files:pick', async (e, accept: unknown, multiple: unknown) => {
+ipcMain.handle('files:pick', async (e, accept: unknown, multiple: unknown, language: unknown) => {
   const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
   const tokens = typeof accept === 'string' ? accept.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean) : [];
   const exts = [...new Set(tokens.flatMap((t) => (t.startsWith('.') ? [t.slice(1)] : MIME_EXT[t] ?? [])))].filter((x) => /^[a-z0-9]{1,8}$/.test(x));
+  const english = language === 'en';
   const options: Electron.OpenDialogOptions = {
-    title: 'בחירת קובץ',
+    title: english ? 'Select file' : 'בחירת קובץ',
     properties: multiple === true ? ['openFile', 'multiSelections'] : ['openFile'],
-    filters: [...(exts.length ? [{ name: 'קבצים נתמכים', extensions: exts }] : []), { name: 'כל הקבצים', extensions: ['*'] }],
+    filters: [...(exts.length ? [{ name: english ? 'Supported files' : 'קבצים נתמכים', extensions: exts }] : []), { name: english ? 'All files' : 'כל הקבצים', extensions: ['*'] }],
   };
   const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
   if (res.canceled) return [];

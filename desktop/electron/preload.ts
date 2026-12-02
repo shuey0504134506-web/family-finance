@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('desktopStore', {
 });
 
 contextBridge.exposeInMainWorld('desktopFiles', {
-  pick: (accept: string, multiple: boolean): Promise<{ name: string; data: Uint8Array }[]> => ipcRenderer.invoke('files:pick', accept, multiple),
+  pick: (accept: string, multiple: boolean, language: 'he' | 'en'): Promise<{ name: string; data: Uint8Array }[]> => ipcRenderer.invoke('files:pick', accept, multiple, language),
 });
 
 contextBridge.exposeInMainWorld('desktopUpdate', {

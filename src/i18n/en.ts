@@ -1,5 +1,11 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "החודש": "This month",
+  "מקור: {0} {1}": "Source: {0} {1}",
+  "מטבע שאינו נתמך": "Unsupported currency",
+  "חסרה קטגוריה": "Category missing",
+  "כרטיס {0}": "Card {0}",
+  "טבלה {0}": "Table {0}",
   "בקשה לא תקינה.": "Invalid request.",
   "החשבון לא נמצא.": "Account not found.",
   "אי אפשר לשנות את חשבון המנהל.": "The administrator account cannot be changed.",
