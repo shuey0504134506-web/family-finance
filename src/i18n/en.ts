@@ -118,6 +118,8 @@ export const EN: Record<string, string> = {
   "האפליקציה תוריד את העדכון ותפתח את מסך ההתקנה. מאשרים \"התקנה\", והנתונים שלך נשמרים.": "The app will download the update and open the install screen. Tap \"Install\"; your data is kept.",
   "מוריד את העדכון… ": "Downloading the update… ",
   "בפעם הראשונה צריך לאשר לאפליקציה להתקין עדכונים: במסך שנפתח מדליקים את המתג וחוזרים לכאן, ואז לוחצים שוב \"עדכון עכשיו\".": "The first time, allow the app to install updates: turn on the switch on the screen that opens, come back here and tap \"Update now\" again.",
+  "מה חדש בגרסה זו": "What’s new in this version",
+  "אין פירוט זמין לגרסה זו.": "Release notes are unavailable for this version.",
   "גרסה חדשה זמינה": "A new version is available",
   "יצאה גרסה חדשה של התוכנה.": "A new version of the program is out.",
   "יצאה גרסה חדשה של האפליקציה.": "A new version of the app is out.",

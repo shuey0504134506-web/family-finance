@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { collection, doc, setDoc } from 'firebase/firestore';
 import { Link, useLocation } from 'react-router-dom';
+import { type UpdateInfo } from '../../native/appUpdate';
+import { ReleaseChanges, UpdateAction, useUpdateRunner } from '../../native/updateControls';
 import { useDeferredUpdate } from '../../native/deferredUpdate';
 import { Modal } from '../../components/Modal';
 import { ScreenHeader } from '../../components/ScreenHeader';
@@ -27,6 +29,7 @@ interface Notice {
   admin?: boolean;
   reply?: boolean;
   popup?: boolean;
+  update?: UpdateInfo;
 }
 type Flag = 'read' | 'shown' | 'hidden';
 type Flags = Partial<Record<Flag, boolean>>;
@@ -77,7 +80,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       setFlags(Object.fromEntries(snap.docs.map(d => [d.id, d.data() as Flags])));
     }, () => setFlagsReady(true));
     const stopEvents = onSnapshot(collection(db, 'users', uid, 'notificationEvents'), snap => {
-      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id })));
+      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id, update: undefined })));
     }, () => setEvents([]));
     return () => { stopApproval(); stopReplies(); stopFlags(); stopEvents(); };
   }, [uid, reportFailure]);
@@ -113,11 +116,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       date: Date.parse(debt.dueDate), popup: owe && days <= 0, to: `/${space.key}/debts#debt-${debt.id}` }];
   });
   const updateItems: Notice[] = deferredUpdate ? [{
-    id: `update-${deferredUpdate.kind}-${deferredUpdate.version}`,
+    id: `update-${deferredUpdate.info.kind}-${deferredUpdate.info.version}`,
     title: 'גרסה חדשה זמינה',
-    body: `${deferredUpdate.kind === 'windows' ? 'יצאה גרסה חדשה של התוכנה.' : 'יצאה גרסה חדשה של האפליקציה.'} (${deferredUpdate.version})`,
+    body: `${deferredUpdate.info.kind === 'windows' ? 'יצאה גרסה חדשה של התוכנה.' : 'יצאה גרסה חדשה של האפליקציה.'} (${deferredUpdate.info.version})`,
     date: deferredUpdate.date,
-    to: '/settings?s=about',
+    update: deferredUpdate.info,
   }] : [];
   const items = [...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
@@ -181,6 +184,14 @@ function NotificationPopup({ uid, email }: { uid: string; email: string | null }
   </Modal>;
 }
 
+function NotificationUpdate({ info, onStart }: { info: UpdateInfo; onStart: () => void }) {
+  const runner = useUpdateRunner(info);
+  return <>
+    <ReleaseChanges changes={info.changes} />
+    <UpdateAction info={info} runner={runner} onStart={onStart} />
+  </>;
+}
+
 export function NotificationsScreen() {
   const { items, flags, mark } = useContext(Context);
   const { user } = useReadyAuth();
@@ -195,6 +206,7 @@ export function NotificationsScreen() {
       {!visible.length && <p className="muted">אין התראות להצגה.</p>}
       {visible.map(n => <article className="card stack" key={n.id}>
         <h2 className="card-title">{n.title}</h2><p className="notification-body">{n.body}</p>
+        {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}
         {n.to && <Link to={n.to} onClick={() => mark(n.id, 'read')}>פתיחה</Link>}
         {n.reply && <details><summary>השב</summary><NotificationReply uid={user.uid} email={user.email} notice={n} /></details>}
         <div className="form-actions">

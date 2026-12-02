@@ -3,7 +3,31 @@ export const RELEASES_PAGE = 'https://github.com/shuey0504134506-web/family-fina
 export const RELEASES_API = 'https://api.github.com/repos/shuey0504134506-web/family-finance/releases?per_page=100';
 
 export interface ReleaseAsset { name: string; browser_download_url: string }
-export interface ReleaseInfo { tag_name: string; draft?: boolean; prerelease?: boolean; assets?: ReleaseAsset[] }
+export interface ReleaseInfo { tag_name: string; draft?: boolean; prerelease?: boolean; body?: string | null; assets?: ReleaseAsset[] }
+
+export type InstallerKind = 'windows' | 'android';
+
+export function installerUrl(kind: InstallerKind, version: string): string {
+  const asset = kind === 'windows' ? `desktop-v${version}/finance-desktop-${version}-x64.exe` : `android-v${version}/family-finance-${version}.apk`;
+  return `${RELEASES_PAGE}/download/${asset}`;
+}
+
+/** Render plain text only and keep CI metadata out of the user-facing list. */
+export function releaseChanges(body: unknown): string[] {
+  if (typeof body !== 'string') return [];
+  const lines = body.slice(0, 8000).split(/\r?\n/);
+  const section = lines.findIndex(line => /^#{1,6}\s+(?:מה חדש|what[’']?s new|release notes)\s*:?\s*$/i.test(line));
+  const items = [];
+  for (const line of lines.slice(section + 1)) {
+    const text = line.trim();
+    if (section >= 0 && /^#{1,6}\s/.test(text)) break;
+    if (!text || /^#{1,6}\s|^---+$|^published from verified candidate|^(?:sha-?256|\*\*full changelog)/i.test(text)) continue;
+    const note = text.replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, '').trim();
+    if (note) items.push(note.slice(0, 500));
+    if (items.length === 12) break;
+  }
+  return items;
+}
 
 /** "desktop-v1.0.13" -> [1, 0, 13]. תג בלי מספרי גרסה מקבל [0]. */
 function versionOf(tag: string): number[] {
@@ -23,19 +47,19 @@ function compareVersions(a: number[], b: number[]): number {
  * הקובץ מהגרסה הגבוהה ביותר, לא מהראשונה ברשימה (GitHub ממיין לפי תאריך יצירה,
  * ולכן גרסה ישנה יכולה להופיע לפני גרסה חדשה).
  */
-export function latestRelease(releases: ReleaseInfo[], kind: 'windows' | 'android'): { version: string; url: string } | null {
+export function latestRelease(releases: ReleaseInfo[], kind: InstallerKind): { version: string; url: string; changes: string[] } | null {
   const ext = kind === 'windows' ? '.exe' : '.apk';
   const prefix = kind === 'windows' ? 'desktop' : 'android';
-  let best: { v: number[]; url: string; version: string } | null = null;
+  let best: { v: number[]; url: string; version: string; body: ReleaseInfo['body'] } | null = null;
   for (const r of releases) {
     if (r.draft || r.prerelease) continue;
     if (!r.tag_name.toLowerCase().startsWith(prefix)) continue;
     const asset = (r.assets ?? []).find((a) => a.name.toLowerCase().endsWith(ext) && !/portable/i.test(a.name));
     if (!asset) continue;
     const v = versionOf(r.tag_name);
-    if (!best || compareVersions(v, best.v) > 0) best = { v, url: asset.browser_download_url, version: v.join('.') };
+    if (!best || compareVersions(v, best.v) > 0) best = { v, url: asset.browser_download_url, version: v.join('.'), body: r.body };
   }
-  return best ? { version: best.version, url: best.url } : null;
+  return best ? { version: best.version, url: best.url, changes: releaseChanges(best.body) } : null;
 }
 
 export function pickInstaller(releases: ReleaseInfo[], kind: 'windows' | 'android'): string | null {
