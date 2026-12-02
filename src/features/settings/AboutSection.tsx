@@ -3,6 +3,7 @@ import { APP_NAME, PRIVACY_CONTACT_EMAIL, PRIVACY_CONTACT_PHONE } from '../../co
 import { findUpdate, installed, type UpdateInfo } from '../../native/appUpdate';
 import { UpdateStatus, useUpdateRunner } from '../../native/UpdatePrompt';
 import { ContactAdmin } from '../privacy/ContactAdmin';
+import { InstallOfferButton } from '../install/InstallOffers';
 
 type Check = 'idle' | 'checking' | 'latest' | 'found' | 'failed';
 
@@ -74,6 +75,7 @@ export function AboutSection() {
         </div>
       ) : null}
 
+      <InstallOfferButton />
       <button type="button" className="btn btn-primary" disabled={check === 'checking' || state === 'busy'} onClick={() => void checkNow()}>
         {check === 'checking' ? 'בודק…' : 'בדיקת גרסאות חדשות'}
       </button>

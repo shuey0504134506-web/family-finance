@@ -1,3 +1,4 @@
+import { InstallReminder } from './features/install/InstallOffers';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { FullScreenMessage } from './components/FullScreenMessage';
@@ -127,6 +128,7 @@ function RequireAccount() {
                 <LockGate>
                   <RemindersHost />
                   <NotificationsProvider key={state.user.uid}>
+                    <InstallReminder />
                     <StandingOrdersHost />
                   {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
                   <AutoBackupHost />

@@ -1,3 +1,4 @@
+import { InstallOfferButton } from '../features/install/InstallOffers';
 import { NotificationBell } from "../features/notifications/Notifications";
 import { useNavigate } from 'react-router-dom';
 import { formatMonthYear } from '../domain/dates';
@@ -35,6 +36,7 @@ export function AppHeader() {
             <GearIcon />
           </button>
           <NotificationBell />
+          <InstallOfferButton header />
         </div>
 
         <div className="month-nav">
