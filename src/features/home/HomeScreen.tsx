@@ -185,7 +185,7 @@ export function HomeScreen() {
     previousStage === null ? null : previousStageHeadline(previousStage);
 
   const wide = useIsWide();
-  const today = todayIso();
+  const today = month.today;
   // שלוש הפעולות האחרונות של המרחב (במסך רחב יותר, והכרטיס חותך לפי הגובה שנכנס) והחודש שמוצגים, במטבע המקורי
   const recent = useMemo(() => {
     const list = isBusiness

@@ -11,6 +11,7 @@ import {
   addMonths,
   currentYearMonth,
   monthStatus,
+  todayIso,
   type MonthStatus,
   type YearMonth,
 } from '../../domain/dates';
@@ -20,6 +21,7 @@ interface MonthContextValue {
   selected: YearMonth;
   /** החודש הנוכחי האמיתי (מתעדכן אם האפליקציה נשארת פתוחה בחצות) */
   current: YearMonth;
+  today: string;
   status: MonthStatus;
   goPrevious: () => void;
   goNext: () => void;
@@ -30,24 +32,26 @@ interface MonthContextValue {
 const MonthContext = createContext<MonthContextValue | null>(null);
 
 export function MonthProvider({ children }: { children: ReactNode }) {
-  const [current, setCurrent] = useState<YearMonth>(() => currentYearMonth());
+  const [today, setToday] = useState(todayIso);
+  const current = today.slice(0, 7);
   const [selected, setSelected] = useState<YearMonth>(() => currentYearMonth());
 
   // אם האפליקציה נשארת פתוחה במעבר בין חודשים, "החודש הנוכחי" מתעדכן.
   // מי שצפה בחודש הנוכחי הישן ממשיך אוטומטית לחודש החדש.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      const now = currentYearMonth();
-      setCurrent((previous) => {
-        if (previous !== now) {
-          setSelected((sel) => (sel === previous ? now : sel));
-          return now;
-        }
-        return previous;
-      });
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+    const refresh = () => {
+      const date = todayIso();
+      const nextMonth = date.slice(0, 7);
+      setToday(date);
+      if (nextMonth !== current) setSelected(m => m === current ? nextMonth : m);
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [current]);
 
   const goPrevious = useCallback(() => setSelected((m) => addMonths(m, -1)), []);
   const goNext = useCallback(() => setSelected((m) => addMonths(m, 1)), []);
@@ -57,13 +61,14 @@ export function MonthProvider({ children }: { children: ReactNode }) {
     () => ({
       selected,
       current,
+      today,
       status: monthStatus(selected, current),
       goPrevious,
       goNext,
       backToCurrent,
       setMonth: setSelected,
     }),
-    [selected, current, goPrevious, goNext, backToCurrent],
+    [selected, current, today, goPrevious, goNext, backToCurrent],
   );
 
   return <MonthContext.Provider value={value}>{children}</MonthContext.Provider>;

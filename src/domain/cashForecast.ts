@@ -1,7 +1,9 @@
 import { currencyOf, type CurrencyCode } from './currency';
-import { addMonths, isValidIsoDate, parseYearMonth, yearMonthOfDate, type IsoDate } from './dates';
+import { addMonths, isValidIsoDate, yearMonthOfDate, type IsoDate } from './dates';
 import { normalizeText } from './fuzzy';
 import { dueDateIn, dueDatesUpTo } from './standingOrder';
+import { addForecastDays, forecastDayGap, hasForecastHolidayLabel } from './forecastCalendar';
+import { median, projectSeries, type ProjectedOccurrence } from './forecastPatterns';
 import type { StandingOrder, Transaction, TransactionType } from './types';
 
 export interface ForecastEntry {
@@ -14,6 +16,7 @@ export interface ForecastEntry {
   date?: IsoDate;
   source: 'entered' | 'order' | 'pattern' | 'category';
   interval?: number;
+  intervalDays?: number;
 }
 
 const total = (items: readonly Transaction[]) => items.reduce((sum, t) => sum + t.amountAgorot, 0);
@@ -33,17 +36,6 @@ function groups<T>(items: readonly T[], key: (item: T) => string): Map<string, T
   return result;
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return Math.round((sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2);
-}
-
-function monthIndex(value: string): number {
-  const { year, month } = parseYearMonth(value);
-  return year * 12 + month;
-}
-
 function fromTransaction(t: Transaction, source: 'entered' | 'pattern' | 'category'): ForecastEntry {
   return {
     id: t.id,
@@ -56,24 +48,103 @@ function fromTransaction(t: Transaction, source: 'entered' | 'pattern' | 'catego
   };
 }
 
+/** Assign an actual transaction to the closest expected occurrence, at most once. */
+function openOccurrences(expected: readonly ProjectedOccurrence[], posted: readonly Transaction[], today: IsoDate): ProjectedOccurrence[] {
+  const matched = new Set<ProjectedOccurrence>();
+  for (const row of posted) {
+    const best = expected.filter(o => !matched.has(o) && Math.abs(forecastDayGap(o.date, row.date)) <= o.grace)
+      .sort((a, b) => Math.abs(forecastDayGap(a.date, row.date)) - Math.abs(forecastDayGap(b.date, row.date)))[0];
+    if (best) matched.add(best);
+  }
+  return expected.filter(o => !matched.has(o) && today <= addForecastDays(o.date, o.grace));
+}
+
+function addRefunds(entries: ForecastEntry[], history: readonly Transaction[], current: readonly Transaction[], today: string, patterned: Set<string>): void {
+  const keys = (t: Transaction) => JSON.stringify([currencyOf(t), normalizeText(t.counterparty)]);
+  for (const [key, series] of groups(history.filter(t => t.counterparty.trim()), keys)) {
+    const credits = series.filter(t => t.type === 'income').sort((a, b) => a.date.localeCompare(b.date));
+    const debits = series.filter(t => t.type === 'expense').sort((a, b) => b.date.localeCompare(a.date));
+    const consumed = new Set<string>();
+    const pairs = credits.flatMap(credit => {
+      const debit = debits.find(t => {
+        const gap = forecastDayGap(t.date, credit.date);
+        return !consumed.has(t.id) && gap >= 0 && gap <= 21 && credit.amountAgorot <= t.amountAgorot;
+      });
+      if (!debit) return [];
+      consumed.add(debit.id);
+      return [{ credit, lag: forecastDayGap(debit.date, credit.date), ratio: credit.amountAgorot / debit.amountAgorot }];
+    }).slice(-6);
+    if (pairs.length < 3 || pairs.length < Math.ceil(credits.length * 0.75) || pairs.length < Math.ceil(debits.length * 0.75)) continue;
+    const sample = pairs[pairs.length - 1].credit;
+    const lags = pairs.map(p => p.lag);
+    const ratios = pairs.map(p => p.ratio);
+    if (Math.max(...lags) - Math.min(...lags) > 6 || Math.max(...ratios) - Math.min(...ratios) > 0.15) continue;
+    for (const credit of credits) patterned.add(transactionKey(credit));
+    const ratio = ratios.reduce((sum, n) => sum + n, 0) / ratios.length;
+    const expected = current.filter(t => t.type === 'expense' && keys(t) === key).map(t => ({
+      date: addForecastDays(t.date, median(lags)),
+      amount: Math.round(t.amountAgorot * ratio),
+      grace: 3,
+    })).filter(o => o.date.startsWith(today.slice(0, 7)) && o.amount > 0);
+    const paid = current.filter(t => t.type === 'income' && keys(t) === key);
+    for (const occurrence of openOccurrences(expected, paid, today)) {
+      if (entries.some(e => e.type === 'income' && e.currency === currencyOf(sample) && normalizeText(e.name) === normalizeText(sample.counterparty)
+        && e.date && Math.abs(forecastDayGap(e.date, occurrence.date)) <= occurrence.grace)) continue;
+      entries.push({ ...fromTransaction(sample, 'pattern'), id: `refund:${key}:${occurrence.date}:${entries.length}`, date: occurrence.date, amountAgorot: occurrence.amount });
+    }
+  }
+}
+
+function addCategoryForecasts(entries: ForecastEntry[], history: readonly Transaction[], current: readonly Transaction[], records: readonly Transaction[], today: string): void {
+  const month = today.slice(0, 7);
+  if (today === dueDateIn(month, 31)) return;
+  const todayDay = Number(today.slice(-2));
+  const firstMonth = records.reduce((first, t) => t.date < first ? t.date : first, today).slice(0, 7);
+  const previousMonths = Array.from({ length: 6 }, (_, i) => addMonths(month, i - 6)).filter(m => m > firstMonth);
+  const seasonMonths = [12, 24, 36].map(n => addMonths(month, -n)).filter(m => m > firstMonth);
+  const currentByCategory = groups(current, categoryKey);
+  for (const [key, series] of groups(history, categoryKey)) {
+    const byMonth = groups(series, t => t.date.slice(0, 7));
+    const afterDay = (t: Transaction) => Number(t.date.slice(-2)) > todayDay;
+    const baseline = previousMonths.map(m => (byMonth.get(m) ?? []).filter(afterDay));
+    const seasonal = seasonMonths.map(m => (byMonth.get(m) ?? []).filter(afterDay));
+    const seasonalMedian = seasonal.length ? median(seasonal.map(total)) : 0;
+    const baselineMedian = baseline.length ? median(baseline.map(total)) : 0;
+    const useSeasonal = seasonal.filter(rows => rows.length).length >= 2 && seasonalMedian > baselineMedian * 1.25;
+    if (!useSeasonal && baseline.filter(rows => rows.length).length < Math.max(3, Math.ceil(baseline.length / 2))) continue;
+    const sample = useSeasonal ? seasonal : baseline;
+    const sampleMonths = useSeasonal ? seasonMonths : previousMonths;
+    const remaining = useSeasonal ? seasonalMedian : baselineMedian;
+    const count = median(sample.map(m => m.length));
+    const prices = sample.flat().map(t => t.amountAgorot);
+    const estimate = count >= 2 ? Math.round((remaining + count * median(prices)) / 2) : remaining;
+    const already = currentByCategory.get(key) ?? [];
+    const historicalEarly = median(sampleMonths.map(m => total((byMonth.get(m) ?? []).filter(t => !afterDay(t)))));
+    const excessActual = Math.max(0, total(already.filter(t => t.date <= today)) - historicalEarly);
+    const amount = estimate - excessActual - total(already.filter(t => t.date > today));
+    if (amount <= 0) continue;
+    const t = series.reduce((latest, item) => item.date > latest.date ? item : latest);
+    entries.push({ ...fromTransaction(t, 'category'), id: 'category:' + key, name: t.categoryName, amountAgorot: amount });
+  }
+}
+
 /** One scope and one current month. All estimates are calculated on the device. */
 export function forecastCashFlow(transactions: readonly Transaction[], orders: readonly StandingOrder[], today: IsoDate): ForecastEntry[] {
   const month = yearMonthOfDate(today);
-  const todayDay = Number(today.slice(-2));
   const byId = new Map(transactions.map(t => [t.id, t]));
   const records = [...byId.values()].filter(t => isValidIsoDate(t.date) && t.amountAgorot > 0 && Number.isSafeInteger(t.amountAgorot));
   const thisMonth = records.filter(t => t.date.startsWith(month));
   const planned = thisMonth.filter(t => t.date > today);
   const entries: ForecastEntry[] = planned.map(t => ({ ...fromTransaction(t, 'entered'), date: t.date }));
-  const represented = new Set(orders.map(o => merchantKey(o.name, o.type, currencyOf(o), o.categoryId)));
+  const represented = new Set<string>();
 
   for (const order of orders) {
+    const key = merchantKey(order.name, order.type, currencyOf(order), order.categoryId);
+    represented.add(key);
     const date = dueDatesUpTo(order, dueDateIn(month, 31)).find(due => due.startsWith(month));
-    if (!date || thisMonth.some(t => t.standingOrderId === order.id || (
-      transactionKey(t) === merchantKey(order.name, order.type, currencyOf(order), order.categoryId)
-      && Math.abs(t.amountAgorot - order.amountAgorot) <= order.amountAgorot * 0.1
-      && Math.abs(Number(t.date.slice(-2)) - Number(date.slice(-2))) <= 5
-    ))) continue;
+    if (!date || today > addForecastDays(date, 3) || thisMonth.some(t => t.standingOrderId === order.id ||
+      (transactionKey(t) === key && Math.abs(forecastDayGap(date, t.date)) <= 3
+        && Math.abs(t.amountAgorot - order.amountAgorot) <= order.amountAgorot * 0.2))) continue;
     entries.push({
       id: 'order:' + order.id, type: order.type, name: order.name, category: order.categoryName,
       amountAgorot: order.amountAgorot, currency: currencyOf(order), date, source: 'order',
@@ -82,48 +153,26 @@ export function forecastCashFlow(transactions: readonly Transaction[], orders: r
 
   const historyStart = addMonths(month, -36) + '-01';
   const history = records.filter(t => t.date >= historyStart && t.date < month && !t.standingOrderId && !represented.has(transactionKey(t)));
-  const patterns = new Set<string>();
-  for (const [key, series] of groups(history.filter(t => t.counterparty.trim()), transactionKey)) {
-    const months = [...groups(series, t => t.date.slice(0, 7))].sort(([a], [b]) => a.localeCompare(b));
-    if (months.length < 2) continue;
-    const recent = months.slice(-4);
-    const gaps = recent.slice(1).map(([m], i) => monthIndex(m) - monthIndex(recent[i][0]));
-    const interval = gaps[0];
-    if (![1, 2, 3, 4, 6, 12].includes(interval) || gaps.some(gap => gap !== interval)
-      || (interval !== 12 && recent.length < 3) || recent.some(([, rows]) => rows.length !== 1)) continue;
-
-    const latest = recent[recent.length - 1][0];
-    const sample = recent.map(([, rows]) => rows[0]);
-    const days = sample.map(t => Number(t.date.slice(-2)));
-    if (Math.max(...days) - Math.min(...days) > 10) continue;
-    const expectedMonth = addMonths(latest, interval);
-    if (expectedMonth >= month) patterns.add(key);
-    if (expectedMonth !== month || thisMonth.some(t => transactionKey(t) === key)) continue;
-    const date = dueDateIn(month, median(days));
-    if (date < today) continue;
-    const amounts = sample.map(t => t.amountAgorot);
-    const expected = Math.max(...amounts) > 2 * median(amounts)
-      ? median(amounts)
-      : Math.round(amounts.reduce((sum, n) => sum + n, 0) / amounts.length);
-    entries.push({ ...fromTransaction(sample[sample.length - 1], 'pattern'), id: 'pattern:' + key, amountAgorot: expected, date, interval });
-  }
-
-  if (today < dueDateIn(month, 31)) {
-    const previousMonths = Array.from({ length: 6 }, (_, i) => addMonths(month, i - 6));
-    const firstRecorded = records.reduce((first, t) => t.date < first ? t.date : first, today);
-    const comparisonMonths = previousMonths.filter(m => m > firstRecorded.slice(0, 7));
-    const unclaimed = history.filter(t => !patterns.has(transactionKey(t)));
-    const plannedUnclaimed = groups(planned.filter(t => !t.standingOrderId && !represented.has(transactionKey(t)) && !patterns.has(transactionKey(t))), categoryKey);
-    for (const [key, series] of groups(unclaimed, categoryKey)) {
-      const samples = comparisonMonths.map(m => total(series.filter(t => t.date.startsWith(m) && Number(t.date.slice(-2)) > todayDay)));
-      if (samples.length < 3 || samples.filter(n => n > 0).length < Math.max(3, Math.ceil(samples.length / 2))) continue;
-      const estimate = median(samples) - total(plannedUnclaimed.get(key) ?? []);
-      if (estimate <= 0) continue;
-      const t = series.reduce((latest, item) => item.date > latest.date ? item : latest);
-      entries.push({ ...fromTransaction(t, 'category'), id: 'category:' + key, name: t.categoryName, amountAgorot: estimate });
+  const postedNearMonth = groups(records.filter(t => t.date >= addForecastDays(month + '-01', -7)
+    && t.date <= addForecastDays(dueDateIn(month, 31), 7)), transactionKey);
+  const patterned = new Set<string>();
+  for (const [key, series] of groups(history.filter(t => t.counterparty.trim() || hasForecastHolidayLabel(`${t.categoryName} ${t.note}`)), transactionKey)) {
+    const sorted = [...series].sort((a, b) => a.date.localeCompare(b.date));
+    const expected = projectSeries(sorted, month);
+    if (expected === null) continue;
+    patterned.add(key);
+    const last = sorted[sorted.length - 1];
+    for (const occurrence of openOccurrences(expected, postedNearMonth.get(key) ?? [], today)) {
+      entries.push({
+        ...fromTransaction(last, 'pattern'), id: `pattern:${key}:${occurrence.date}`,
+        amountAgorot: occurrence.amount, date: occurrence.date, interval: occurrence.interval, intervalDays: occurrence.intervalDays,
+      });
     }
   }
 
+  const unclaimed = (t: Transaction) => !t.standingOrderId && !represented.has(transactionKey(t)) && !patterned.has(transactionKey(t));
+  addRefunds(entries, history, records.filter(t => t.date >= addForecastDays(month + '-01', -21) && t.date <= dueDateIn(month, 31)), today, patterned);
+  addCategoryForecasts(entries, history.filter(unclaimed), thisMonth.filter(unclaimed), records, today);
   return entries.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.name.localeCompare(b.name));
 }
 

@@ -21,7 +21,7 @@ export interface UiState {
 }
 
 export interface NewAccount { email: string; firstName: string; lastName: string; privacyAccepted: boolean }
-type CreateRecords = (uid: string, input: never) => Promise<unknown>;
+type CreateRecords = (uid: string, input: never, kind: AccountMeta['kind']) => Promise<unknown>;
 
 const appErr = (code: string) => Object.assign(new Error(code), { code });
 const toUser = (m: AccountMeta): User => ({ uid: m.uid, email: m.email || null, displayName: m.displayName || null, emailVerified: true, offlineOnly: m.kind === 'offline', metadata: { lastSignInTime: new Date().toUTCString() } });
@@ -99,15 +99,14 @@ export class Controller {
     const cu = await this.cloud.signUp(input.email, password, name);
     const u = await this.session.createOnline({ ...cu, displayName: name }, password);
     await this.enter(u, password);
-    await this.createRecords(cu.uid, { ...input, email: cu.email } as never);
+    await this.createRecords(cu.uid, { ...input, email: cu.email } as never, 'online');
   }
 
   /** חשבון מנותק: לא מסונכרן לעולם, גם כשיש אינטרנט. */
   async signUpOffline(input: NewAccount, password: string): Promise<Unlocked> {
-    assertPrivacyAccepted(input);
     const u = await this.session.createOffline({ email: input.email.trim(), displayName: `${input.firstName.trim()} ${input.lastName.trim()}` }, password);
     await this.enter(u, password);
-    await this.createRecords(u.meta.uid, { ...input, email: input.email.trim() } as never);
+    await this.createRecords(u.meta.uid, { ...input, email: input.email.trim() } as never, 'offline');
     return u;
   }
 

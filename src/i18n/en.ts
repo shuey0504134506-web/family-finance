@@ -12,6 +12,7 @@ export const EN: Record<string, string> = {
   "הוזנה מראש": "Entered in advance",
   "הערכה לפי דפוס חוזר": "Estimated from a recurring pattern",
   "הערכה לפי קטגוריה": "Estimated by category",
+  "כל {0} ימים": "Every {0} days",
   "כל {0} חודשים": "Every {0} months",
   "מספר תשלומים עתידיים": "Number of future installments",
   "מספר התשלומים העתידיים חייב להיות בין 0 ל-1200.": "Enter between 0 and 1,200 future installments.",

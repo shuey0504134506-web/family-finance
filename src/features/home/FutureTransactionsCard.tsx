@@ -28,6 +28,7 @@ function ForecastDetails({ heading, entries }: { heading: string; entries: Forec
                   {entry.date ? <>{formatDisplayDate(entry.date)} · </> : null}
                   {sourceLabels[entry.source]}
                   {entry.category && entry.category !== entry.name ? <> · <span translate="no">{entry.category}</span></> : null}
+                  {entry.intervalDays ? <> · {`כל ${entry.intervalDays} ימים`}</> : null}
                   {entry.interval && entry.interval > 1 ? <> · {`כל ${entry.interval} חודשים`}</> : null}
                 </span>
               </span>

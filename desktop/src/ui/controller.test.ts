@@ -3,6 +3,7 @@ import type { Storage } from '../core/session';
 import type { DocData } from '../db/localDb';
 import { auth_probe } from './probe';
 import { Controller } from './controller';
+import { createProfile } from './createRecords';
 import { verifyAdminEmail } from '../shims/auth';
 import { deleteAccountAndData } from '../../../src/services/accountService';
 import { deleteBusinessAndData } from '../../../src/services/businessService';
@@ -78,14 +79,20 @@ describe('Controller', () => {
     await c.logout();
   });
 
-  it('דורש אישור מדיניות לפני יצירת חשבון מקומי או מקוון', async () => {
-    const { c, cloud } = make();
+  it('requires privacy consent for cloud registration and creates a local account without it', async () => {
+    const cloud = new FakeCloudAuth();
+    const c = new Controller(memory(), cloud, createProfile, { iterations: 1000 }, () => false);
     await c.boot();
-    const unaccepted = { ...input, privacyAccepted: false };
-    await expect(c.signUpOffline(unaccepted, 'סיסמה-ארוכה-1')).rejects.toThrow('מדיניות הפרטיות');
+    const unaccepted = { ...input, businessName: '', accountMode: 'both', privacyAccepted: false };
     await expect(c.signUpOnline(unaccepted, 'סיסמה-ארוכה-1')).rejects.toThrow('מדיניות הפרטיות');
-    expect(c.getState().accounts).toEqual([]);
+    const local = await c.signUpOffline(unaccepted, 'סיסמה-ארוכה-1');
+    expect(auth_probe.user()?.uid).toBe(local.meta.uid);
+    expect(local.db.get(`users/${local.meta.uid}`)?.data).toMatchObject({ firstName: input.firstName });
+    expect(local.db.get(`users/${local.meta.uid}`)?.data).not.toHaveProperty('privacyPolicyVersion');
+    expect(local.db.get(`approvals/${local.meta.uid}`)?.data.status).toBe('approved');
+    expect(cloud.docs.size).toBe(0);
     expect(cloud.signedIn).toBeNull();
+    await c.logout();
   });
 
   it('חשבון אופליין: הרשמה, יציאה, כניסה ללא רשת, ושום דבר לא נשלח לענן', async () => {
