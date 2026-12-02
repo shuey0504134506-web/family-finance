@@ -3,13 +3,15 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, db } from '../../firebase/config';
 import { doc, writeBatch } from 'firebase/firestore';
 import { Modal } from '../../components/Modal';
+import { Amount } from '../../components/Amount';
 import { getLang } from '../../i18n/lang';
 import { tr } from '../../i18n/translate';
-import { todayIso } from '../../domain/dates';
+import { formatDisplayDate, todayIso } from '../../domain/dates';
 import { CURRENCY_CODES, getCurrency, isCurrencyCode } from '../../domain/currency';
 import { choicesFor, choiceKey, choiceText, parseChoiceKey } from '../../domain/payment';
 import { buildTransaction, validateDraft, type TransactionDraft } from '../../domain/transactionInput';
 import { inSpace, type Space } from '../../domain/spaces';
+import { useSpaces } from '../spaces/SpacesContext';
 import { useSpace } from '../spaces/SpaceRoute';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useCategories } from '../../hooks/useCategories';
@@ -23,7 +25,7 @@ import { parseShekelsToAgorot } from '../../domain/money';
 import { orderFromTransaction } from '../../domain/standingOrder';
 import { describeAiError, AI_SUPPORTED, useAiActionAccess } from '../../services/aiService';
 
-type Proposal = {kind: 'transaction'|'standing'|'task'|'shopping'|'debt';type: TransactionType; amountText: string; date: string; currency: string; counterparty: string; note: string; categoryId: string; payment: string; title:string; remind:RemindMode; remindDate:string; direction:'owe'|'owed'|''; dueDate:string; debtCategory:string};
+type Proposal = {kind: 'transaction'|'standing'|'task'|'shopping'|'debt';type: TransactionType; amountText: string; date: string; currency: string; counterparty: string; note: string; categoryId: string; payment: string; title:string; remind:RemindMode; remindDate:string; direction:'owe'|'owed'|''; dueDate:string; debtCategory:string; evidence?: string};
 type Row = Proposal & {id: string; createdAt:number; titheStatus: TransactionDraft['titheStatus']; isTithePayment: boolean};
 type Speech = {lang:string; onresult:null|((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void); onerror:null|(()=>void); onend:null|(()=>void); start():void; abort():void};
 type SpeechConstructor = new()=>Speech;
@@ -39,8 +41,11 @@ export function AiActionEntryButton(){
 }
 
 export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:string;space:Space;categories:Category[];onClose:()=>void;onSaved:()=>void}) {
+  const {nameOf}=useSpaces();
   const [text,setText]=useState('');
   const [rows,setRows]=useState<Row[]>([]);
+  const [unresolved,setUnresolved]=useState<string[]>([]);
+  const [allowPartial,setAllowPartial]=useState(false);
   const [busy,setBusy]=useState(false);
   const [consent,setConsent]=useState(false);
   const [speechConsent,setSpeechConsent]=useState(false);
@@ -79,11 +84,11 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     if(lock.current)return;
     lock.current=true;setError('');
     try{
-      const media=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
       stream.current=media;
       const mime=['audio/webm','audio/mp4','audio/ogg'].find(x=>MediaRecorder.isTypeSupported(x));
       if(!mime)throw Error('unsupported');
-      const rec=new MediaRecorder(media,{mimeType:mime});
+      const rec=new MediaRecorder(media,{mimeType:mime,audioBitsPerSecond:32000});
       recorder.current=rec;
       const chunks:Blob[]=[];
       rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
@@ -104,9 +109,12 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
   async function generate(){
     if(lock.current||!consent||!text.trim())return;
     lock.current=true;setBusy(true);setError('');
+    setUnresolved([]);
+    setAllowPartial(false);
     try{
-      const call=httpsCallable<unknown,{drafts:(Partial<Proposal>&Pick<Proposal,'kind'>)[]}>(getFunctions(app,'europe-west1'),'aiDraftActions',{timeout:125000});
+      const call=httpsCallable<unknown,{drafts:(Partial<Proposal>&Pick<Proposal,'kind'>)[];unresolved?:string[]}>(getFunctions(app,'europe-west1'),'aiDraftActions',{timeout:65000});
       const result=await call({text:text.trim(),date:todayIso(),currency:getCurrency(),categories:available.map(({id,name,type})=>({id,name,type})),payments,consent:true});
+      setUnresolved(result.data.unresolved ?? []);
       setRows(result.data.drafts.map(row=>({type:'expense',amountText:'',date:'',currency:'',counterparty:'',note:'',categoryId:'',payment:'',title:'',remind:'none',remindDate:'',direction:'',dueDate:'',debtCategory:'',...row,id:newId(),createdAt:Date.now(),titheStatus:'liable',isTithePayment:false})));
       if(!result.data.drafts.length)setError(tr('לא זוהו פעולות. יש להוסיף פרטים.'));
     }catch(e){setError(describeAiError(e));}finally{lock.current=false;setBusy(false);}
@@ -124,7 +132,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     return isCurrencyCode(row.currency)&&payments.some(p=>p.type===row.type&&p.key===row.payment)&&Object.keys(validateDraft(draftOf(row),available.filter(c=>c.type===row.type).map(c=>c.id))).length===0;
   };
   async function save(){
-    if(lock.current||!rows.length||!rows.every(valid))return;
+    if(lock.current||!rows.length||!rows.every(valid)||(unresolved.length>0&&!allowPartial))return;
     lock.current=true;setSaving(true);setError('');
     try{
       const now=Date.now();
@@ -150,16 +158,47 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       onSaved();
     }catch{setError(tr('לא הצלחנו לשמור את הפעולות. ניתן לנסות שוב.'));}finally{lock.current=false;setSaving(false);}
   }
+  const canSave=rows.length>0&&rows.every(valid)&&(!unresolved.length||allowPartial);
+  const typeLabels={transaction:'פעולה',standing:'הוראת קבע',task:'משימה',shopping:'פריט קנייה',debt:'חוב'};
+  const moneyRow=(row:Row)=>row.kind==='transaction'||row.kind==='standing'||row.kind==='debt';
   return <Modal title={tr('יצירת פעולות באמצעות AI')} onClose={close}><div className="stack ai-action-entry">
-    <label className="field-label">{tr('תאר את הפעולות')}<textarea className="input" rows={3} maxLength={3000} disabled={busy||saving||rows.length>0} value={text} onChange={e=>setText(e.target.value)} placeholder={tr('קניתי בסופר ב-350 שקל באשראי')}/></label>
+    <label className="field-label">{tr('תאר את הפעולות')}<textarea className="input" rows={4} maxLength={3000} disabled={busy||saving||rows.length>0} value={text} onChange={e=>setText(e.target.value)} placeholder={tr('קיבלתי 500 מיוסי בהעברה\nקיבלתי 700 מדני במזומן\nשילמתי 250 לרמי לוי בדיירקט')}/></label>
     {!rows.length&&<>
+      <p className="field-hint">אפשר לכתוב או להכתיב כמה פעולות ברצף. עדיף להפריד ביניהן בשורות ולציין סכום ואמצעי תשלום.</p>
       <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
       {typeof MediaRecorder!=='undefined'&&navigator.mediaDevices&&<><label><input type="checkbox" checked={audioConsent} onChange={e=>setAudioConsent(e.target.checked)}/> {tr('אני מסכים לשלוח הקלטה ל-Groq לתמלול')}</label><button type="button" className="btn btn-secondary" disabled={!audioConsent||busy||(listening&&recorder.current?.state!=='recording')} onClick={()=>void record()}>{recorder.current?.state==='recording'?tr('הפסקת הקלטה'):tr('הקלטה קולית')}</button></>}
       {SpeechApi&&<><label><input type="checkbox" checked={speechConsent} onChange={e=>setSpeechConsent(e.target.checked)}/> {tr('אני מסכים שההכתבה עשויה להישלח לשירות זיהוי הדיבור של המכשיר')}</label><button type="button" className="btn btn-secondary" disabled={!speechConsent||busy||recorder.current?.state==='recording'} onClick={()=>listening?speech.current?.abort():dictate()}>{listening?tr('הפסקת הקלטה'):tr('הכתבה קולית')}</button></>}
           <button type="button" className="btn btn-primary" disabled={!consent||busy||listening||!text.trim()} onClick={()=>void generate()}>{busy?tr('מכין פעולות…'):tr('זיהוי פעולות')}</button>
     </>}
-    {rows.map((row,i)=><fieldset key={row.id} className="card stack" disabled={saving}>
-      <legend>{tr(({transaction:'פעולה',standing:'הוראת קבע',task:'משימה',shopping:'פריט קנייה',debt:'חוב'})[row.kind])} {i+1}</legend>
+    {unresolved.length > 0 && <section className="card stack" aria-label="קטעים שדורשים בדיקה">
+      <p role="status">חלק מהתיאור לא זוהה במלואו. אפשר לחזור לתיאור, לתקן ולנסות שוב.</p>
+      <ul>{unresolved.map((part,i)=><li key={i} translate="no">{part}</li>)}</ul>
+      {rows.length>0&&<label className="check-row"><input type="checkbox" checked={allowPartial} disabled={saving} onChange={e=>setAllowPartial(e.target.checked)}/> אישור שמירה של הפעולות שמופיעות ברשימה בלבד</label>}
+    </section>}
+    {rows.length>0&&<p className="muted small">הפעולות יישמרו ב־<strong dir="auto" translate="no">{nameOf(space)}</strong></p>}
+    {rows.length>0&&<ol className="tx-list ai-action-review" aria-label="פעולות שממתינות לאישור">
+    {rows.map((row,i)=>{
+      const complete=valid(row);
+      const amount=moneyRow(row)?parseShekelsToAgorot(row.amountText):null;
+      const category=available.find(c=>c.id===row.categoryId&&c.type===row.type);
+      const payment=payments.find(p=>p.type===(row.kind==='debt'?'expense':row.type)&&p.key===row.payment);
+      const label=row.kind==='transaction'?(row.type==='income'?'הכנסה':'הוצאה'):typeLabels[row.kind];
+      const title=(moneyRow(row)?row.counterparty:row.title).trim()||tr(label);
+      return <li key={row.id} className="txc ai-action-review-row">
+        <div className="txc-top">
+          <div className="txc-head"><strong className="txc-title" dir="auto" translate="no">{title}</strong><span className="txc-date">{row.date?formatDisplayDate(row.date):''}</span></div>
+        </div>
+        <div className="txc-mid"><span className="txc-chips">
+          <span className="txc-chip">{label}</span>
+          {category&&<span className="txc-chip" translate="no">{category.name}</span>}
+          {payment&&<span className="txc-chip">{payment.name}</span>}
+        </span>
+          {amount!==null&&isCurrencyCode(row.currency)&&<Amount agorot={amount} currency={row.currency} className={row.kind!=='debt'&&row.type==='income'?'tone-income':'tone-expense'}/>}
+        </div>
+        {!complete&&<p className="field-error">{moneyRow(row) ? 'יש להשלים את השדות החסרים לפני השמירה.' : 'יש להשלים את פרטי הפעולה.'}</p>}
+        <details>
+          <summary aria-label={`${tr('עריכת פעולה')} ${i+1}`}>עריכת פעולה</summary>
+          <fieldset className="stack ai-action-fields" disabled={saving}>
       {(row.kind==='task'||row.kind==='shopping')?<><label>תיאור<input className="input" value={row.title} maxLength={row.kind==='task'?200:120} onChange={e=>update(row.id,{title:e.target.value})}/></label>{row.kind==='task'&&<><label>תזכורת<select className="input" value={row.remind} onChange={e=>update(row.id,{remind:e.target.value as RemindMode})}>{Object.entries(REMIND_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>{row.remind==='date'&&<label>תאריך<input className="input" type="date" value={row.remindDate} onChange={e=>update(row.id,{remindDate:e.target.value})}/></label>}</>}</>:<>
       {row.kind==='debt'?<label>כיוון החוב<select className="input" value={row.direction} onChange={e=>update(row.id,{direction:e.target.value as Row['direction']})}><option value="">בחר כיוון</option><option value="owe">אני חייב</option><option value="owed">חייבים לי</option></select></label>:<label>{tr('סוג פעולה')}<select className="input" value={row.type} onChange={e=>update(row.id,{type:e.target.value as TransactionType,categoryId:'',payment:''})}><option value="expense">הוצאה</option><option value="income">הכנסה</option></select></label>}
       <label>סכום<input className="input" inputMode="decimal" value={row.amountText} onChange={e=>update(row.id,{amountText:e.target.value})}/></label>
@@ -172,10 +211,17 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       {row.kind!=='debt'&&(row.type==='income'?<label>מעשרות<select className="input" value={row.titheStatus} onChange={e=>update(row.id,{titheStatus:e.target.value as Row['titheStatus']})}><option value="liable">חייב במעשר</option><option value="exempt">פטור ממעשר</option></select></label>:<label><input type="checkbox" checked={row.isTithePayment} onChange={e=>update(row.id,{isTithePayment:e.target.checked})}/> תשלום מעשר</label>)}
       {row.kind==='standing'&&<p className="small">הפעולה תחזור אוטומטית מדי חודש החל מהתאריך שנבחר.</p>}
       </>}
-      <button type="button" className="btn btn-secondary" onClick={()=>setRows(previous=>previous.filter(r=>r.id!==row.id))}>הסרה</button>
-      {!valid(row)&&<p className="muted small">יש להשלים את פרטי הפעולה.</p>}
-    </fieldset>)}
-    {rows.length>0&&<><p className="small">בדוק את כל הפרטים לפני השמירה.</p><button type="button" className="btn btn-primary" disabled={saving||!rows.every(valid)} onClick={()=>void save()}>{saving?'שומר…':'אישור ושמירת הפעולות'}</button><button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>setRows([])}>עריכת התיאור</button></>}
+          {row.evidence&&<p className="muted small" dir="auto" translate="no">{row.evidence}</p>}
+          </fieldset>
+        </details>
+        <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>setRows(previous=>previous.filter(r=>r.id!==row.id))}>הסרת פעולה</button>
+      </li>;
+    })}
+    </ol>}
+    {rows.length>0&&<div className="ai-action-review-footer">
+      <button type="button" className="btn btn-primary" disabled={saving||!canSave} onClick={()=>void save()}>{saving?'שומר…':tr(`אישור ושמירת כל הפעולות (${rows.length})`)}</button>
+      <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>{setRows([]);setUnresolved([]);setAllowPartial(false);}}>עריכת התיאור</button>
+    </div>}
     {error&&<p role="alert" className="field-error">{error}</p>}
     <button type="button" className="btn btn-secondary" disabled={busy||saving} onClick={close}>ביטול</button>
   </div></Modal>;
