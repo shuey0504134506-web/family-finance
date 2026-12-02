@@ -70,7 +70,7 @@
           },
           {
             "key": "Permissions-Policy",
-            "value": "geolocation=(), microphone=(), payment=()"
+            "value": "geolocation=(), microphone=(self), payment=()"
           },
           {
             "key": "Content-Security-Policy",

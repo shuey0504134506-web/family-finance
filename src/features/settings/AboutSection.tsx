@@ -4,6 +4,7 @@ import { findUpdate, installed, type UpdateInfo } from '../../native/appUpdate';
 import { ReleaseChanges, UpdateAction, useUpdateRunner } from '../../native/updateControls';
 import { ContactAdmin } from '../privacy/ContactAdmin';
 import { InstallOfferButton } from '../install/InstallOffers';
+import { currentReleaseNotes } from '../../config/currentReleaseNotes';
 
 type Check = 'idle' | 'checking' | 'latest' | 'found' | 'failed';
 
@@ -65,6 +66,7 @@ export function AboutSection() {
       <p className="muted small" dir="auto">
         {version ? `גרסה ${version}` : 'גרסת האתר מתעדכנת אוטומטית'}
       </p>
+      {!(check === 'found' && info) && <ReleaseChanges changes={currentReleaseNotes.he} changesEn={currentReleaseNotes.en} />}
 
       <button type="button" className="btn btn-secondary" onClick={() => setContact((v) => !v)} aria-expanded={contact}>
         יצירת קשר

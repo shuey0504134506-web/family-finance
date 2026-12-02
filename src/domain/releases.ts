@@ -19,12 +19,13 @@ export function releaseChanges(body: unknown, language?: 'he' | 'en'): string[] 
   const he = /^#{1,6}\s+מה חדש\s*:?\s*$/i;
   const en = /^#{1,6}\s+(?:what[’']?s new|release notes)\s*:?\s*$/i;
   if (language === 'en' && !lines.some(line => en.test(line))) return [];
-  const section = lines.findIndex(line => language === 'en' ? en.test(line) : he.test(line) || en.test(line));
+  const heIndex = lines.findIndex(line => he.test(line));
+  const section = language === 'en' ? lines.findIndex(line => en.test(line)) : heIndex >= 0 ? heIndex : lines.findIndex(line => en.test(line));
   const items = [];
   for (const line of lines.slice(section + 1)) {
     const text = line.trim();
     if (section >= 0 && /^#{1,6}\s/.test(text)) break;
-    if (!text || /^#{1,6}\s|^---+$|^published from verified candidate|^(?:sha-?256|\*\*full changelog)/i.test(text)) continue;
+    if (!text || /^#{1,6}\s|^---+$|^published from verified candidate|^(?:sha-?256|\*\*full changelog)|^[a-f0-9]{64}$/i.test(text)) continue;
     const note = text.replace(/^(?:[-*+]\s+|\d+[.)]\s+)/, '').trim();
     if (note) items.push(note.slice(0, 500));
     if (items.length === 12) break;
