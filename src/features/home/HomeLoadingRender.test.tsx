@@ -7,7 +7,7 @@ const expense = { id: 'synthetic', type: 'expense', amountAgorot: 12300, date: '
 vi.mock('react-router-dom', () => ({ useNavigate: () => () => undefined }));
 vi.mock('../auth/AuthContext', () => ({ useReadyAuth: () => ({ user: { uid: 'synthetic' }, profile: { firstName: 'דוגמה' } }) }));
 vi.mock('../settings/SettingsContext', () => ({ useSettings: () => ({ businessTransferMode: 'allow-negative' }) }));
-vi.mock('../month/MonthContext', () => ({ useMonth: () => ({ selected: '2026-11', current: '2026-11', status: 'current' }) }));
+vi.mock('../month/MonthContext', () => ({ useMonth: () => ({ selected: '2026-11', current: '2026-11', today: '2026-11-15', status: 'current' }) }));
 vi.mock('../spaces/SpaceRoute', () => ({ useSpace: () => ({ key: 'household', scope: 'household' }) }));
 vi.mock('../spaces/SpacesContext', () => ({ useSpaces: () => ({ spaces: [{ key: 'household', scope: 'household' }], countedIds: [], nameOf: () => 'משק הבית' }) }));
 vi.mock('../../hooks/useMonthTransactions', () => ({ useMonthTransactions: (_uid: string, _scope: string, month: string, enabled: boolean) => ({ items: enabled && month === '2026-11' && !fixture.monthLoading ? [expense] : [], all: enabled && month === '2026-11' && !fixture.monthLoading ? [expense] : [], loading: enabled && (month === '2026-11' ? fixture.monthLoading : fixture.extrasLoading), error: null, retry: () => undefined }) }));

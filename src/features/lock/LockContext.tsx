@@ -22,7 +22,6 @@ import {
   type LockMethod,
   type LockTiming,
 } from '../../domain/appLock';
-import { reloadedForLangChange } from '../../i18n/lang';
 import {
   isLockSuppressed,
   isNewAccount,
@@ -64,7 +63,7 @@ export function LockProvider({ user, children }: { user: User; children: ReactNo
   const [config, setConfig] = useState<LockConfig>(() => loadLockConfig(uid));
   // בהפעלה נועלים, אלא אם הסיסמה הוקלדה זה עתה בכניסה לחשבון.
   const [locked, setLocked] = useState(
-    () => rememberedLockState(uid) ?? (!justRegistered && !isNewAccount(uid) && !signedInThisRun(uid) && !reloadedForLangChange && lockOnLaunch(loadLockConfig(uid)) && !isFreshSignIn(user.metadata.lastSignInTime, Date.now())),
+    () => rememberedLockState(uid) ?? (!justRegistered && !isNewAccount(uid) && !signedInThisRun(uid) && lockOnLaunch(loadLockConfig(uid)) && !isFreshSignIn(user.metadata.lastSignInTime, Date.now())),
   );
   // זוכרים את המצב, כדי שמעבר דרך מסך מחוץ לעץ המחובר (מדיניות פרטיות) לא ייחשב הפעלה חדשה.
   useEffect(() => rememberLockState(uid, locked), [uid, locked]);

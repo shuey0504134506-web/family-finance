@@ -3,7 +3,8 @@ import { DEFAULT_ANNUAL_MODE, isAnnualMode } from '../domain/annual';
 import { DEFAULT_CURRENCY, isCurrencyCode } from '../domain/currency';
 import { doc, writeBatch, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
-import { db } from '../firebase/config';
+import { auth, db } from '../firebase/config';
+import { isLocalAccount } from './localAccount';
 import { ensureApprovalRequest } from './approvalService';
 import { buildBusinessCategories, buildDefaultCategories } from '../data/defaultCategories';
 import { DEFAULT_BUSINESS_ID } from '../domain/spaces';
@@ -38,6 +39,16 @@ export async function createUserRecords(uid: string, input: NewAccountInput): Pr
   // בקשת האישור חייבת להיכתב לפני שאר הרשומות: כללי Firestore בודקים אותה בכל כתיבה
   assertPrivacyAccepted(input);
   await ensureApprovalRequest(uid);
+  await writeUserRecords(uid, input, PRIVACY_POLICY_VERSION);
+}
+
+export function createLocalUserRecords(uid: string, input: NewAccountInput): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid || !isLocalAccount(user)) return Promise.reject(new Error('auth/operation-not-supported'));
+  return writeUserRecords(uid, input);
+}
+
+async function writeUserRecords(uid: string, input: NewAccountInput, policyVersion?: number): Promise<void> {
   const now = Date.now();
   const batch = writeBatch(db);
   const userRef = doc(db, 'users', uid);
@@ -49,7 +60,7 @@ export async function createUserRecords(uid: string, input: NewAccountInput): Pr
     ...(input.phone?.trim() ? { phone: input.phone.trim() } : {}),
     businessName: input.businessName.trim(),
     accountMode: input.accountMode,
-    privacyPolicyVersion: PRIVACY_POLICY_VERSION,
+    ...(policyVersion === undefined ? {} : { privacyPolicyVersion: policyVersion }),
     createdAt: now,
     updatedAt: now,
   });

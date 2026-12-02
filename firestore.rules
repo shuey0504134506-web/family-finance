@@ -317,7 +317,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
                'id', 'scope', 'businessId', 'type', 'name', 'amountAgorot', 'currency', 'categoryId',
                'categoryName', 'paymentMethod', 'paymentLabel', 'note', 'titheStatus', 'isTithePayment',
-               'dayOfMonth', 'nextDue', 'active', 'createdAt', 'updatedAt'
+               'dayOfMonth', 'nextDue', 'lastDueMonth', 'active', 'createdAt', 'updatedAt'
              ])
              && data.keys().hasAll([
                'id', 'scope', 'type', 'name', 'amountAgorot', 'categoryId', 'categoryName', 'paymentMethod',
@@ -344,6 +344,10 @@ service cloud.firestore {
              && data.nextDue is string
              && data.nextDue.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
              && data.active is bool
+             && (!data.keys().hasAny(['lastDueMonth'])
+                 || (data.lastDueMonth is string
+                     && data.lastDueMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+                     && (!data.active || data.nextDue <= data.lastDueMonth + '-31')))
              && data.createdAt is int
              && data.updatedAt is int
              && validOptionalBusinessId(data);

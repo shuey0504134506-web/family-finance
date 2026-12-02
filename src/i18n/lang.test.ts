@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deviceLang } from './lang';
+import { changeLang, deviceLang, getLang, setLangForTest, subscribeLang } from './lang';
 
 describe('deviceLang', () => {
   it('מכשיר בעברית נשאר בעברית (גם בקוד הישן iw)', () => {
@@ -15,4 +15,19 @@ describe('deviceLang', () => {
   it('בלי מידע על שפה נשארים בעברית', () => {
     expect(deviceLang([])).toBe('he');
   });
+});
+
+it('notifies the presentation layer on actual language changes', () => {
+  setLangForTest('he');
+  const changes: string[] = [];
+  const stop = subscribeLang(() => changes.push(getLang()));
+  try {
+    changeLang('en');
+    changeLang('en');
+    changeLang('he');
+    expect(changes).toEqual(['en', 'he']);
+  } finally {
+    stop();
+    setLangForTest('he');
+  }
 });

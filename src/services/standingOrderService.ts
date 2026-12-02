@@ -113,9 +113,11 @@ export async function runDueOrders(uid: string, orders: readonly StandingOrder[]
     // אם נותרו חיובים שעוד לא נוצרו (תקרת ההשלמה), הם ייווצרו בהרצה הבאה
     const last = dates[dates.length - 1];
     const orderRef = doc(ordersCollection(uid), order.id);
-    const updated = { ...order, nextDue: nextDueAfter(order.dayOfMonth, last), updatedAt: now };
-    batch.set(orderRef, updated);
-    legacyBatch.set(orderRef, updated);
+    const nextDue = nextDueAfter(order.dayOfMonth, last);
+    const active = !order.lastDueMonth || yearMonthOfDate(nextDue) <= order.lastDueMonth;
+    const updated = { nextDue, active, updatedAt: now };
+    batch.update(orderRef, updated);
+    legacyBatch.update(orderRef, updated);
     // כל הוראה בכתיבה משלה והכתיבות רצות במקביל: בלי חיבור כתיבה אחת לא מחזירה תשובה עד שהחיבור חוזר,
     // ואם היינו ממתינים לה, ההוראות שאחריה (עד 50 ויותר) היו נתקעות מאחוריה
     commits.push(batch.commit().catch((error: { code?: string }) => {

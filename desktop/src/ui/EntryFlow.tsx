@@ -247,7 +247,7 @@ function Signup({ kind }: { kind: 'online' | 'offline' }) {
 
   function next(e: FormEvent) {
     e.preventDefault();
-    if (!privacyAccepted) return a.setError(PRIVACY_CONSENT_REQUIRED);
+    if (!offline && !privacyAccepted) return a.setError(PRIVACY_CONSENT_REQUIRED);
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -285,7 +285,7 @@ function Signup({ kind }: { kind: 'online' | 'offline' }) {
         <Field label={offline ? 'כתובת מייל (לא חובה)' : 'כתובת מייל'} type="email" dir="ltr" value={values.email} onChange={set('email')} error={errors.email} />
         <Field label="סיסמה" type="password" revealPassword dir="ltr" autoComplete="new-password" value={values.password} onChange={set('password')} error={errors.password} hint={`לפחות ${MIN_PASSWORD_LENGTH} תווים`} />
         <Field label="אימות סיסמה" type="password" revealPassword dir="ltr" autoComplete="new-password" value={values.confirmPassword} onChange={set('confirmPassword')} error={errors.confirmPassword} />
-        <PrivacyConsent checked={privacyAccepted} onChange={setPrivacyAccepted} policy={<DesktopPrivacyBody kind={kind} showContactForm={false} />} />
+        {!offline && <PrivacyConsent checked={privacyAccepted} onChange={setPrivacyAccepted} policy={<DesktopPrivacyBody kind="online" showContactForm={false} />} />}
         {a.error && <div className="form-error" role="alert">{a.error}</div>}
         <button type="submit" className="btn btn-primary" disabled={a.busy}>{a.busy ? 'יוצר חשבון…' : offline ? 'המשך לשאלות שחזור' : 'יצירת חשבון'}</button>
       </div>

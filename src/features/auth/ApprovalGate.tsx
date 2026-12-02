@@ -11,6 +11,7 @@ import {
 import { recordAppOpen } from '../../services/usageService';
 import { suppressLock } from '../../services/lockSuppress';
 import { useAuth } from './AuthContext';
+import { isLocalAccount } from '../../services/localAccount';
 
 type Gate = ApprovalSnapshot | 'loading' | 'unavailable';
 
@@ -87,15 +88,19 @@ function UsageTracker({ uid }: { uid: string }) {
  * וחשבון שמועד התשלום שלו עבר ננעל עד שהמנהל מסיר את הדרישה.
  * זו הצגה בלבד: כללי Firestore בשרת הם שחוסמים בפועל את הנתונים.
  */
-export function ApprovalGate({
-  uid,
-  children,
-  whileLoading,
-}: {
+interface ApprovalGateProps {
   uid: string;
   children: ReactNode;
   whileLoading: ReactNode;
-}) {
+}
+
+export function ApprovalGate(props: ApprovalGateProps) {
+  const { state } = useAuth();
+  if (state.status === 'ready' && state.user.uid === props.uid && isLocalAccount(state.user)) return props.children;
+  return <CloudApprovalGate {...props} />;
+}
+
+function CloudApprovalGate({ uid, children, whileLoading }: ApprovalGateProps) {
   const { signOutUser } = useAuth();
   const [gate, setGate] = useState<Gate>(() => (wasApproved(uid) ? 'unavailable' : 'loading'));
   const [now, setNow] = useState(() => Date.now());

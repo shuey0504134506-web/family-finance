@@ -8,7 +8,7 @@ interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
 }
 
 /** שדה טופס עם תווית, הודעת שגיאה ורמז. גודל גופן 16px כדי שדפדפן לא יתקרב אוטומטית. */
-export function Field({ label, error, hint, revealPassword = false, ...inputProps }: FieldProps) {
+export function Field({ label, error, hint, revealPassword = true, ...inputProps }: FieldProps) {
   const id = useId();
   const messageId = `${id}-message`;
   const [revealed, setRevealed] = useState(false);

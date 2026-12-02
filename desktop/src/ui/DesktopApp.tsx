@@ -1,3 +1,4 @@
+import { useLang } from '../../../src/i18n/useLang';
 import { useEffect, useMemo } from 'react';
 import { HashRouter } from 'react-router-dom';
 import { ErrorBoundary } from '../../../src/components/ErrorBoundary';
@@ -54,8 +55,9 @@ export function DesktopApp() {
 
 function Gate() {
   const ui = useUi();
+  const lang = useLang();
   if (ui.phase === 'booting') return <FullScreenMessage title="טוען…" />;
-  if (ui.phase === 'picker') return <EntryFlow />;
+  if (ui.phase === 'picker') return <EntryFlow key={lang} />;
   // בחשבון מנותק אין יצירת קשר עם מפעיל האפליקציה, ולכן גם השם קצר יותר
   const label = ui.me?.kind === 'offline' ? PRIVACY_LABEL_SHORT : PRIVACY_LABEL_FULL;
   return (

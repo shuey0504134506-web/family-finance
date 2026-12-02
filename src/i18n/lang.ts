@@ -2,19 +2,6 @@
 export type Lang = 'he' | 'en';
 
 const STORAGE_KEY = 'ff.lang.v1';
-const LANG_RELOAD_KEY = 'ff.langReload.v1';
-
-/** האם הדף נטען עכשיו בגלל החלפת שפה (בתוך 15 שניות). נקרא פעם אחת בטעינת הדף. */
-export const reloadedForLangChange: boolean = (() => {
-  try {
-    const at = Number(sessionStorage.getItem(LANG_RELOAD_KEY));
-    sessionStorage.removeItem(LANG_RELOAD_KEY);
-    return at > 0 && Date.now() - at < 15000;
-  } catch {
-    return false;
-  }
-})();
-
 function readStored(): Lang {
   try {
     return localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'he';
@@ -24,6 +11,12 @@ function readStored(): Lang {
 }
 
 let current: Lang = readStored();
+const listeners = new Set<() => void>();
+
+export function subscribeLang(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 export function getLang(): Lang {
   return current;
@@ -40,7 +33,7 @@ export function applyDocumentLang(lang: Lang = current): void {
   document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
 }
 
-/** מחליפה שפה, שומרת במכשיר ומרעננת כדי שכל המסכים ייבנו מחדש בשפה החדשה. */
+/** מחליפה שפה, שומרת במכשיר ומעדכנת את ממשק המשתמש בלי לטעון את המסמך מחדש. */
 export function changeLang(lang: Lang): void {
   if (lang === current) return;
   current = lang;
@@ -50,13 +43,7 @@ export function changeLang(lang: Lang): void {
     // ללא אחסון: השפה תחול עד הרענון הבא בלבד.
   }
   applyDocumentLang(lang);
-  // הרענון בגלל החלפת שפה אינו יציאה מהאפליקציה: לא נועלים אותה מחדש.
-  try {
-    sessionStorage.setItem(LANG_RELOAD_KEY, String(Date.now()));
-  } catch {
-    // ללא אחסון: ייתכן שתידרש פתיחת נעילה.
-  }
-  if (typeof window !== 'undefined') window.location.reload();
+  listeners.forEach((listener) => listener());
 }
 
 /** האם המשתמש בחר שפה (או שהזיהוי האוטומטי כבר הוחל) במכשיר הזה. */
@@ -77,7 +64,7 @@ export function deviceLang(languages: readonly string[] = typeof navigator !== '
 
 /**
  * פעם אחת, במסכי הכניסה והרישום של מכשיר שבו עוד לא נבחרה שפה: אם המכשיר לא בעברית, האפליקציה נפתחת
- * באנגלית (ואפשר לעבור לעברית בלחיצה). ההחלטה נשמרת, כך שלא נחזור על הזיהוי ולא ניצור רענון חוזר.
+ * באנגלית (ואפשר לעבור לעברית בלחיצה). ההחלטה נשמרת, כך שלא נחזור על הזיהוי.
  */
 export function autoDetectLang(): void {
   if (hasStoredLang()) return;

@@ -1,3 +1,4 @@
+import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
@@ -88,6 +89,7 @@ function LoadingScreen() {
 /** מסכים שדורשים משתמש מחובר עם חשבון שהושלם. */
 function RequireAccount() {
   const { state, signOutUser } = useAuth();
+  const lang = useLang();
 
   switch (state.status) {
     case 'loading':
@@ -132,7 +134,7 @@ function RequireAccount() {
                     <StandingOrdersHost />
                   {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
                   <AutoBackupHost />
-                  <WebShell />
+                  <WebShell key={lang} />
                 </NotificationsProvider>
                   </LockGate>
               </ListsProvider>
@@ -147,12 +149,13 @@ function RequireAccount() {
 /** מסכי כניסה והרשמה. משתמש שכבר מחובר מועבר למסך הבית. */
 function PublicOnly() {
   const { state, justRegistered } = useAuth();
+  const lang = useLang();
   if (state.status === 'loading') return <LoadingScreen />;
   const showWelcomeAfterSignup = state.status === 'ready' && justRegistered;
   if (state.status !== 'signedOut' && !showWelcomeAfterSignup) {
     return <Navigate to="/" replace />;
   }
-  return <Outlet />;
+  return <Outlet key={lang} />;
 }
 
 /** בכניסה פותחים את המרחב הראשון שמוצג במכשיר (עסק, ואחריו משק הבית). */

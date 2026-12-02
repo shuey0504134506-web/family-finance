@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   detectRecurring,
   isDismissed,
+  installmentCount,
   dueDateIn,
   dueDatesUpTo,
   findSimilarAfter,
@@ -49,6 +50,12 @@ describe('תאריכי חיוב', () => {
     expect(dueDatesUpTo(o, '2026-10-18')).toEqual(['2026-08-10', '2026-09-10', '2026-10-10']);
     expect(dueDatesUpTo({ ...o, active: false }, '2026-10-18')).toEqual([]);
     expect(dueDatesUpTo({ ...o, nextDue: '2026-11-10' }, '2026-10-18')).toEqual([]);
+  });
+  it('limits catch-up to the last scheduled installment, including month-end dates', () => {
+    const order = { dayOfMonth: 31, nextDue: '2026-01-31', lastDueMonth: '2026-03', active: true };
+    expect(installmentCount(order)).toBe(3);
+    expect(dueDatesUpTo(order, '2027-01-01')).toEqual(['2026-01-31', '2026-02-28', '2026-03-31']);
+    expect(dueDatesUpTo({ ...order, nextDue: '2026-04-30' }, '2027-01-01')).toEqual([]);
   });
   it('מזהה פעולה אוטומטית קבוע לפי הוראה ותאריך', () => {
     const order = orderFromTransaction(tx(), 'household', { id: 'o1', now: 5, today: '2026-10-18' });

@@ -577,6 +577,14 @@ describe('הוראות קבע', () => {
     await assertSucceeds(setDoc(doc(alice(), 'users/alice/standingOrders/o1'), order({ amountAgorot: 60000, updatedAt: 1_790_000_000_001 })));
   });
 
+  it('allows a valid ending month and rejects an active order past it', async () => {
+    const ref = doc(alice(), 'users/alice/standingOrders/o1');
+    await assertFails(setDoc(ref, order({ lastDueMonth: '2026-13' })));
+    await assertSucceeds(setDoc(ref, order({ lastDueMonth: '2026-11' })));
+    await assertFails(setDoc(ref, order({ lastDueMonth: '2026-11', nextDue: '2026-12-10' })));
+    await assertSucceeds(setDoc(ref, order({ lastDueMonth: '2026-11', nextDue: '2026-12-10', active: false })));
+  });
+
   it('משתמש אחר ולא מחובר חסומים', async () => {
     await assertFails(setDoc(doc(bob(), 'users/alice/standingOrders/o1'), order()));
     await assertFails(getDoc(doc(anonymous(), 'users/alice/standingOrders/o1')));

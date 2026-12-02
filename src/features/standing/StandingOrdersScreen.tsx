@@ -6,7 +6,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { currencyOf } from '../../domain/currency';
 import { addMonths, formatDisplayDate, todayIso, yearMonthOfDate } from '../../domain/dates';
 import { parseShekelsToAgorot, MAX_TRANSACTION_AGOROT } from '../../domain/money';
-import { detectRecurring, firstDueDate, isDismissed, type Dismissals, type RecurringSuggestion } from '../../domain/standingOrder';
+import { detectRecurring, dueDateIn, firstDueDate, installmentCount, isDismissed, type Dismissals, type RecurringSuggestion } from '../../domain/standingOrder';
 import { businessIdOf, inSpace } from '../../domain/spaces';
 import type { StandingOrder, Transaction } from '../../domain/types';
 import { useStandingOrders } from '../../hooks/useStandingOrders';
@@ -94,6 +94,9 @@ function OrderDetails({ uid, order, spaceKey, onDeleted }: { uid: string; order:
   const [name, setName] = useState(order.name);
   const [amountText, setAmountText] = useState(String(order.amountAgorot / 100));
   const [day, setDay] = useState(String(order.dayOfMonth));
+  const [editedCount, setEditedCount] = useState<string | null>(null);
+  const remaining = installmentCount(order);
+  const countText = editedCount ?? (remaining === null ? '' : String(remaining));
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -109,19 +112,30 @@ function OrderDetails({ uid, order, spaceKey, onDeleted }: { uid: string; order:
     if (!nextName) return setError('יש להזין שם.');
     if (nextAmount === null || nextAmount <= 0 || nextAmount > MAX_TRANSACTION_AGOROT) return setError('הסכום אינו תקין.');
     if (!Number.isInteger(nextDay) || nextDay < 1 || nextDay > 31) return setError('יום החיוב חייב להיות בין 1 ל-31.');
+    const count = countText.trim() ? Number(countText) : null;
+    if (count !== null && (!Number.isSafeInteger(count) || count < 0 || count > 1200)) {
+      return setError('מספר התשלומים העתידיים חייב להיות בין 0 ל-1200.');
+    }
+    const nextDueMonth = yearMonthOfDate(order.nextDue);
+    const nextDue = nextDay === order.dayOfMonth ? order.nextDue : dueDateIn(nextDueMonth, nextDay);
+    const { lastDueMonth, ...base } = order;
+    const finalMonth = editedCount === null ? lastDueMonth
+      : count === null ? undefined : addMonths(yearMonthOfDate(nextDue), count - 1);
+    const finished = finalMonth !== undefined && yearMonthOfDate(nextDue) > finalMonth;
     setError('');
-    const dayChanged = nextDay !== order.dayOfMonth;
     const nextOrder: StandingOrder = {
-      ...order,
+      ...base,
       name: nextName,
       amountAgorot: nextAmount,
       dayOfMonth: nextDay,
-      ...patch,
-      // שינוי יום החיוב: ממשיכים מהחיוב הקרוב לפי היום החדש, בלי ליצור חיובים שעברו
-      nextDue: dayChanged ? firstDueDate(nextDay, addMonthsDate(todayIso()), todayIso()) : order.nextDue,
+      nextDue,
+      active: !finished && (patch.active ?? order.active),
+      ...(finalMonth === undefined ? {} : { lastDueMonth: finalMonth }),
       updatedAt: Date.now(),
     };
-    saveStandingOrder(uid, nextOrder).catch(() => reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.'));
+    saveStandingOrder(uid, nextOrder)
+      .then(() => setEditedCount(null))
+      .catch(() => reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.'));
   };
 
   const remove = () => {
@@ -133,7 +147,7 @@ function OrderDetails({ uid, order, spaceKey, onDeleted }: { uid: string; order:
     <div className="stack">
       <p className="muted small">
         {`${order.type === 'income' ? 'נכנסת' : 'יורדת'} ב-${order.dayOfMonth} לכל חודש · קטגוריה: ${order.categoryName} · `}
-        {order.active ? `החיוב הבא: ${formatDisplayDate(order.nextDue)}` : 'מושהית: לא נוצרות פעולות חדשות'}
+        {remaining === 0 ? 'התשלומים הסתיימו' : order.active ? `החיוב הבא: ${formatDisplayDate(order.nextDue)}` : 'מושהית: לא נוצרות פעולות חדשות'}
       </p>
       <p>
         <strong>{txs === null ? 'טוען…' : `${txs.length} פעולות נרשמו עד היום תחת ההוראה הזו`}</strong>
@@ -142,6 +156,8 @@ function OrderDetails({ uid, order, spaceKey, onDeleted }: { uid: string; order:
       <Field label="שם" value={name} onChange={(e) => setName(e.target.value)} />
       <Field label="סכום החיוב" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />
       <Field label="יום בחודש (1 עד 31)" inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value)} />
+      <Field label="מספר תשלומים עתידיים" inputMode="numeric" value={countText} onChange={(e) => setEditedCount(e.target.value)} />
+      <p className="field-hint">השארת השדה ריק מאפשרת להוראה להמשיך ללא הגבלה. האפס מפסיק תשלומים עתידיים.</p>
       {error && <div className="form-error" role="alert">{error}</div>}
       <p className="muted small">שינוי נוגע לפעולות החדשות בלבד. פעולות שכבר נרשמו נשארות כפי שהן ואפשר לערוך אותן בנפרד.</p>
       <div className="dialog-actions">
@@ -178,11 +194,6 @@ function OrderDetails({ uid, order, spaceKey, onDeleted }: { uid: string; order:
       )}
     </div>
   );
-}
-
-/** התאריך לחישוב החיוב הראשון אחרי שינוי יום: החודש הנוכחי (כך שהיום החדש יכול להיות עוד החודש). */
-function addMonthsDate(today: string): string {
-  return `${addMonths(yearMonthOfDate(today), -1)}-28`;
 }
 
 function Suggestions({ uid, orders, space }: { uid: string; orders: StandingOrder[]; space: ReturnType<typeof useSpace> }) {

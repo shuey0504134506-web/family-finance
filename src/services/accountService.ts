@@ -23,6 +23,7 @@ import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/
 import type { RestorePlan } from '../domain/restore';
 import type { AccountMode, Category, Transaction, UserSettings } from '../domain/types';
 import { forgetDeviceUser } from './deviceUser';
+import { isLocalAccount } from './localAccount';
 
 /** שגיאה עם קוד, כדי ש-describeError יציג הודעה בעברית. */
 function appError(code: string): Error {
@@ -34,14 +35,14 @@ function requireOnline(): void {
 }
 
 async function reauthenticate(user: User, password: string): Promise<void> {
-  if (!user.email) throw appError('auth/invalid-credential');
+  if (!user.email && !isLocalAccount(user)) throw appError('auth/invalid-credential');
   if (!password) throw appError('auth/missing-password');
-  await reauthenticateWithCredential(auth.currentUser ?? user, EmailAuthProvider.credential(user.email, password));
+  await reauthenticateWithCredential(auth.currentUser ?? user, EmailAuthProvider.credential(user.email ?? '', password));
 }
 
 /** אימות סיסמת החשבון מול השרת (לפתיחת נעילת האפליקציה). */
 export async function verifyAccountPassword(user: User, password: string): Promise<void> {
-  requireOnline();
+  if (!isLocalAccount(user)) requireOnline();
   await reauthenticate(user, password);
 }
 
@@ -261,6 +262,13 @@ const USER_COLLECTIONS = [
  * ההתחברות. אם נכשל באמצע אפשר להריץ שוב: מחיקה חוזרת של מה שכבר נמחק אינה גורמת נזק.
  */
 export async function deleteAccountAndData(user: User, password: string): Promise<void> {
+  if (isLocalAccount(user)) {
+    await reauthenticate(user, password);
+    // The local facade removes the encrypted account, including every collection.
+    await deleteUser(user);
+    forgetDeviceUser();
+    return;
+  }
   requireOnline();
   await reauthenticate(user, password);
 

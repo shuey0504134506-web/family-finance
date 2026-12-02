@@ -1,9 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Storage } from '../core/session';
 import type { DocData } from '../db/localDb';
 import { auth_probe } from './probe';
 import { Controller } from './controller';
+import { createProfile } from './createRecords';
 import { verifyAdminEmail } from '../shims/auth';
+import { deleteAccountAndData } from '../../../src/services/accountService';
+import { deleteBusinessAndData } from '../../../src/services/businessService';
+
+vi.mock('firebase/auth', () => import('../shims/auth'));
+vi.mock('firebase/firestore', () => import('../shims/firestore'));
+vi.mock('../../../src/firebase/config', () => import('../shims/config'));
 import { functionsBackend } from '../shims/functionsBackend';
 import { derivedCandidates } from '../core/recovery';
 import type { CloudAuth, CloudUser } from '../sync/firebaseCloud';
@@ -72,14 +79,20 @@ describe('Controller', () => {
     await c.logout();
   });
 
-  it('דורש אישור מדיניות לפני יצירת חשבון מקומי או מקוון', async () => {
-    const { c, cloud } = make();
+  it('requires privacy consent for cloud registration and creates a local account without it', async () => {
+    const cloud = new FakeCloudAuth();
+    const c = new Controller(memory(), cloud, createProfile, { iterations: 1000 }, () => false);
     await c.boot();
-    const unaccepted = { ...input, privacyAccepted: false };
-    await expect(c.signUpOffline(unaccepted, 'סיסמה-ארוכה-1')).rejects.toThrow('מדיניות הפרטיות');
+    const unaccepted = { ...input, businessName: '', accountMode: 'both', privacyAccepted: false };
     await expect(c.signUpOnline(unaccepted, 'סיסמה-ארוכה-1')).rejects.toThrow('מדיניות הפרטיות');
-    expect(c.getState().accounts).toEqual([]);
+    const local = await c.signUpOffline(unaccepted, 'סיסמה-ארוכה-1');
+    expect(auth_probe.user()?.uid).toBe(local.meta.uid);
+    expect(local.db.get(`users/${local.meta.uid}`)?.data).toMatchObject({ firstName: input.firstName });
+    expect(local.db.get(`users/${local.meta.uid}`)?.data).not.toHaveProperty('privacyPolicyVersion');
+    expect(local.db.get(`approvals/${local.meta.uid}`)?.data.status).toBe('approved');
+    expect(cloud.docs.size).toBe(0);
     expect(cloud.signedIn).toBeNull();
+    await c.logout();
   });
 
   it('חשבון אופליין: הרשמה, יציאה, כניסה ללא רשת, ושום דבר לא נשלח לענן', async () => {
@@ -101,6 +114,54 @@ describe('Controller', () => {
     await c.logout();
     await expect(c.unlock(id, 'שגויה-שגויה')).rejects.toThrow();
     expect(cloud.signedIn).toBeNull();
+  });
+
+  it('deletes a local business and its data without a network connection', async () => {
+    const { c, cloud } = make(undefined, false);
+    const password = 'offline-password-123';
+    await c.boot();
+    await c.signUpOffline(input, password);
+    const uid = auth_probe.user()!.uid;
+    const base = `users/${uid}`;
+    c.db!.set(`${base}/businesses/first`, { name: 'first' });
+    c.db!.set(`${base}/businesses/other`, { name: 'other' });
+    c.db!.set(`${base}/businessTransactions/t1`, { businessId: 'first' });
+    c.db!.set(`${base}/standingOrders/o1`, { scope: 'business', businessId: 'first' });
+    c.db!.set(`${base}/attachments/t1`, { images: ['fixture'] });
+    c.db!.set(`${base}/householdTransactions/h1`, { amount: 1 });
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await deleteBusinessAndData(uid, 'first', true);
+      expect(c.db!.get(`${base}/businesses/first`)).toBeFalsy();
+      expect(c.db!.get(`${base}/businessTransactions/t1`)).toBeFalsy();
+      expect(c.db!.get(`${base}/attachments/t1`)).toBeFalsy();
+      expect(c.db!.get(`${base}/standingOrders/o1`)).toBeFalsy();
+      expect(c.db!.get(`${base}/businesses/other`)).toBeTruthy();
+      expect(c.db!.get(`${base}/householdTransactions/h1`)).toBeTruthy();
+      expect(cloud.docs.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      await c.logout();
+    }
+  });
+
+  it('verifies the password and removes the local vault while offline', async () => {
+    const { c, cloud } = make(undefined, false);
+    const password = 'offline-password-123';
+    await c.boot();
+    await c.signUpOffline(input, password);
+    const user = auth_probe.user()!;
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await expect(deleteAccountAndData(user, 'wrong-password')).rejects.toMatchObject({ code: 'auth/invalid-credential' });
+      expect(auth_probe.user()?.uid).toBe(user.uid);
+      await deleteAccountAndData(user, password);
+      expect(c.getState().accounts).toEqual([]);
+      expect(auth_probe.user()).toBeNull();
+      expect(cloud.docs.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('חשבון מקוון: הרשמה מסנכרנת לענן, וכניסה ראשונה במחשב אחר מורידה את הנתונים', async () => {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Field } from '../../../src/components/Field';
 import { useController, useUi } from './useController';
 
 const fmt = (t: number | null) => (t ? new Date(t).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : 'עוד לא');
@@ -44,9 +45,7 @@ function AdoptPassword() {
   const [err, setErr] = useState('');
   return (
     <form className="sync-adopt" onSubmit={(e) => { e.preventDefault(); void c.adoptCloudPassword(pw).catch(() => setErr('הסיסמה שגויה')); }}>
-      <label className="small">הסיסמה החדשה של החשבון</label>
-      <input className="input" type="password" dir="ltr" value={pw} onChange={(e) => setPw(e.target.value)} />
-      {err && <div className="field-error">{err}</div>}
+      <Field label="הסיסמה החדשה של החשבון" type="password" dir="ltr" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} error={err || undefined} />
       <button type="submit" className="chip-btn">עדכון</button>
     </form>
   );
