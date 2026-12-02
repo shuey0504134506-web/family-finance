@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { detectDevice, installerFor } from '../../domain/device';
@@ -69,7 +70,7 @@ function InstallDialog({ options, onClose, reminder }: { options: ReturnType<typ
     setShowHow(true);
   }
 
-  return <Modal title="הורדה והתקנה" onClose={onClose}>
+  return createPortal(<Modal title="הורדה והתקנה" onClose={onClose}>
     <div className="stack">
       {web && options.web && <button type="button" className="btn btn-secondary" onClick={() => void installWeb()}>התקנת אפליקציית הווב</button>}
       {showHow && <p role="status">{kind === 'ios'
@@ -85,7 +86,7 @@ function InstallDialog({ options, onClose, reminder }: { options: ReturnType<typ
         <button type="button" className="btn btn-secondary" onClick={reminder}>אל תציג שוב</button>
       </> : <button type="button" className="btn btn-secondary" onClick={onClose}>סגירה</button>}
     </div>
-  </Modal>;
+  </Modal>, document.body);
 }
 
 export function InstallReminder() {
