@@ -39,7 +39,7 @@ export function LanguageCurrencySection() {
           <option value="he">עברית</option>
           <option value="en">English</option>
         </select>
-        <div className="field-hint">נשמר במכשיר הזה בלבד. החלפת השפה מרעננת את האפליקציה.</div>
+        <div className="field-hint">נשמר במכשיר הזה בלבד.</div>
       </div>
 
       <div className="field">

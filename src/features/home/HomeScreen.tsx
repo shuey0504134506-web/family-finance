@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Amount } from "../../components/Amount";
 import { Icon } from "../../components/Icon";
 import { AppHeader } from "../../components/AppHeader";
+import { FutureTransactionsCard } from "./FutureTransactionsCard";
 import { HomeGreeting } from "./HomeGreeting";
 import { AiEntryButton } from "../ai/AiEntryButton";
 import { AiActionEntryButton } from "../transactions/AiActionEntry";
@@ -184,12 +185,13 @@ export function HomeScreen() {
     previousStage === null ? null : previousStageHeadline(previousStage);
 
   const wide = useIsWide();
+  const today = todayIso();
   // שלוש הפעולות האחרונות של המרחב (במסך רחב יותר, והכרטיס חותך לפי הגובה שנכנס) והחודש שמוצגים, במטבע המקורי
   const recent = useMemo(() => {
     const list = isBusiness
       ? business.all.filter((t) => businessIdOf(t) === space.businessId)
       : household.all;
-    return [...list]
+    return list.filter(t => t.date <= today)
       .sort((a, b) =>
         a.date === b.date
           ? b.createdAt - a.createdAt
@@ -198,7 +200,7 @@ export function HomeScreen() {
             : -1,
       )
       .slice(0, wide ? 12 : 3);
-  }, [isBusiness, business.all, household.all, space.businessId, wide]);
+  }, [isBusiness, business.all, household.all, space.businessId, wide, today]);
 
   const activeItems = isBusiness ? ownBusinessItems : household.items;
 
@@ -467,6 +469,17 @@ export function HomeScreen() {
               ))}
             </ul>
           </section>
+        )}
+
+        {month.status === "current" && (
+          <FutureTransactionsCard
+            uid={user.uid}
+            space={space}
+            today={today}
+            records={isBusiness ? allBusiness.all : allHousehold.all}
+            loading={isBusiness ? allBusiness.loading : allHousehold.loading}
+            error={Boolean(isBusiness ? allBusiness.error : allHousehold.error)}
+          />
         )}
 
         {sinceStart && sinceStartHeadline && (

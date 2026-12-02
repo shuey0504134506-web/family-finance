@@ -1,3 +1,4 @@
+import { useLang } from '../../../src/i18n/useLang';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
 import { FullScreenMessage } from '../../../src/components/FullScreenMessage';
 import { isAdminEmail } from '../../../src/config/admin';
@@ -48,6 +49,7 @@ const Loading = () => <FullScreenMessage title="טוען…" />;
 /** כמו RequireAccount באפליקציה, אבל ה-Outlet עטוף במעטפת עם תפריט צד קבוע. */
 function RequireAccount({ phone }: { phone: boolean }) {
   const { state, signOutUser } = useAuth();
+  const lang = useLang();
   switch (state.status) {
     case 'loading':
     case 'signedOut':
@@ -77,9 +79,9 @@ function RequireAccount({ phone }: { phone: boolean }) {
                     {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
                     <AutoBackupHost />
                     {phone ? (
-                      <Outlet />
+                      <Outlet key={lang} />
                     ) : (
-                      <DesktopShell>
+                      <DesktopShell key={lang}>
                         <Outlet />
                       </DesktopShell>
                     )}

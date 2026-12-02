@@ -1,9 +1,15 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Storage } from '../core/session';
 import type { DocData } from '../db/localDb';
 import { auth_probe } from './probe';
 import { Controller } from './controller';
 import { verifyAdminEmail } from '../shims/auth';
+import { deleteAccountAndData } from '../../../src/services/accountService';
+import { deleteBusinessAndData } from '../../../src/services/businessService';
+
+vi.mock('firebase/auth', () => import('../shims/auth'));
+vi.mock('firebase/firestore', () => import('../shims/firestore'));
+vi.mock('../../../src/firebase/config', () => import('../shims/config'));
 import { functionsBackend } from '../shims/functionsBackend';
 import { derivedCandidates } from '../core/recovery';
 import type { CloudAuth, CloudUser } from '../sync/firebaseCloud';
@@ -101,6 +107,54 @@ describe('Controller', () => {
     await c.logout();
     await expect(c.unlock(id, 'שגויה-שגויה')).rejects.toThrow();
     expect(cloud.signedIn).toBeNull();
+  });
+
+  it('deletes a local business and its data without a network connection', async () => {
+    const { c, cloud } = make(undefined, false);
+    const password = 'offline-password-123';
+    await c.boot();
+    await c.signUpOffline(input, password);
+    const uid = auth_probe.user()!.uid;
+    const base = `users/${uid}`;
+    c.db!.set(`${base}/businesses/first`, { name: 'first' });
+    c.db!.set(`${base}/businesses/other`, { name: 'other' });
+    c.db!.set(`${base}/businessTransactions/t1`, { businessId: 'first' });
+    c.db!.set(`${base}/standingOrders/o1`, { scope: 'business', businessId: 'first' });
+    c.db!.set(`${base}/attachments/t1`, { images: ['fixture'] });
+    c.db!.set(`${base}/householdTransactions/h1`, { amount: 1 });
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await deleteBusinessAndData(uid, 'first', true);
+      expect(c.db!.get(`${base}/businesses/first`)).toBeFalsy();
+      expect(c.db!.get(`${base}/businessTransactions/t1`)).toBeFalsy();
+      expect(c.db!.get(`${base}/attachments/t1`)).toBeFalsy();
+      expect(c.db!.get(`${base}/standingOrders/o1`)).toBeFalsy();
+      expect(c.db!.get(`${base}/businesses/other`)).toBeTruthy();
+      expect(c.db!.get(`${base}/householdTransactions/h1`)).toBeTruthy();
+      expect(cloud.docs.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      await c.logout();
+    }
+  });
+
+  it('verifies the password and removes the local vault while offline', async () => {
+    const { c, cloud } = make(undefined, false);
+    const password = 'offline-password-123';
+    await c.boot();
+    await c.signUpOffline(input, password);
+    const user = auth_probe.user()!;
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await expect(deleteAccountAndData(user, 'wrong-password')).rejects.toMatchObject({ code: 'auth/invalid-credential' });
+      expect(auth_probe.user()?.uid).toBe(user.uid);
+      await deleteAccountAndData(user, password);
+      expect(c.getState().accounts).toEqual([]);
+      expect(auth_probe.user()).toBeNull();
+      expect(cloud.docs.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('חשבון מקוון: הרשמה מסנכרנת לענן, וכניסה ראשונה במחשב אחר מורידה את הנתונים', async () => {

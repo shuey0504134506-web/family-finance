@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocs,
   getDocsFromServer,
   setDoc,
   updateDoc,
@@ -64,32 +65,47 @@ export function addBusiness(uid: string, name: string, sortOrder: number): { id:
 
 /**
  * מוחק עסק לגמרי: הרשומה שלו וכל מה ששייך לו (פעולות, קטגוריות, תקציבים, משימות). אין שחזור.
- * דורש חיבור, כי המחיקה נעשית לפי מה שקיים בשרת. בטוח להרצה חוזרת.
+ * בחשבון מסונכרן המחיקה קוראת מהשרת. בחשבון מקומי היא נקראת ונשמרת בכספת המקומית.
  * העסק הראשון הישן נבנה גם משם העסק בפרופיל, ולכן מנקים גם אותו.
  */
-export async function deleteBusinessAndData(uid: string, businessId: string): Promise<void> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+export async function deleteBusinessAndData(uid: string, businessId: string, localOnly = false): Promise<void> {
+  if (!localOnly && typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw Object.assign(new Error('offline'), { code: 'app/offline' });
   }
   const refs = [] as ReturnType<typeof doc>[];
-  for (const name of ['businessTransactions', 'categories', 'budgets', 'tasks', 'shoppingItems'] as const) {
-    const snapshot = await getDocsFromServer(collection(db, 'users', uid, name));
+  const read = localOnly ? getDocs : getDocsFromServer;
+  for (const name of ['businessTransactions', 'categories', 'budgets', 'tasks', 'shoppingItems', 'debts', 'standingOrders'] as const) {
+    const snapshot = await read(collection(db, 'users', uid, name)).catch((error: { code?: string }) => {
+      if (name === 'standingOrders' && error.code === 'permission-denied') return null;
+      throw error;
+    });
+    if (!snapshot) continue;
     for (const d of snapshot.docs) {
       const data = d.data() as { scope?: string; businessId?: string };
       const isBusinessItem = name === 'businessTransactions' || data.scope === 'business';
-      if (isBusinessItem && businessIdOf(data) === businessId) refs.push(d.ref);
+      if (!isBusinessItem || businessIdOf(data) !== businessId) continue;
+      refs.push(d.ref);
+      if (name === 'businessTransactions') refs.push(doc(db, 'users', uid, 'attachments', d.id));
     }
   }
   refs.push(doc(db, 'users', uid, 'businesses', businessId));
-  if (businessId === DEFAULT_BUSINESS_ID) refs.push(doc(db, 'users', uid, 'businessProfile', 'main'));
+  const legacy = businessId === DEFAULT_BUSINESS_ID;
+  const userRef = doc(db, 'users', uid);
+  const profilePatch = { businessName: '', updatedAt: Date.now() };
+  if (legacy) refs.push(doc(db, 'users', uid, 'businessProfile', 'main'));
+  if (localOnly) {
+    const batch = writeBatch(db);
+    refs.forEach(ref => batch.delete(ref));
+    if (legacy) batch.update(userRef, profilePatch);
+    await batch.commit();
+    return;
+  }
   for (let i = 0; i < refs.length; i += 400) {
     const batch = writeBatch(db);
     refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
     await batch.commit();
   }
-  if (businessId === DEFAULT_BUSINESS_ID) {
-    await updateDoc(doc(db, 'users', uid), { businessName: '', updatedAt: Date.now() });
-  }
+  if (legacy) await updateDoc(userRef, profilePatch);
 }
 
 // ---------- שם משק הבית ----------

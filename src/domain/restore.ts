@@ -118,6 +118,14 @@ function cleanStandingOrder(raw: unknown): RestoreDoc | null {
     if (!isNonEmpty(raw.paymentLabel, 30)) return null;
     d.paymentLabel = raw.paymentLabel;
   }
+  if (raw.lastDueMonth !== undefined) {
+    if (typeof raw.lastDueMonth !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(raw.lastDueMonth)) return null;
+    d.lastDueMonth = raw.lastDueMonth;
+  }
+  if (raw.businessId !== undefined) {
+    if (!isNonEmpty(raw.businessId, 100)) return null;
+    d.businessId = raw.businessId;
+  }
   const ok =
     isNonEmpty(d.id, 100) &&
     (d.scope === 'business' || d.scope === 'household') &&
@@ -132,6 +140,7 @@ function cleanStandingOrder(raw: unknown): RestoreDoc | null {
     isInt(d.dayOfMonth) && d.dayOfMonth >= 1 && d.dayOfMonth <= 31 &&
     typeof d.nextDue === 'string' && DATE_RE.test(d.nextDue) &&
     typeof d.active === 'boolean' &&
+    (!d.active || typeof d.lastDueMonth !== 'string' || d.nextDue <= d.lastDueMonth + '-31') &&
     isInt(d.createdAt) && isInt(d.updatedAt);
   return ok ? { id: d.id as string, data: d } : null;
 }

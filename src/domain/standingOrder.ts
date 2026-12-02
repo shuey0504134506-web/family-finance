@@ -36,11 +36,19 @@ export function firstDueDate(dayOfMonth: number, lastDate: IsoDate, today: IsoDa
 }
 
 /** תאריכי החיוב שהגיעו עד היום (כולל), מהישן לחדש. */
-export function dueDatesUpTo(order: Pick<StandingOrder, 'dayOfMonth' | 'nextDue' | 'active'>, today: IsoDate): IsoDate[] {
+export function installmentCount(order: Pick<StandingOrder, 'nextDue' | 'lastDueMonth'>): number | null {
+  if (order.lastDueMonth === undefined) return null;
+  const start = parseYearMonth(yearMonthOfDate(order.nextDue));
+  const end = parseYearMonth(order.lastDueMonth);
+  return Math.max(0, (end.year - start.year) * 12 + end.month - start.month + 1);
+}
+
+export function dueDatesUpTo(order: Pick<StandingOrder, 'dayOfMonth' | 'nextDue' | 'active' | 'lastDueMonth'>, today: IsoDate): IsoDate[] {
   if (!order.active || !isValidIsoDate(order.nextDue)) return [];
+  const limit = Math.min(installmentCount(order) ?? MAX_CATCH_UP, MAX_CATCH_UP);
   const result: IsoDate[] = [];
   let due = order.nextDue;
-  while (due <= today && result.length < MAX_CATCH_UP) {
+  while (due <= today && result.length < limit) {
     result.push(due);
     due = nextDueAfter(order.dayOfMonth, due);
   }

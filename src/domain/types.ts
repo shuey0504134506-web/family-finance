@@ -165,6 +165,8 @@ export interface StandingOrder {
   dayOfMonth: number;
   /** תאריך החיוב הבא שעדיין לא נוצר, YYYY-MM-DD */
   nextDue: string;
+  /** החודש האחרון לתשלום. חסר בהוראה ללא הגבלה. */
+  lastDueMonth?: string;
   /** כבויה = לא נוצרות פעולות חדשות; הפעולות הקיימות נשארות */
   active: boolean;
   createdAt: number;

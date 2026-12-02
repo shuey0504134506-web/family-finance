@@ -502,3 +502,9 @@
       #f7f3ea url('../assets/mountains-wide.jpg') center bottom / cover no-repeat;
   }
 }
+
+.future-card { padding: 16px; }
+.future-card > summary { cursor: pointer; }
+.future-card > summary h2 { display: inline; }
+.future-totals { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-block-start: 8px; }
+.future-card > section { margin-block-start: 14px; }

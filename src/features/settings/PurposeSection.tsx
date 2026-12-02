@@ -5,6 +5,7 @@ import { LogoControl } from './LogoControl';
 import { Field } from '../../components/Field';
 import { businessSpace, validateSpaceName, type Business } from '../../domain/spaces';
 import { addBusiness, deleteBusinessAndData, saveBusiness, saveHouseholdName } from '../../services/businessService';
+import { isLocalAccount } from '../../services/localAccount';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useSpaces } from '../spaces/SpacesContext';
 import { useSyncNotice } from '../sync/SyncNotice';
@@ -49,11 +50,11 @@ export function PurposeSection() {
     setDeleteBusy(true);
     setDeleteError('');
     try {
-      await deleteBusinessAndData(user.uid, deleting.id);
+      await deleteBusinessAndData(user.uid, deleting.id, isLocalAccount(user));
       setPrefs({ ...prefs, hiddenBusinessIds: prefs.hiddenBusinessIds.filter((x) => x !== deleting.id) });
       setDeleting(null);
     } catch {
-      setDeleteError('המחיקה לא הצליחה. יש לבדוק חיבור לאינטרנט ולנסות שוב.');
+      setDeleteError(isLocalAccount(user) ? 'המחיקה במכשיר לא הצליחה. יש לנסות שוב.' : 'המחיקה לא הצליחה. יש לבדוק חיבור לאינטרנט ולנסות שוב.');
     } finally {
       setDeleteBusy(false);
     }
@@ -111,7 +112,7 @@ export function PurposeSection() {
         <div className="card delete-confirm" role="alertdialog" aria-label="אישור מחיקת עסק">
           <p>
             <strong>למחוק את "{deleting.name}" לגמרי?</strong> יימחקו לצמיתות כל ההכנסות, ההוצאות, הקטגוריות,
-            התקציבים והמשימות של העסק. אי אפשר לשחזר. מומלץ להוריד קודם גיבוי מלא.
+            התקציבים, המשימות, החובות והוראות הקבע של העסק. אי אפשר לשחזר. מומלץ להוריד קודם גיבוי מלא.
           </p>
           {deleteError && (
             <div className="form-error" role="alert">
