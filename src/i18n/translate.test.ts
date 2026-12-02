@@ -58,4 +58,13 @@ describe('תרגום לאנגלית', () => {
     expect(translateText('הוספת הוצאה · ביתנו האהוב')).toBe('Add expense · ביתנו האהוב');
     expect(translateText('סיכומים והשוואות')).toBe('Summaries & comparisons');
   });
+
+  it('localizes system notifications, registration errors and Safari installation instructions', () => {
+    setLangForTest('en');
+    expect(translateText('התראות והודעות, 3 שלא נקראו')).toBe('Notifications and messages, 3 unread');
+    expect(translateText('יצאה גרסה חדשה של האפליקציה. (1.0.88)')).toBe('A new app version is available. (1.0.88)');
+    expect(translateText('כתובת המייל אינה תקינה. (קוד: auth/invalid-email)')).not.toMatch(/[א-ת]/);
+    expect(translateText('ב־Safari פותחים את תפריט השיתוף ובוחרים „הוספה למסך הבית”.')).toContain('Add to Home Screen');
+    expect(translateProps('input', { value: 'מזון', placeholder: 'שם פרטי' })).toEqual({ value: 'מזון', placeholder: 'First name' });
+  });
 });

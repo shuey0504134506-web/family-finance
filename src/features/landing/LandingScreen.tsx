@@ -8,6 +8,7 @@ import { pickInstaller, RELEASES_API, RELEASES_PAGE, type ReleaseInfo } from '..
 import { canPromptInstall, onInstallPromptChange, promptInstall } from '../../native/installPrompt';
 import { readDeviceUser } from '../../services/deviceUser';
 import { useIsWide } from '../../hooks/useIsWide';
+import { useLang } from '../../i18n/useLang';
 
 const SHOTS: Array<{ id: string; title: string; text: string }> = [
   { id: 'home', title: 'מסך הבית', text: 'מאזן החודש במבט אחד: כמה נכנס, כמה יצא וכמה נשאר, בלי חישובים. מכאן מוסיפים הכנסה או הוצאה בלחיצה.' },
@@ -110,6 +111,7 @@ function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
 
 /** דף הנחיתה של האתר: הסבר, כניסה, התקנה ושקופיות. מותאם כך שהכול נכנס למסך אחד בלי גלילה. */
 export function LandingScreen() {
+  useLang();
   const navigate = useNavigate();
   const privacyLabel = usePrivacyLabel();
   const wide = useIsWide();

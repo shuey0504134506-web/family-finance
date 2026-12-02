@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { autoDetectLang, changeLang, getLang } from '../i18n/lang';
+import { autoDetectLang, changeLang } from '../i18n/lang';
+import { useLang } from '../i18n/useLang';
 
 /**
  * שורת הכותרת של כל מסכי הכניסה (דף הנחיתה, כניסה, הרשמה, נעילה ועוד):
@@ -7,7 +8,7 @@ import { autoDetectLang, changeLang, getLang } from '../i18n/lang';
  * הסימבל והשם מופיעים רק כאן, ולכן המסכים עצמם לא מציגים לוגו משלהם.
  */
 export function AuthBar({ heading = false }: { heading?: boolean }) {
-  const lang = getLang();
+  const lang = useLang();
   useEffect(() => {
     autoDetectLang();
   }, []);

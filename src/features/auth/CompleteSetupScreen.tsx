@@ -8,12 +8,14 @@ import { describeErrorWithCode } from '../../services/authErrors';
 import { BusinessesFields } from './BusinessesFields';
 import { isValidPhone, normalizePhone } from './validation';
 import { useAuth } from './AuthContext';
+import { useLang } from '../../i18n/useLang';
 
 /**
  * מסך התאוששות: המשתמש נוצר ב-Firebase Authentication, אך יצירת רשומות
  * החשבון נקטעה (למשל נפל האינטרנט). ההשלמה בטוחה לשליחה חוזרת.
  */
 export function CompleteSetupScreen() {
+  useLang();
   const { completeSetup, signOutUser } = useAuth();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');

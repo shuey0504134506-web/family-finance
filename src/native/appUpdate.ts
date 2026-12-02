@@ -10,6 +10,7 @@ export interface UpdateInfo {
   version: string;
   url: string;
   changes: string[];
+  changesEn?: string[];
 }
 
 declare global {

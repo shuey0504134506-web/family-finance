@@ -3,9 +3,11 @@ import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { Link, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { Icon } from '../../components/Icon';
+import { useLang } from '../../i18n/useLang';
 
 /** מסך פתיחה: מופיע בכניסה הראשונה ממכשיר חדש. */
 export function WelcomeScreen() {
+  useLang();
   const privacyLabel = usePrivacyLabel();
   const navigate = useNavigate();
 

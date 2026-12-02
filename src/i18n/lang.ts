@@ -4,10 +4,12 @@ export type Lang = 'he' | 'en';
 const STORAGE_KEY = 'ff.lang.v1';
 function readStored(): Lang {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'he';
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === 'he' || stored === 'en') return stored;
   } catch {
-    return 'he';
+    // Safari private browsing and restricted storage must still use device language.
   }
+  return typeof window === 'undefined' ? 'he' : deviceLang();
 }
 
 let current: Lang = readStored();
@@ -31,6 +33,9 @@ export function applyDocumentLang(lang: Lang = current): void {
   if (typeof document === 'undefined') return;
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
+  document.title = lang === 'en' ? 'Family Finance' : 'ניהול כספים';
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (manifest) manifest.href = `${import.meta.env.BASE_URL}${lang === 'en' ? 'manifest.en.webmanifest' : 'manifest.webmanifest'}`;
 }
 
 /** מחליפה שפה, שומרת במכשיר ומעדכנת את ממשק המשתמש בלי לטעון את המסמך מחדש. */
@@ -57,7 +62,7 @@ export function hasStoredLang(): boolean {
 }
 
 /** שפת המכשיר: עברית רק אם שפת הדפדפן/המכשיר עברית. אחרת אנגלית. */
-export function deviceLang(languages: readonly string[] = typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []): Lang {
+export function deviceLang(languages: readonly string[] = typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : []): Lang {
   const first = (languages[0] ?? '').toLowerCase();
   return first.startsWith('he') || first.startsWith('iw') || first === '' ? 'he' : 'en';
 }
@@ -69,12 +74,9 @@ export function deviceLang(languages: readonly string[] = typeof navigator !== '
 export function autoDetectLang(): void {
   if (hasStoredLang()) return;
   const detected = deviceLang();
-  if (detected === 'en') {
-    changeLang('en');
-    return;
-  }
+  changeLang(detected);
   try {
-    localStorage.setItem(STORAGE_KEY, 'he');
+    localStorage.setItem(STORAGE_KEY, detected);
   } catch {
     // ללא אחסון: נבדוק שוב בפעם הבאה
   }

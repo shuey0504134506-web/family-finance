@@ -19,6 +19,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
+import { getLang } from '../i18n/lang';
 import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/export';
 import type { RestorePlan } from '../domain/restore';
 import type { AccountMode, Category, Transaction, UserSettings } from '../domain/types';
@@ -99,6 +100,7 @@ export async function changePassword(user: User, currentPassword: string, newPas
 export async function requestEmailChange(user: User, currentPassword: string, newEmail: string): Promise<void> {
   requireOnline();
   await reauthenticate(user, currentPassword);
+  auth.languageCode = getLang();
   await verifyBeforeUpdateEmail(auth.currentUser ?? user, newEmail.trim());
 }
 

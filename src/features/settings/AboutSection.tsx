@@ -90,7 +90,7 @@ export function AboutSection() {
       {check === 'found' && info ? (
         <div className="stack" role="status">
           <p>יצאה גרסה חדשה: <span dir="ltr">{info.current} → {info.version}</span></p>
-          <ReleaseChanges changes={info.changes} />
+          <ReleaseChanges changes={info.changes} changesEn={info.changesEn} />
           <UpdateAction info={info} runner={runner} />
         </div>
       ) : null}

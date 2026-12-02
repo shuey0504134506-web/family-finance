@@ -13,10 +13,13 @@ export function installerUrl(kind: InstallerKind, version: string): string {
 }
 
 /** Render plain text only and keep CI metadata out of the user-facing list. */
-export function releaseChanges(body: unknown): string[] {
+export function releaseChanges(body: unknown, language?: 'he' | 'en'): string[] {
   if (typeof body !== 'string') return [];
   const lines = body.slice(0, 8000).split(/\r?\n/);
-  const section = lines.findIndex(line => /^#{1,6}\s+(?:מה חדש|what[’']?s new|release notes)\s*:?\s*$/i.test(line));
+  const he = /^#{1,6}\s+מה חדש\s*:?\s*$/i;
+  const en = /^#{1,6}\s+(?:what[’']?s new|release notes)\s*:?\s*$/i;
+  if (language === 'en' && !lines.some(line => en.test(line))) return [];
+  const section = lines.findIndex(line => language === 'en' ? en.test(line) : he.test(line) || en.test(line));
   const items = [];
   for (const line of lines.slice(section + 1)) {
     const text = line.trim();
@@ -47,7 +50,7 @@ function compareVersions(a: number[], b: number[]): number {
  * הקובץ מהגרסה הגבוהה ביותר, לא מהראשונה ברשימה (GitHub ממיין לפי תאריך יצירה,
  * ולכן גרסה ישנה יכולה להופיע לפני גרסה חדשה).
  */
-export function latestRelease(releases: ReleaseInfo[], kind: InstallerKind): { version: string; url: string; changes: string[] } | null {
+export function latestRelease(releases: ReleaseInfo[], kind: InstallerKind): { version: string; url: string; changes: string[]; changesEn?: string[] } | null {
   const ext = kind === 'windows' ? '.exe' : '.apk';
   const prefix = kind === 'windows' ? 'desktop' : 'android';
   let best: { v: number[]; url: string; version: string; body: ReleaseInfo['body'] } | null = null;
@@ -59,7 +62,9 @@ export function latestRelease(releases: ReleaseInfo[], kind: InstallerKind): { v
     const v = versionOf(r.tag_name);
     if (!best || compareVersions(v, best.v) > 0) best = { v, url: asset.browser_download_url, version: v.join('.'), body: r.body };
   }
-  return best ? { version: best.version, url: best.url, changes: releaseChanges(best.body) } : null;
+  if (!best) return null;
+  const changesEn = releaseChanges(best.body, 'en');
+  return { version: best.version, url: best.url, changes: releaseChanges(best.body), ...(changesEn.length ? { changesEn } : {}) };
 }
 
 export function pickInstaller(releases: ReleaseInfo[], kind: 'windows' | 'android'): string | null {

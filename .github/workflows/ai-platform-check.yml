@@ -21,6 +21,15 @@ jobs:
           java-version: '21'
       - run: npm ci
       - run: npm run check
+      - name: iPhone-sized Safari WebKit localization smoke test (isolated)
+        run: |
+          python3 -m pip install playwright==1.56.0
+          python3 -m playwright install --with-deps webkit
+          VITE_FIREBASE_API_KEY=demo-key VITE_FIREBASE_AUTH_DOMAIN=demo.invalid VITE_FIREBASE_PROJECT_ID=demo-family-finance VITE_FIREBASE_APP_ID=1:1:web:1 npm run dev -- --host 127.0.0.1 --port 4192 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4192/ >/dev/null && break; sleep 1; done
+          python3 tools/localization/safari_smoke.py
       - run: npm run test:rules
       - run: npm ci --ignore-scripts --prefix desktop
       - run: npm --prefix desktop run typecheck

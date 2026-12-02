@@ -17,7 +17,7 @@ function subscribe(listener: () => void) {
 }
 
 function store(info: UpdateInfo, date: number): void {
-  inMemory = JSON.stringify({ kind: info.kind, version: info.version, changes: info.changes, date });
+  inMemory = JSON.stringify({ kind: info.kind, version: info.version, changes: info.changes, changesEn: info.changesEn, date });
   try { localStorage.setItem(KEY, inMemory); } catch { /* Retain it for the current session. */ }
   listeners.forEach(listener => listener());
 }
@@ -29,15 +29,16 @@ export function saveDeferredUpdate(info: UpdateInfo): void {
 /** The old format contained only the version and date. Both formats reconstruct the official URL. */
 export function parseDeferredUpdate(saved: string, current: { kind: UpdateInfo['kind']; version: string }) {
   try {
-    const item = JSON.parse(saved) as { kind?: unknown; version?: unknown; date?: unknown; changes?: unknown } | null;
+    const item = JSON.parse(saved) as { kind?: unknown; version?: unknown; date?: unknown; changes?: unknown; changesEn?: unknown } | null;
     if (!item || item.kind !== current.kind || typeof item.version !== 'string' ||
         !/^\d+\.\d+\.\d+$/.test(item.version) || typeof item.date !== 'number' || !Number.isFinite(item.date) ||
         !isNewerVersion(item.version, current.version)) return null;
-    const changes = Array.isArray(item.changes)
-      ? item.changes.filter((line): line is string => typeof line === 'string' && !!line.trim()).slice(0, 12).map(line => line.slice(0, 500))
-      : [];
+    const clean = (input: unknown) => Array.isArray(input)
+      ? input.filter((line): line is string => typeof line === 'string' && !!line.trim()).slice(0, 12).map(line => line.slice(0, 500)) : [];
+    const changes = clean(item.changes);
+    const changesEn = clean(item.changesEn);
     return {
-      info: { kind: current.kind, current: current.version, version: item.version, url: installerUrl(current.kind, item.version), changes } satisfies UpdateInfo,
+      info: { kind: current.kind, current: current.version, version: item.version, url: installerUrl(current.kind, item.version), changes, ...(changesEn.length ? { changesEn } : {}) } satisfies UpdateInfo,
       date: item.date,
       legacy: !Array.isArray(item.changes),
     };

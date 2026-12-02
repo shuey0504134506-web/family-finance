@@ -6,6 +6,7 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { installFastAuthStart } from './fastAuthStart';
+import { getLang } from '../i18n/lang';
 
 /**
  * אתחול Firebase. כל הערכים מגיעים ממשתני Environment (קובץ .env מקומי,
@@ -79,6 +80,7 @@ export async function verifyAdminEmail(uid: string, send: boolean): Promise<'ver
     return 'verified';
   }
   if (!send) return 'pending';
+  auth.languageCode = getLang();
   await sendEmailVerification(user);
   return 'sent';
 }

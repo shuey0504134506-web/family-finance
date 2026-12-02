@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Field } from '../../../src/components/Field';
 import { useController, useUi } from './useController';
+import { getLang } from '../../../src/i18n/lang';
 
-const fmt = (t: number | null) => (t ? new Date(t).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : 'עוד לא');
+const fmt = (t: number | null) => (t ? new Date(t).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' }) : 'עוד לא');
 
 /** מצב הסנכרון במבט אחד: מקומי בלבד, מסונכרן, ממתין לחיבור, או סנכרון בעיצומו. */
 export function SyncChip() {

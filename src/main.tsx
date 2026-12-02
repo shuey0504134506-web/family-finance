@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import { applyDocumentLang } from './i18n/lang';
+import { applyDocumentLang, autoDetectLang } from './i18n/lang';
 import { Capacitor } from '@capacitor/core';
 import { installAndroidBackHandler } from './native/androidBack';
 import { installQuickActions } from './native/quickActions';
@@ -19,6 +19,7 @@ import '@fontsource/heebo/latin-600.css';
 import '@fontsource/heebo/latin-700.css';
 import './styles/index.css';
 
+autoDetectLang();
 applyDocumentLang();
 installAndroidBackHandler();
 installQuickActions();

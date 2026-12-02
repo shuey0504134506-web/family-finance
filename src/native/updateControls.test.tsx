@@ -1,8 +1,21 @@
 import { Children, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { setLangForTest } from '../i18n/lang';
 import { installerUrl } from '../domain/releases';
 import { ReleaseChanges, UpdateAction } from './updateControls';
+
+afterEach(() => setLangForTest('he'));
+
+it('renders the release notes in the selected language, including the current legacy version', () => {
+  const changes = ['שיפור רישום פעולות באמצעות AI, זיהוי מקומי ואישור פעולות מרובות.'];
+  const changesEn = ['Improved AI action capture, local parsing and batch confirmation.'];
+  setLangForTest('en');
+  expect(renderToStaticMarkup(<ReleaseChanges changes={changes} changesEn={changesEn} />)).toContain(changesEn[0]);
+  expect(renderToStaticMarkup(<ReleaseChanges changes={changes} />)).toContain(changesEn[0]);
+  setLangForTest('he');
+  expect(renderToStaticMarkup(<ReleaseChanges changes={changesEn} />)).toContain(changes[0]);
+});
 
 it('displays release notes and an in-place action without an About link', () => {
   const version = '1.0.84';
