@@ -140,12 +140,13 @@ function prepareActionInput(input) {
 }
 
 function amountAppears(evidence, amount) {
+  if (!amount) return false;
   const withoutDates = evidence.replace(/\d{1,4}[-/]\d{1,2}(?:[-/]\d{2,4})?/g, '');
   const numbers = withoutDates.match(/\d+(?:[,.]\d+)*/g) ?? [];
-  if (numbers.length) return numbers.some(value => amountText(value) === amount);
-  const phrase = /^(?:קיבלתי|הכנסתי|הכנסה:?|הוצאתי|שילמתי|הוצאה:?)\s+/u.exec(evidence)?.[0] ?? '';
-  const spoken = spokenAmount(evidence.slice(phrase.length));
-  return !spoken || spoken.value === amount;
+  if (numbers.some(value => amountText(value) === amount)) return true;
+  const starts = withoutDates.matchAll(/(?:^|\s)(?:קיבלתי|הכנסתי|הכנסה:?|הוצאתי|שילמתי|קניתי|עלה|הוצאה:?|ועוד|בסך)\s+/gu);
+  return spokenAmount(withoutDates)?.value === amount ||
+    Array.from(starts).some(match => spokenAmount(withoutDates.slice(match.index + match[0].length))?.value === amount);
 }
 
 // Treat model output as untrusted proposals. A malformed item does not erase its siblings.

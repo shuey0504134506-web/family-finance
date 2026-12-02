@@ -64,10 +64,11 @@ test('validates provider evidence, preserves usable rows, and clears an unsuppor
     make('קיבלתי 500 מיוסי','500'),
     make('700 מדני','70'),
     make('999 מאלי','999'),
+    make('מיוסי','99'),
     {sourceId:2,evidence:'משימה לדבר עם יוסי',kind:'delete',title:'bad'},
   ]}),[{...input.categories[0],alias:'c0'}],input.payments,segments);
-  assert.equal(rows.length,2);
-  assert.deepEqual(rows.map(r=>[r.amountText,r.categoryId,r.sourceId]),[['500','income-work',1],['','income-work',1]]);
+  assert.equal(rows.length,3);
+  assert.deepEqual(rows.map(r=>[r.amountText,r.categoryId,r.sourceId]),[['500','income-work',1],['','income-work',1],['','income-work',1]]);
 });
 
 test('requests strict Groq schema and flags an omitted coordinated income on the same line', async t => {
