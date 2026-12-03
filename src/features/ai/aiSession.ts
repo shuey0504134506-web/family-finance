@@ -21,6 +21,7 @@ export interface AiSessionState {
   uid: string;
   chatId: string;
   createdAt: number;
+  title?: string;
   messages: AiMessage[];
   busy: boolean;
   /** מתי נשלחה השאלה שממתינה לתשובה */
@@ -113,6 +114,7 @@ export function openChat(uid: string, chat: AiChat): void {
     ...empty(uid),
     chatId: chat.id,
     createdAt: chat.createdAt,
+    title: chat.title,
     messages: chat.messages,
     quota: s.quota,
   });
@@ -164,36 +166,38 @@ export function askInSession(
         ...withQuestion,
         { role: "model", text: result.answer },
       ];
-      // Display the answer immediately; history persistence must not delay it.
-      if (stillHere() && state) set({ ...state, messages: next, partial: "" });
-      // כל שיחה נשמרת אוטומטית בהיסטוריה ואפשר להמשיך אותה, גם אם המשתמש כבר עבר למסך אחר
       const existing = ctx.saved.find((c) => c.id === chatId);
-      const title = existing?.title ?? (typeof result.title === 'string' && result.title.trim() ? result.title.trim().slice(0,55) : chatTitle(next.find((m) => m.role === "user")?.text ?? "שיחה"));
-      let notSaved = false;
-      try {
-        await saveAiChat(uid, {
-          id: chatId,
-          title,
-          pinned: existing?.pinned ?? false,
-          messages: next,
-          createdAt,
-          updatedAt: Date.now(),
-        });
-      } catch { notSaved = true; }
+      const suggested = typeof result.title === "string" ? result.title.trim().slice(0, 55) : "";
+      const title = existing?.title ?? s.title ?? (suggested || chatTitle(next.find((m) => m.role === "user")?.text ?? "שיחה"));
+      // הזנת השאלה הבאה אינה תלויה באישור שמירת ההיסטוריה מהשרת.
+      // saveAiChat ממשיכה לשמור בסדר השליחה, גם אחרי יציאה מהמסך.
+      const save = saveAiChat(uid, {
+        id: chatId,
+        title,
+        pinned: existing?.pinned ?? false,
+        messages: next,
+        createdAt,
+        updatedAt: Date.now(),
+      });
       if (stillHere() && state) {
         set({
           ...state,
+          title,
           messages: next,
           busy: false,
           startedAt: null,
           partial: "",
-          quota: arithmetic !== null ? state.quota : { remaining: result.remaining!, limit: result.limit! },
+          quota: typeof result.remaining === "number" && typeof result.limit === "number"
+            ? { remaining: result.remaining, limit: result.limit }
+            : state.quota,
           unread: true,
-          error: notSaved
-            ? "לא ניתן היה להשלים את שמירת השיחה בהיסטוריה. בדוק את החיבור ואת מקום השמירה."
-            : "",
         });
       }
+      void save.catch(() => {
+        if (stillHere() && state?.messages === next) {
+          set({ ...state, error: "לא ניתן היה להשלים את שמירת השיחה בהיסטוריה. בדוק את החיבור ואת מקום השמירה." });
+        }
+      });
     } catch (caught) {
       if (stillHere() && state) {
         set({
@@ -206,8 +210,8 @@ export function askInSession(
           failedDraft: q,
         });
       }
-      loadAiQuota()
-        .then((quota) => setQuota(uid, quota))
+      void loadAiQuota()
+        .then((quota) => { if (stillHere() && state?.messages === before) setQuota(uid, quota); })
         .catch(() => undefined);
     }
   })();
