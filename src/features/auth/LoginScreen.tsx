@@ -7,12 +7,14 @@ import { describeError } from '../../services/authErrors';
 import { forgetDeviceUser, readDeviceUser } from '../../services/deviceUser';
 import { useAuth } from './AuthContext';
 import { isValidEmail } from './validation';
+import { useLang } from '../../i18n/useLang';
 
 /**
  * כניסה. במכשיר שכבר השתמש בחשבון מוצג שם המשתמש ויש להקליד רק סיסמה.
  * (ההתחברות מבוססת מייל, וזהו "שם המשתמש" שהמכשיר זוכר.)
  */
 export function LoginScreen() {
+  useLang();
   const privacyLabel = usePrivacyLabel();
   const { login } = useAuth();
   const [remembered, setRemembered] = useState(() => readDeviceUser());

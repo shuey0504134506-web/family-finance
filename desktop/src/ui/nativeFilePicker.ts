@@ -3,6 +3,8 @@
  * במקום חלון הדפדפן שבחלק מהמחשבים אינו נפתח. הקבצים שנבחרו נכנסים לשדה כאילו נבחרו רגיל,
  * ולכן כל מסך באפליקציה (ייבוא, שחזור מגיבוי, צירוף תמונה, לוגו) ממשיך לעבוד בלי שינוי.
  */
+import { getLang } from '../../../src/i18n/lang';
+
 const TYPES: Record<string, string> = {
   csv: 'text/csv', txt: 'text/plain', json: 'application/json', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   webp: 'image/webp', gif: 'image/gif', xls: 'application/vnd.ms-excel', htm: 'text/html', html: 'text/html',
@@ -22,7 +24,7 @@ export function installNativeFilePicker(): void {
       if (busy) return;
       busy = true;
       void native
-        .pick(input.accept, input.multiple)
+        .pick(input.accept, input.multiple, getLang())
         .then((picked) => {
           if (picked.length === 0) return;
           const dt = new DataTransfer();

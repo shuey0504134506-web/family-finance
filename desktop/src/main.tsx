@@ -1,7 +1,7 @@
 import './i18n/desktopEn';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { applyDocumentLang } from '../../src/i18n/lang';
+import { applyDocumentLang, autoDetectLang } from '../../src/i18n/lang';
 import { DesktopApp } from './ui/DesktopApp';
 import { installLockGuards } from '../../src/services/lockSuppress';
 import { installNativeFilePicker } from './ui/nativeFilePicker';
@@ -17,6 +17,7 @@ import '@fontsource/heebo/latin-700.css';
 import '../../src/styles/index.css';
 import './styles/desktop.css';
 
+autoDetectLang();
 applyDocumentLang();
 installLockGuards();
 installNativeFilePicker();

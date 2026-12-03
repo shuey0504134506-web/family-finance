@@ -22,3 +22,9 @@ it('supports old notices and hides them once the update has been installed', () 
   expect(parseDeferredUpdate(JSON.stringify({ ...saved, kind: 'android' }), current)).toBeNull();
   expect(parseDeferredUpdate(JSON.stringify({ ...saved, version: 'other/installer.exe' }), current)).toBeNull();
 });
+
+it('retains both languages in the deferred notification across a language change', () => {
+  const result = parseDeferredUpdate(JSON.stringify({ ...saved, changes: ['תחזית חדשה'], changesEn: ['New forecast', null] }), current);
+  expect(result?.info.changes).toEqual(['תחזית חדשה']);
+  expect(result?.info.changesEn).toEqual(['New forecast']);
+});

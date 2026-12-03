@@ -149,13 +149,12 @@ function RequireAccount() {
 /** מסכי כניסה והרשמה. משתמש שכבר מחובר מועבר למסך הבית. */
 function PublicOnly() {
   const { state, justRegistered } = useAuth();
-  const lang = useLang();
   if (state.status === 'loading') return <LoadingScreen />;
   const showWelcomeAfterSignup = state.status === 'ready' && justRegistered;
   if (state.status !== 'signedOut' && !showWelcomeAfterSignup) {
     return <Navigate to="/" replace />;
   }
-  return <Outlet key={lang} />;
+  return <Outlet />;
 }
 
 /** בכניסה פותחים את המרחב הראשון שמוצג במכשיר (עסק, ואחריו משק הבית). */

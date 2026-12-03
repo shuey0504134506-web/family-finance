@@ -44,3 +44,11 @@ it('keeps user-facing release notes and skips older technical-only content', () 
     { name: 'family-finance-1.0.90.apk', browser_download_url: installerUrl('android', '1.0.90') },
   ] }], 'android')?.changes).toEqual(['תחזית חדשה', 'שיפור בנעילה']);
 });
+
+it('selects independent Hebrew and English release sections without build metadata', () => {
+  const body = "## מה חדש\n- תיקון רישום\n## What's new\n- Registration fix\n## Build verification\nPublished from verified candidate 123. SHA-256: xyz";
+  expect(releaseChanges(body)).toEqual(['תיקון רישום']);
+  expect(releaseChanges(body, 'en')).toEqual(['Registration fix']);
+  expect(releaseChanges('## מה חדש\n- תיקון רישום', 'en')).toEqual([]);
+  expect(latestRelease([{ tag_name: 'android-v1.0.90', body, assets: [{ name: 'a.apk', browser_download_url: 'u' }] }], 'android')).toMatchObject({ changes: ['תיקון רישום'], changesEn: ['Registration fix'] });
+});

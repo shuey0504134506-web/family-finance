@@ -16,7 +16,11 @@ on:
         required: true
         type: string
       release_notes:
-        description: User-facing changes in this version, one change per line
+        description: Hebrew user-facing changes, one change per line
+        required: true
+        type: string
+      release_notes_en:
+        description: English user-facing changes, one change per line
         required: true
         type: string
 permissions:
@@ -37,6 +41,7 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
           VERIFIED_HASHES: ${{ inputs.verified_hashes }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          RELEASE_NOTES_EN: ${{ inputs.release_notes_en }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
@@ -57,9 +62,11 @@ jobs:
           actual=$(sha256sum "${files[@]}" | cut -d ' ' -f 1 | sort)
           [[ -n "$expected" && "$expected" == "$actual" ]]
           [[ "$RELEASE_NOTES" =~ [^[:space:]] ]]
+          [[ "$RELEASE_NOTES_EN" =~ [^[:space:]] ]]
           notes="$RUNNER_TEMP/client-release-notes.md"
           {
             printf '## מה חדש\n\n%s\n\n' "$RELEASE_NOTES"
+            printf "## What's new\n\n%s\n\n" "$RELEASE_NOTES_EN"
             printf '## Build verification\n\nPublished from verified candidate %s. SHA-256:\n%s\n' "$RUN_ID" "$actual"
           } > "$notes"
           gh release create "$TARGET-v$version" "${files[@]}" --target "$sha" --title "$TARGET $version" --notes-file "$notes"

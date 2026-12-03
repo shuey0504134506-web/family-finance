@@ -153,7 +153,7 @@ export function askInSession(
       const arithmetic = calculateQuestion(q, options.lang);
       const summary = arithmetic === null ? build(retrievalQuestion(q, before)) : null;
       const local = arithmetic ?? exactReview(summary, q, options.lang);
-      const result = local !== null ? { answer: local, title: before.length === 0 ? (arithmetic === null ? 'סיכום חודשי' : options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, summary, before, {
+      const result = local !== null ? { answer: local, title: before.length === 0 ? (arithmetic === null ? (options.lang === 'en' ? 'Monthly summary' : 'סיכום חודשי') : options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, summary, before, {
         ...options,
         generateTitle: before.length === 0,
         onText: (partial) => {

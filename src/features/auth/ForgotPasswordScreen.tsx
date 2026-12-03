@@ -7,8 +7,10 @@ import { describeError } from '../../services/authErrors';
 import { requestPasswordReset } from '../../services/authService';
 import { isValidEmail } from './validation';
 import { Icon } from '../../components/Icon';
+import { useLang } from '../../i18n/useLang';
 
 export function ForgotPasswordScreen() {
+  useLang();
   const privacyLabel = usePrivacyLabel();
   const location = useLocation();
   const initialEmail =

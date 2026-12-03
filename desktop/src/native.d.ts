@@ -8,7 +8,7 @@ declare global {
       where(): Promise<string>;
     };
     desktopFiles?: {
-      pick(accept: string, multiple: boolean): Promise<{ name: string; data: Uint8Array }[]>;
+      pick(accept: string, multiple: boolean, language: 'he' | 'en'): Promise<{ name: string; data: Uint8Array }[]>;
     };
   }
 }

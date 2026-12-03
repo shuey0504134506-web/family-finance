@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { localeRuntimePlugin } from '../src/i18n/viteLocalePlugin';
 
 /**
  * הרנדרר של התוכנה משתמש בקוד האפליקציה (../src) כמות שהוא, בקריאה בלבד.
@@ -41,7 +42,7 @@ function phoneEntry(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [redirectConfig(), ...(phone ? [phoneEntry()] : []), react({ jsxImportSource: 'ff-i18n' })],
+  plugins: [redirectConfig(), ...(phone ? [phoneEntry()] : []), react({ jsxImportSource: 'ff-i18n' }), localeRuntimePlugin()],
   publicDir: here('../public'),
   resolve: {
     alias: [

@@ -14,8 +14,10 @@ import { Icon } from '../../components/Icon';
 import { DEFAULT_BUSINESS_ID } from '../../domain/spaces';
 import { saveLogo } from '../../services/logoService';
 import { LogoControl } from '../settings/LogoControl';
+import { useLang } from '../../i18n/useLang';
 
 export function SignupScreen() {
+  useLang();
   const privacyLabel = usePrivacyLabel();
   const navigate = useNavigate();
   const { register, justRegistered, dismissWelcome } = useAuth();

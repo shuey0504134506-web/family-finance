@@ -3,6 +3,7 @@ import { saveDeferredUpdate } from './deferredUpdate';
 import { Modal } from '../components/Modal';
 import { findUpdate, readyVersion, updatePending, type UpdateInfo } from './appUpdate';
 import { ReleaseChanges, UpdateAction, useUpdateRunner } from './updateControls';
+import { useLang } from '../i18n/useLang';
 
 const SKIP_KEY = 'ff.update.skipped.v2';
 /** "אחר כך" משתיק את ההצעה לכמה שעות בלבד (ולא לתמיד), ואז היא חוזרת גם בלי לסגור את האפליקציה. */
@@ -28,6 +29,7 @@ function skipVersion(version: string): void {
 
 /** חלון קופץ שמציע לעדכן כשיצאה גרסה חדשה של האפליקציה (אנדרואיד) או התוכנה (Windows). */
 export function UpdatePrompt() {
+  useLang();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const runner = useUpdateRunner(info);
   const { state } = runner;
@@ -83,7 +85,7 @@ export function UpdatePrompt() {
         <p className="muted small" dir="ltr">
           {info.current} → {info.version}
         </p>
-        <ReleaseChanges changes={info.changes} />
+        <ReleaseChanges changes={info.changes} changesEn={info.changesEn} />
         <p className="muted small">
           {windows
             ? 'התוכנה תוריד את העדכון, תיסגר ותפתח את ההתקנה. הנתונים שלך נשמרים.'

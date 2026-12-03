@@ -19,6 +19,8 @@ import { useLists } from '../lists/ListsContext';
 import { useSpaces } from '../spaces/SpacesContext';
 import { useSyncNotice } from '../sync/SyncNotice';
 import './notifications.css';
+import { useLang } from '../../i18n/useLang';
+import { tr } from '../../i18n/translate';
 
 interface Notice {
   id: string;
@@ -37,6 +39,7 @@ const Context = createContext<{ items: Notice[]; flags: Record<string, Flags>; m
 const DAY = 86_400_000;
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
+  const lang = useLang();
   const { user } = useReadyAuth();
   const { uid, email } = user;
   const { spaces, nameOf } = useSpaces();
@@ -100,7 +103,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const space = spaceOfItem(task, spaces);
     if (!space || task.done || task.remind !== 'date' || !task.remindDate || task.remindDate > today) return [];
     return [{ id: `task-${task.id}-${task.remindDate}`, title: task.title, date: Date.parse(task.remindDate),
-      body: `${nameOf(space)} · ${task.remindDate < today ? 'באיחור' : 'לביצוע היום'}`,
+      body: `${nameOf(space)} · ${tr(task.remindDate < today ? 'באיחור' : 'לביצוע היום')}`,
       to: `/${space.key}/tasks#task-${task.id}` }];
   });
   const debtItems = debts.flatMap<Notice>(debt => {
@@ -111,8 +114,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const owe = debt.direction === 'owe';
     if (days > (owe ? 3 : 0)) return [];
     const status = days < 0 ? 'מועד הפירעון עבר' : days === 0 ? (owe ? 'לתשלום היום' : 'לקבלה היום') : 'מועד הפירעון מתקרב';
-    const amount = isGoodsDebt(debt) ? '' : ' · ' + new Intl.NumberFormat('he', { style: 'currency', currency: debt.currency ?? 'ILS' }).format(balance / 100);
-    return [{ id: `debt-${debt.id}-${debt.dueDate}`, title: debt.name, body: nameOf(space) + ' · ' + status + amount,
+    const amount = isGoodsDebt(debt) ? '' : ' · ' + new Intl.NumberFormat(lang, { style: 'currency', currency: debt.currency ?? 'ILS' }).format(balance / 100);
+    return [{ id: `debt-${debt.id}-${debt.dueDate}`, title: debt.name, body: nameOf(space) + ' · ' + tr(status) + amount,
       date: Date.parse(debt.dueDate), popup: owe && days <= 0, to: `/${space.key}/debts#debt-${debt.id}` }];
   });
   const updateItems: Notice[] = deferredUpdate ? [{
@@ -187,7 +190,7 @@ function NotificationPopup({ uid, email }: { uid: string; email: string | null }
 function NotificationUpdate({ info, onStart }: { info: UpdateInfo; onStart: () => void }) {
   const runner = useUpdateRunner(info);
   return <>
-    <ReleaseChanges changes={info.changes} />
+    <ReleaseChanges changes={info.changes} changesEn={info.changesEn} />
     <UpdateAction info={info} runner={runner} onStart={onStart} />
   </>;
 }

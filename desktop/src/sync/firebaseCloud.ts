@@ -11,6 +11,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, 
 import { getFunctions, httpsCallable } from 'firebase-real/functions';
 import type { DocData } from '../db/localDb';
 import type { Cloud, Remote, Target } from './engine';
+import { getLang } from '../../../src/i18n/lang';
 
 export interface CloudUser { uid: string; email: string; displayName: string }
 
@@ -95,8 +96,8 @@ export function createFirebaseCloud(): CloudAuth {
     async signOut() { if (auth) await signOut(auth); },
     async reauth(password) { const u = user(); await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email ?? '', password)); },
     changePassword: (p) => updatePassword(user(), p),
-    resetEmail: (e) => sendPasswordResetEmail(init().auth, e.trim()),
-    changeEmail: (e) => verifyBeforeUpdateEmail(user(), e),
+    resetEmail: (e) => { const { auth } = init(); auth.languageCode = getLang(); return sendPasswordResetEmail(auth, e.trim()); },
+    changeEmail: (e) => { init().auth.languageCode = getLang(); return verifyBeforeUpdateEmail(user(), e); },
     deleteAccount: () => deleteUser(user()),
     async verifyEmail(uid, send) {
       const u = user();
@@ -105,6 +106,7 @@ export function createFirebaseCloud(): CloudAuth {
       if (user() !== u) throw new Error('auth/user-changed');
       if (u.emailVerified) { await getIdToken(u, true); return 'verified'; }
       if (!send) return 'pending';
+      init().auth.languageCode = getLang();
       await sendEmailVerification(u);
       return 'sent';
     },

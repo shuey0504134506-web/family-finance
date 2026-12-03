@@ -45,6 +45,17 @@ test('recognizes several Hebrew incomes, including one sentence, and a direct-ca
   ]);
 });
 
+test('recognizes straightforward English transactions without a provider, preserving names and currency', () => {
+  const text = 'I received 500 from Alex by transfer and received 700 from Sam in cash\nI paid $250 to Market by debit card';
+  const result = prepareActionInput({...input,text});
+  assert.deepEqual(result.segments, []);
+  assert.deepEqual(result.drafts.map(d=>[d.type,d.amountText,d.currency,d.counterparty,d.payment]), [
+    ['income','500','ILS','Alex','transfer'], ['income','700','ILS','Sam','cash'], ['expense','250','USD','Market','direct'],
+  ]);
+  assert.equal(prepareActionInput({...input,text:'I paid 20 to Market yesterday'}).segments.length,1);
+  assert.equal(prepareActionInput({...input,text:'I received 500 from Alex and another 700 from Sam'}).segments.length,1);
+});
+
 test('never guesses a malformed amount, an unclear date, or category or payment', () => {
   const result=prepareActionInput({...input,text:'קיבלתי 1,500 מאת יוסי\nקיבלתי 1.500 מדני\nשילמתי 40 לרמי לוי אתמול'});
   assert.equal(result.drafts[0].amountText,'1500');
