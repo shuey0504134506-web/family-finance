@@ -88,7 +88,7 @@ export function syncProfileEmail(uid: string, email: string): Promise<void> {
 // ---------- אבטחה ----------
 
 export async function changePassword(user: User, currentPassword: string, newPassword: string): Promise<void> {
-  requireOnline();
+  if (!isLocalAccount(user)) requireOnline();
   await reauthenticate(user, currentPassword);
   await updatePassword(auth.currentUser ?? user, newPassword);
 }
