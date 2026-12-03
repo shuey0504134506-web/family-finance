@@ -5,7 +5,7 @@ import { auth_probe } from './probe';
 import { Controller } from './controller';
 import { createProfile } from './createRecords';
 import { verifyAdminEmail } from '../shims/auth';
-import { deleteAccountAndData } from '../../../src/services/accountService';
+import { changePassword, deleteAccountAndData } from '../../../src/services/accountService';
 import { deleteBusinessAndData } from '../../../src/services/businessService';
 
 vi.mock('firebase/auth', () => import('../shims/auth'));
@@ -161,6 +161,31 @@ describe('Controller', () => {
       expect(cloud.docs.size).toBe(0);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('changes the local vault password from settings while offline', async () => {
+    const { c, cloud } = make(undefined, false);
+    const cloudChangePassword = vi.spyOn(cloud, 'changePassword');
+    const oldPassword = 'offline-password-123';
+    const newPassword = 'offline-password-456';
+    await c.boot();
+    const local = await c.signUpOffline(input, oldPassword);
+    const user = auth_probe.user()!;
+    const path = `users/${user.uid}/householdTransactions/test`;
+    c.db!.set(path, { amount: 5 });
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await expect(changePassword(user, 'wrong-password', newPassword)).rejects.toMatchObject({ code: 'auth/invalid-credential' });
+      await changePassword(user, oldPassword, newPassword);
+      expect(cloudChangePassword).not.toHaveBeenCalled();
+      await c.logout();
+      await expect(c.unlock(local.meta.id, oldPassword)).rejects.toThrow();
+      await c.unlock(local.meta.id, newPassword);
+      expect(c.db!.get(path)?.data.amount).toBe(5);
+    } finally {
+      vi.unstubAllGlobals();
+      await c.logout();
     }
   });
 
