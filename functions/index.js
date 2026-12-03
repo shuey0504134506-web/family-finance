@@ -3,6 +3,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
+const { verifiedAdminSession, bulkApprovalUpdate, safeFinishReason } = require('./security');
 
 initializeApp();
 
@@ -15,9 +16,20 @@ const ADMIN_EMAILS = ['shuey0504134506@gmail.com'];
 const MAX_USERS = 1000;
 const DAY = 24 * 60 * 60 * 1000;
 
-function requireAdmin(request) {
-  const email = String(request.auth?.token?.email ?? '').toLowerCase();
-  if (request.auth?.token?.email_verified !== true || !ADMIN_EMAILS.includes(email)) {
+async function requireAdmin(request) {
+  const auth = request.auth;
+  if (!auth?.uid || auth.token?.email_verified !== true
+      || !ADMIN_EMAILS.includes(String(auth.token.email ?? '').toLowerCase())) {
+    throw new HttpsError('permission-denied', 'אין הרשאה.');
+  }
+  let current;
+  try {
+    current = await getAuth().getUser(auth.uid);
+  } catch (error) {
+    if (error?.code === 'auth/user-not-found') throw new HttpsError('permission-denied', 'אין הרשאה.');
+    throw new HttpsError('unavailable', 'לא ניתן לאמת הרשאת מנהל כרגע.');
+  }
+  if (!verifiedAdminSession(auth.token, current, ADMIN_EMAILS)) {
     throw new HttpsError('permission-denied', 'אין הרשאה.');
   }
 }
@@ -159,7 +171,7 @@ async function statsFor(user, now) {
 }
 
 exports.adminOverview = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const now = Date.now();
   const users = [];
   let pageToken;
@@ -256,7 +268,7 @@ const STATUSES = ['approved', 'pending', 'blocked'];
  * (כללי Firestore אוסרים על המשתמש לשנות אותה). חסימה גם משביתה את הכניסה ומנתקת מכשירים מחוברים.
  */
 exports.adminSetStatus = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid, status } = request.data ?? {};
   if (typeof uid !== 'string' || !uid || !STATUSES.includes(status)) {
     throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
@@ -281,7 +293,7 @@ exports.adminSetStatus = onCall({ region: REGION }, async (request) => {
  * ואת אלה שממתינים. חשבונות חסומים לא משתנים.
  */
 exports.adminApproveExisting = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const users = [];
   let pageToken;
   do {
@@ -289,20 +301,23 @@ exports.adminApproveExisting = onCall({ region: REGION, timeoutSeconds: 300 }, a
     users.push(...page.users);
     pageToken = page.pageToken;
   } while (pageToken);
-  const statuses = await approvalStatuses(users.map((u) => u.uid));
   const db = getFirestore();
+  const refs = users.filter((u) => !u.disabled).map((u) => db.collection('approvals').doc(u.uid));
   let approved = 0;
-  const todo = users.filter((u) => {
-    const st = statuses.get(u.uid)?.status;
-    return st === 'none' || st === 'pending';
-  });
-  for (let i = 0; i < todo.length; i += 400) {
-    const batch = db.batch();
-    for (const u of todo.slice(i, i + 400)) {
-      batch.set(db.collection('approvals').doc(u.uid), { status: 'approved', createdAt: Date.now(), decidedAt: Date.now() }, { merge: true });
-      approved += 1;
-    }
-    await batch.commit();
+  for (let i = 0; i < refs.length; i += 200) {
+    const chunk = refs.slice(i, i + 200);
+    approved += await db.runTransaction(async (tx) => {
+      const snapshots = await tx.getAll(...chunk);
+      const now = Date.now();
+      let changed = 0;
+      for (const snapshot of snapshots) {
+        const update = bulkApprovalUpdate(snapshot.data(), now);
+        if (!update) continue;
+        tx.set(snapshot.ref, update, { merge: true });
+        changed += 1;
+      }
+      return changed;
+    });
   }
   await logAction('approve-existing', '', '', `${approved} חשבונות`);
   return { approved };
@@ -313,7 +328,7 @@ exports.adminApproveExisting = onCall({ region: REGION, timeoutSeconds: 300 }, a
  * הכללים בשרת חוסמים את הגישה לנתונים אחרי המועד. dueAt = null מסיר את הדרישה.
  */
 exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid, dueAt, amountText, url, message } = request.data ?? {};
   if (typeof uid !== 'string' || !uid) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   const target = await getAuth().getUser(uid).catch(() => null);
@@ -349,7 +364,7 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
 
 /** מספר החשבונות שממתינים לאישור (קריאה זולה, להצגת תג ליד הכפתור בהגדרות). */
 exports.adminPendingCount = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const db = getFirestore();
   const [pending, messages, answered] = await Promise.all([
     count(db.collection('approvals').where('status', '==', 'pending')),
@@ -377,7 +392,7 @@ exports.adminPendingCount = onCall({ region: REGION }, async (request) => {
  * מחיקת חשבון סופית: כל הנתונים, רשומות האישור והשימוש, וההתחברות. אין שחזור.
  */
 exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid } = request.data ?? {};
   if (typeof uid !== 'string' || !uid) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   const target = await getAuth().getUser(uid).catch(() => null);
@@ -407,7 +422,7 @@ exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, asy
  * uid = 'all' שולח לכל החשבונות המאושרים. text ריק = הסרת ההודעה מחשבון אחד.
  */
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid, uids, title, text } = request.data ?? {};
   const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const body = clean(text, 1000);
@@ -478,7 +493,7 @@ async function emailsFor(uids) {
 
 /** הודעות ממשתמשים (200 האחרונות), עם האימייל של השולח. */
 exports.adminListMessages = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const snap = await getFirestore().collection('messages').orderBy('createdAt', 'desc').limit(200).get();
   const emails = await emailsFor([...new Set(snap.docs.map((d) => d.data().uid))]);
   return {
@@ -499,7 +514,7 @@ exports.adminListMessages = onCall({ region: REGION }, async (request) => {
 
 /** מענה להודעה: נשמר בהודעה, ובנוסף קופץ אצל המשתמש כשהוא פותח את האפליקציה. */
 exports.adminReplyMessage = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { id, text } = request.data ?? {};
   const reply = typeof text === 'string' ? text.trim().slice(0, 1000) : '';
   if (typeof id !== 'string' || !id || !reply) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
@@ -518,7 +533,7 @@ exports.adminReplyMessage = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminDeleteMessage = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { id } = request.data ?? {};
   if (typeof id !== 'string' || !id) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   await getFirestore().collection('messages').doc(id).delete();
@@ -528,7 +543,7 @@ exports.adminDeleteMessage = onCall({ region: REGION }, async (request) => {
 
 /** הערה פרטית של המנהל על חשבון. טקסט ריק מוחק. */
 exports.adminSetNote = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid, text } = request.data ?? {};
   if (typeof uid !== 'string' || !uid) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   const body = typeof text === 'string' ? text.trim().slice(0, 500) : '';
@@ -540,7 +555,7 @@ exports.adminSetNote = onCall({ region: REGION }, async (request) => {
 
 /** יומן פעולות המנהל (100 האחרונות). */
 exports.adminListLog = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const snap = await getFirestore().collection('adminLog').orderBy('at', 'desc').limit(100).get();
   return { entries: snap.docs.map((d) => ({ id: d.id, ...d.data() })) };
 });
@@ -938,7 +953,7 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
         if (json.type === 'error' || json.error) throw new Error('Provider stream error');
         const choice = json.choices?.[0];
         const delta = activeProvider === 'anthropic' ? (json.delta?.type === 'text_delta' ? json.delta.text : '') : choice?.delta?.content;
-        finishReason = String(choice?.finish_reason ?? json.delta?.stop_reason ?? finishReason);
+        finishReason = safeFinishReason(choice?.finish_reason ?? json.delta?.stop_reason ?? finishReason);
         const usage = json.usage ?? json.x_groq?.usage ?? json.message?.usage;
         if (usage) lastUsage = { ...lastUsage, ...(usage.prompt_tokens_details?.cached_tokens != null ? { cachedContentTokenCount: usage.prompt_tokens_details.cached_tokens } : {}), ...(usage.prompt_tokens != null || usage.input_tokens != null ? { promptTokenCount: usage.prompt_tokens ?? usage.input_tokens } : {}), ...(usage.completion_tokens != null || usage.output_tokens != null ? { candidatesTokenCount: usage.completion_tokens ?? usage.output_tokens } : {}) };
         if (typeof delta === 'string' && delta) {
@@ -948,7 +963,7 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
       }
       if (json.usageMetadata) lastUsage = json.usageMetadata;
       const candidate = json.candidates?.[0];
-      finishReason = String(candidate?.finishReason ?? json.promptFeedback?.blockReason ?? finishReason);
+      finishReason = safeFinishReason(candidate?.finishReason ?? json.promptFeedback?.blockReason ?? finishReason);
       const delta = (candidate?.content?.parts ?? []).filter((part) => !part.thought).map((part) => (typeof part.text === 'string' ? part.text : '')).join('');
       if (!delta) return;
       titleStream.push(delta);
@@ -1010,9 +1025,8 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     const usage = (await Promise.resolve(lastUsage)) ?? {};
     const tokens = (Number(usage.promptTokenCount) || 0) + (Number(usage.candidatesTokenCount) || 0) + (Number(usage.thoughtsTokenCount) || 0);
     // אבחון השאלה האחרונה (מוצג במסך הניהול): למה תשובה קצרה, האם נחתכה, כמה חשב
-    const last = {
+    const metrics = {
       at: Date.now(),
-      uid,
       model: usedModel,
       finish: finishReason,
       promptTokens: Number(usage.promptTokenCount) || 0,
@@ -1021,8 +1035,8 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
       answerChars: text.length,
       ms: Date.now() - startedMs,
     };
-    console.log('aiAsk', JSON.stringify(last));
-    await saveAiLast(last);
+    console.log('aiAsk', JSON.stringify(metrics));
+    await saveAiLast({ ...metrics, uid });
     if (tokens > 0) {
       const ym = dayKey(Date.now()).slice(0, 7);
       const add = FieldValue.increment(tokens);
@@ -1050,7 +1064,7 @@ exports.aiQuota = onCall({ region: REGION }, async (request) => {
 
 /** מתן או שלילת גישת AI למשתמש. */
 exports.adminSetAiAccess = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid, enabled } = request.data ?? {};
   if (typeof uid !== 'string' || !uid || typeof enabled !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   const ref = getFirestore().collection('aiAccess').doc(uid);
@@ -1060,7 +1074,7 @@ exports.adminSetAiAccess = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminSetAiActionsAccess = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { uid, enabled } = request.data ?? {};
   if (typeof uid !== 'string' || !uid || uid.length > 128 || uid.includes('/') || typeof enabled !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   await getAuth().getUser(uid);
@@ -1070,7 +1084,7 @@ exports.adminSetAiActionsAccess = onCall({ region: REGION }, async (request) => 
 });
 
 exports.adminSetAiActionsEnabled = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { enabled } = request.data ?? {};
   if (typeof enabled !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   await getFirestore().collection('aiConfig').doc('main').set({ actionsEnabled: enabled }, { merge: true });
@@ -1080,7 +1094,7 @@ exports.adminSetAiActionsEnabled = onCall({ region: REGION }, async (request) =>
 
 /** הגדרות ה-AI והמשתמשים המורשים. המפתח עצמו לעולם לא חוזר ללקוח, רק האם קיים וארבע הספרות האחרונות. */
 exports.adminGetAi = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const db = getFirestore();
   const [cfg, access, global, usageSnap] = await Promise.all([
     aiConfig(),
@@ -1142,7 +1156,7 @@ exports.adminGetAi = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminTestAiProvider = onCall({ region: REGION, timeoutSeconds: 25, maxInstances: 2 }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { provider } = request.data ?? {};
   if (!Object.hasOwn(FREE_MODELS, provider)) throw new HttpsError('invalid-argument', 'ספק לא נתמך.');
   const cfg = await aiConfig();
@@ -1167,7 +1181,7 @@ exports.adminTestAiProvider = onCall({ region: REGION, timeoutSeconds: 25, maxIn
 });
 
 exports.adminSetAiProvider = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { provider, model, enabled, freeConfirmed, apiKey, accountId, primary, dailyLimit, monthlyLimit } = request.data ?? {};
   const validLimit = (value) => value === null || (Number.isSafeInteger(value) && value >= 0 && value <= 1000000);
   if (!Object.hasOwn(FREE_MODELS, provider) || (model !== 'auto' && !FREE_MODELS[provider].includes(model))
@@ -1202,7 +1216,7 @@ exports.adminSetAiProvider = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminSetAi = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const { provider, apiKey, model, perUserDaily, globalDaily, enabled } = request.data ?? {};
   const patch = { updatedAt: Date.now() };
   if (request.data?.reviewControls !== undefined) {

@@ -106,12 +106,18 @@ async function fetchDay(date: string): Promise<void> {
       if (!latest || latest.stale) throw new Error('no fresh rates');
       live.set(date, latest.rates);
     } else {
-      const response = await fetch(`https://api.frankfurter.dev/v1/${date}?base=ILS&symbols=USD,EUR,GBP`);
-      if (!response.ok) throw new Error(`rates ${response.status}`);
-      const snapshot = parseRatesResponse(await response.json(), Date.now());
-      if (!snapshot) throw new Error('rates invalid');
-      cache = { ...cache, [date]: snapshot.rates };
-      writeStorage();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6_000);
+      try {
+        const response = await fetch(`https://api.frankfurter.dev/v1/${date}?base=ILS&symbols=USD,EUR,GBP`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`rates ${response.status}`);
+        const snapshot = parseRatesResponse(await response.json(), Date.now());
+        if (!snapshot) throw new Error('rates invalid');
+        cache = { ...cache, [date]: snapshot.rates };
+        writeStorage();
+      } finally {
+        clearTimeout(timeout);
+      }
     }
     failedAt.delete(date);
   } catch {
