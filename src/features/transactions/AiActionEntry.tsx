@@ -2,7 +2,6 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, db } from '../../firebase/config';
 import { doc, writeBatch } from 'firebase/firestore';
-import { Modal } from '../../components/Modal';
 import { Amount } from '../../components/Amount';
 import { getLang } from '../../i18n/lang';
 import { tr } from '../../i18n/translate';
@@ -25,6 +24,10 @@ import { parseShekelsToAgorot } from '../../domain/money';
 import { orderFromTransaction } from '../../domain/standingOrder';
 import { describeAiError, AI_SUPPORTED, useAiActionAccess } from '../../services/aiService';
 
+import { readAiActionPermissions, saveAiActionPermissions } from './aiActionPermissions';
+
+const noPermissions = { text: false, recording: false, dictation: false };
+
 type Proposal = {kind: 'transaction'|'standing'|'task'|'shopping'|'debt';type: TransactionType; amountText: string; date: string; currency: string; counterparty: string; note: string; categoryId: string; payment: string; title:string; remind:RemindMode; remindDate:string; direction:'owe'|'owed'|''; dueDate:string; debtCategory:string; evidence?: string};
 type Row = Proposal & {id: string; createdAt:number; titheStatus: TransactionDraft['titheStatus']; isTithePayment: boolean};
 type Speech = {lang:string; onresult:null|((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void); onerror:null|(()=>void); onend:null|(()=>void); start():void; abort():void};
@@ -37,7 +40,7 @@ export function AiActionEntryButton(){
   const {categories,loading}=useCategories(user.uid);
   const [open,setOpen]=useState(false);
   if(!AI_SUPPORTED||!allowed)return null;
-  return <><button type="button" className="btn btn-primary" disabled={loading} onClick={()=>setOpen(true)}>✦ יצירת פעולות באמצעות AI</button>{open&&<AiActionEntry uid={user.uid} space={space} categories={categories} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)}/>}</>;
+  return <><button type="button" className="btn btn-primary" disabled={loading} onClick={()=>setOpen(true)}>✦ יצירת פעולות באמצעות AI</button>{open&&<AiActionEntry key={user.uid} uid={user.uid} space={space} categories={categories} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)}/>}</>;
 }
 
 export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:string;space:Space;categories:Category[];onClose:()=>void;onSaved:()=>void}) {
@@ -47,8 +50,13 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
   const [unresolved,setUnresolved]=useState<string[]>([]);
   const [allowPartial,setAllowPartial]=useState(false);
   const [busy,setBusy]=useState(false);
-  const [consent,setConsent]=useState(false);
-  const [speechConsent,setSpeechConsent]=useState(false);
+  const [permissions,setPermissions]=useState(() => readAiActionPermissions(uid));
+  const [permissionDraft,setPermissionDraft]=useState(() => permissions ?? noPermissions);
+  const [showPermissions,setShowPermissions]=useState(() => !permissions?.text);
+  const [editedId,setEditedId]=useState<string|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null);
+  const scroll=useRef<HTMLDivElement>(null);
+  const stageTitle=useRef<HTMLHeadingElement>(null);
   const [listening,setListening]=useState(false);
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
@@ -57,19 +65,32 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
   const recorder=useRef<MediaRecorder|null>(null);
   const stream=useRef<MediaStream|null>(null);
   const timer=useRef<number>();
-  const [audioConsent,setAudioConsent]=useState(false);
   const methods=useCustomMethods(uid);
   const available=categories.filter(c=>c.active&&inSpace(c,space));
   const types=['income','expense'] as const;
   const payments=types.flatMap(type=>choicesFor(type,methods[type]).map(choice=>({type,key:choiceKey(choice),name:choiceText(choice)})));
-  const browser=window as unknown as {SpeechRecognition?:SpeechConstructor;webkitSpeechRecognition?:SpeechConstructor};
+  const browser=(typeof window==='undefined'?{}:window) as {SpeechRecognition?:SpeechConstructor;webkitSpeechRecognition?:SpeechConstructor};
   const SpeechApi=browser.SpeechRecognition??browser.webkitSpeechRecognition;
+  const canRecord=typeof MediaRecorder!=='undefined'&&typeof navigator.mediaDevices?.getUserMedia==='function';
+  const voice=SpeechApi&&permissions?.dictation?'dictation':canRecord&&permissions?.recording?'recording':null;
+  const reviewing=rows.length>0;
+  const stage=showPermissions?'permissions':reviewing?'review':'capture';
+  useEffect(()=>{
+    const element=dialog.current;
+    element?.showModal();
+    return ()=>element?.close();
+  },[]);
+  useEffect(()=>{
+    if(scroll.current)scroll.current.scrollTop=0;
+    stageTitle.current?.focus();
+  },[stage]);
   useEffect(()=>()=>{speech.current?.abort();window.clearTimeout(timer.current);if(recorder.current&&recorder.current.state!=='inactive'){recorder.current.onstop=null;recorder.current.stop();}stream.current?.getTracks().forEach(t=>t.stop());},[]);
   const onCloseRef=useRef(onClose);
   onCloseRef.current=onClose;
   const close=useCallback(()=>{if(!lock.current)onCloseRef.current();},[]);
   function dictate(){
-    if(!SpeechApi||!speechConsent||listening)return;
+    if(!SpeechApi||!permissions?.dictation||listening||lock.current)return;
+    setError('');
     const recognition=new SpeechApi();
     speech.current=recognition;
     recognition.lang=getLang()==='en'?'en-US':'he-IL';
@@ -79,7 +100,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     try{setListening(true);recognition.start();}catch{setListening(false);setError(tr('ההכתבה נכשלה'));}
   }
   async function record(){
-    if(!audioConsent||busy||!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined')return;
+    if(!permissions?.recording||busy||!canRecord)return;
     if(recorder.current?.state==='recording'){recorder.current.stop();return;}
     if(lock.current)return;
     lock.current=true;setError('');
@@ -107,7 +128,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     }catch{stream.current?.getTracks().forEach(t=>t.stop());lock.current=false;setListening(false);setError(tr('ההכתבה נכשלה'));}
   }
   async function generate(){
-    if(lock.current||!consent||!text.trim())return;
+    if(lock.current||listening||!permissions?.text||!text.trim())return;
     lock.current=true;setBusy(true);setError('');
     setUnresolved([]);
     setAllowPartial(false);
@@ -115,7 +136,9 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       const call=httpsCallable<unknown,{drafts:(Partial<Proposal>&Pick<Proposal,'kind'>)[];unresolved?:string[]}>(getFunctions(app,'europe-west1'),'aiDraftActions',{timeout:65000});
       const result=await call({text:text.trim(),date:todayIso(),currency:getCurrency(),categories:available.map(({id,name,type})=>({id,name,type})),payments,consent:true});
       setUnresolved(result.data.unresolved ?? []);
-      setRows(result.data.drafts.map(row=>({type:'expense',amountText:'',date:'',currency:'',counterparty:'',note:'',categoryId:'',payment:'',title:'',remind:'none',remindDate:'',direction:'',dueDate:'',debtCategory:'',...row,id:newId(),createdAt:Date.now(),titheStatus:'liable',isTithePayment:false})));
+      const drafts:Row[]=result.data.drafts.map(row=>({type:'expense',amountText:'',date:'',currency:'',counterparty:'',note:'',categoryId:'',payment:'',title:'',remind:'none',remindDate:'',direction:'',dueDate:'',debtCategory:'',...row,id:newId(),createdAt:Date.now(),titheStatus:'liable',isTithePayment:false}));
+      setRows(drafts);
+      setEditedId((drafts.find(row=>!valid(row))??(drafts.length===1?drafts[0]:null))?.id??null);
       if(!result.data.drafts.length)setError(tr('לא זוהו פעולות. יש להוסיף פרטים.'));
     }catch(e){setError(describeAiError(e));}finally{lock.current=false;setBusy(false);}
   }
@@ -161,16 +184,51 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
   const canSave=rows.length>0&&rows.every(valid)&&(!unresolved.length||allowPartial);
   const typeLabels={transaction:'פעולה',standing:'הוראת קבע',task:'משימה',shopping:'פריט קנייה',debt:'חוב'};
   const moneyRow=(row:Row)=>row.kind==='transaction'||row.kind==='standing'||row.kind==='debt';
-  return <Modal title={tr('יצירת פעולות באמצעות AI')} onClose={close}><div className="stack ai-action-entry">
-    <label className="field-label">{tr('תאר את הפעולות')}<textarea className="input" rows={4} maxLength={3000} disabled={busy||saving||rows.length>0} value={text} onChange={e=>setText(e.target.value)} placeholder={tr('קיבלתי 500 מיוסי בהעברה\nקיבלתי 700 מדני במזומן\nשילמתי 250 לרמי לוי בדיירקט')}/></label>
-    {!rows.length&&<>
-      <p className="field-hint">אפשר לכתוב או להכתיב כמה פעולות ברצף. עדיף להפריד ביניהן בשורות ולציין סכום ואמצעי תשלום.</p>
-      <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
-      {typeof MediaRecorder!=='undefined'&&navigator.mediaDevices&&<><label><input type="checkbox" checked={audioConsent} onChange={e=>setAudioConsent(e.target.checked)}/> {tr('אני מסכים לשלוח הקלטה ל-Groq לתמלול')}</label><button type="button" className="btn btn-secondary" disabled={!audioConsent||busy||(listening&&recorder.current?.state!=='recording')} onClick={()=>void record()}>{recorder.current?.state==='recording'?tr('הפסקת הקלטה'):tr('הקלטה קולית')}</button></>}
-      {SpeechApi&&<><label><input type="checkbox" checked={speechConsent} onChange={e=>setSpeechConsent(e.target.checked)}/> {tr('אני מסכים שההכתבה עשויה להישלח לשירות זיהוי הדיבור של המכשיר')}</label><button type="button" className="btn btn-secondary" disabled={!speechConsent||busy||recorder.current?.state==='recording'} onClick={()=>listening?speech.current?.abort():dictate()}>{listening?tr('הפסקת הקלטה'):tr('הכתבה קולית')}</button></>}
-          <button type="button" className="btn btn-primary" disabled={!consent||busy||listening||!text.trim()} onClick={()=>void generate()}>{busy?tr('מכין פעולות…'):tr('זיהוי פעולות')}</button>
-    </>}
-    {unresolved.length > 0 && <section className="card stack" aria-label="קטעים שדורשים בדיקה">
+  function savePermissions(){
+    const next=permissionDraft.text?permissionDraft:noPermissions;
+    saveAiActionPermissions(uid,next);
+    setPermissions(next);
+    if(next.text)setShowPermissions(false);
+    else close();
+  }
+
+  return <dialog ref={dialog} className="ai-action-screen" aria-labelledby="ai-action-title"
+    onCancel={event=>{event.preventDefault();if(!listening)close();}}>
+    <header className="ai-action-screen-header">
+      <div className="ai-action-header-content">
+        <h2 id="ai-action-title" className="card-title" ref={stageTitle} tabIndex={-1}>
+          {showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'יצירת פעולות באמצעות AI'}
+        </h2>
+        <button type="button" className="btn btn-secondary" disabled={busy||saving||listening} onClick={close}>סגירה</button>
+      </div>
+    </header>
+    <div ref={scroll} className="ai-action-scroll">
+    <div className="stack ai-action-entry">
+    {showPermissions ? <div className="stack">
+      <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
+      <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
+      {canRecord&&<label className="check-row"><input type="checkbox" checked={permissionDraft.recording} onChange={e=>setPermissionDraft({...permissionDraft,recording:e.target.checked})}/> {tr('אני מסכים לשלוח הקלטה ל-Groq לתמלול')}</label>}
+      {SpeechApi&&<label className="check-row"><input type="checkbox" checked={permissionDraft.dictation} onChange={e=>setPermissionDraft({...permissionDraft,dictation:e.target.checked})}/> {tr('אני מסכים שההכתבה עשויה להישלח לשירות זיהוי הדיבור של המכשיר')}</label>}
+      <button type="button" className="btn btn-primary" disabled={!permissionDraft.text&&!permissions?.text} onClick={savePermissions}>
+        {permissionDraft.text ? 'שמירה והמשך' : 'ביטול הרשאות AI'}
+      </button>
+    </div> : !reviewing&&<div className="stack">
+      <label className="field-label">{tr('תאר את הפעולות')}<textarea className="input ai-action-text" rows={6} maxLength={3000} disabled={busy} value={text} onChange={e=>setText(e.target.value)} placeholder={tr('קיבלתי 500 מיוסי בהעברה\nקיבלתי 700 מדני במזומן\nשילמתי 250 לרמי לוי בדיירקט')}/></label>
+      <div className="ai-action-capture-buttons">
+        {voice&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>{
+          if(voice==='recording')void record();
+          else if(listening)speech.current?.abort();
+          else dictate();
+        }}>{listening ? 'הפסקת הכתבה' : 'הכתבה קולית'}</button>}
+        <button type="button" className="btn btn-primary" disabled={!permissions?.text||busy||listening||!text.trim()} onClick={()=>void generate()}>{busy ? 'מעבד…' : 'זיהוי פעולות'}</button>
+      </div>
+      <button type="button" className="btn btn-secondary ai-action-permissions-link" disabled={busy||listening} onClick={()=>{
+        if(lock.current)return;
+        setPermissionDraft(permissions??noPermissions);
+        setShowPermissions(true);
+      }}>הרשאות AI</button>
+    </div>}
+    {!showPermissions&&unresolved.length > 0 && <section className="card stack" aria-label="קטעים שדורשים בדיקה">
       <p role="status">חלק מהתיאור לא זוהה במלואו. אפשר לחזור לתיאור, לתקן ולנסות שוב.</p>
       <ul>{unresolved.map((part,i)=><li key={i} translate="no">{part}</li>)}</ul>
       {rows.length>0&&<label className="check-row"><input type="checkbox" checked={allowPartial} disabled={saving} onChange={e=>setAllowPartial(e.target.checked)}/> אישור שמירה של הפעולות שמופיעות ברשימה בלבד</label>}
@@ -196,9 +254,12 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
           {amount!==null&&isCurrencyCode(row.currency)&&<Amount agorot={amount} currency={row.currency} className={row.kind!=='debt'&&row.type==='income'?'tone-income':'tone-expense'}/>}
         </div>
         {!complete&&<p className="field-error">{moneyRow(row) ? 'יש להשלים את השדות החסרים לפני השמירה.' : 'יש להשלים את פרטי הפעולה.'}</p>}
-        <details>
-          <summary aria-label={`${tr('עריכת פעולה')} ${i+1}`}>עריכת פעולה</summary>
-          <fieldset className="stack ai-action-fields" disabled={saving}>
+        <div className="ai-action-row-controls">
+          <button type="button" className="btn btn-secondary" disabled={saving} aria-label={`${tr(editedId===row.id?'סיום עריכה':'עריכת פעולה')} ${i+1}`} aria-expanded={editedId===row.id}
+            onClick={()=>setEditedId(editedId===row.id?null:row.id)}>{editedId===row.id ? 'סיום עריכה' : 'עריכת פעולה'}</button>
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>setRows(previous=>previous.filter(r=>r.id!==row.id))}>הסרת פעולה</button>
+        </div>
+        {editedId===row.id&&<fieldset className="stack ai-action-fields" disabled={saving}>
       {(row.kind==='task'||row.kind==='shopping')?<><label>תיאור<input className="input" value={row.title} maxLength={row.kind==='task'?200:120} onChange={e=>update(row.id,{title:e.target.value})}/></label>{row.kind==='task'&&<><label>תזכורת<select className="input" value={row.remind} onChange={e=>update(row.id,{remind:e.target.value as RemindMode})}>{Object.entries(REMIND_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>{row.remind==='date'&&<label>תאריך<input className="input" type="date" value={row.remindDate} onChange={e=>update(row.id,{remindDate:e.target.value})}/></label>}</>}</>:<>
       {row.kind==='debt'?<label>כיוון החוב<select className="input" value={row.direction} onChange={e=>update(row.id,{direction:e.target.value as Row['direction']})}><option value="">בחר כיוון</option><option value="owe">אני חייב</option><option value="owed">חייבים לי</option></select></label>:<label>{tr('סוג פעולה')}<select className="input" value={row.type} onChange={e=>update(row.id,{type:e.target.value as TransactionType,categoryId:'',payment:''})}><option value="expense">הוצאה</option><option value="income">הכנסה</option></select></label>}
       <label>סכום<input className="input" inputMode="decimal" value={row.amountText} onChange={e=>update(row.id,{amountText:e.target.value})}/></label>
@@ -212,17 +273,18 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       {row.kind==='standing'&&<p className="small">הפעולה תחזור אוטומטית מדי חודש החל מהתאריך שנבחר.</p>}
       </>}
           {row.evidence&&<p className="muted small" dir="auto" translate="no">{row.evidence}</p>}
-          </fieldset>
-        </details>
-        <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>setRows(previous=>previous.filter(r=>r.id!==row.id))}>הסרת פעולה</button>
+        </fieldset>}
       </li>;
     })}
     </ol>}
-    {rows.length>0&&<div className="ai-action-review-footer">
-      <button type="button" className="btn btn-primary" disabled={saving||!canSave} onClick={()=>void save()}>{saving?'שומר…':tr(`אישור ושמירת כל הפעולות (${rows.length})`)}</button>
-      <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>{setRows([]);setUnresolved([]);setAllowPartial(false);}}>עריכת התיאור</button>
-    </div>}
-    {error&&<p role="alert" className="field-error">{error}</p>}
-    <button type="button" className="btn btn-secondary" disabled={busy||saving} onClick={close}>ביטול</button>
-  </div></Modal>;
+    {error&&!showPermissions&&<p role="alert" className="field-error">{error}</p>}
+    </div>
+    </div>
+    {reviewing&&<footer className="ai-action-review-footer">
+      <div className="ai-action-footer-content">
+        <button type="button" className="btn btn-primary" disabled={saving||!canSave} onClick={()=>void save()}>{saving?'שומר…':tr(`אישור ושמירת כל הפעולות (${rows.length})`)}</button>
+        <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>{setRows([]);setUnresolved([]);setAllowPartial(false);setError('');}}>עריכת התיאור</button>
+      </div>
+    </footer>}
+  </dialog>;
 }
