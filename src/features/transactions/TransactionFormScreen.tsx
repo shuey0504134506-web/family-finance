@@ -399,7 +399,7 @@ function TransactionForm({
       <ScreenHeader title={`${title} · ${nameOf(space)}`} />
       <main className="content">
         {!existing && AI_SUPPORTED && canUseAi && <button type="button" className="btn btn-secondary" disabled={categoriesLoading} onClick={()=>setAiOpen(true)}>✦ יצירת פעולות באמצעות AI</button>}
-        {aiOpen && !existing && canUseAi && <AiActionEntry uid={user.uid} space={space} categories={categories} onClose={()=>setAiOpen(false)} onSaved={()=>{setAiOpen(false);navigate(`/${space.key}`);}}/>}
+        {aiOpen && !existing && canUseAi && <AiActionEntry key={user.uid} uid={user.uid} space={space} categories={categories} onClose={()=>setAiOpen(false)} onSaved={()=>{setAiOpen(false);navigate(`/${space.key}`);}}/>}
         <form className="card form-card" onSubmit={onSubmit} noValidate>
           <Field
             label={`סכום (${currencySymbol(draft.currency)})`}

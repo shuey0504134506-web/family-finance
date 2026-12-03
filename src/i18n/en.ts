@@ -1,5 +1,14 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "הרשאות ליצירת פעולות": "AI action permissions",
+  "בדיקת הפעולות לפני שמירה": "Review actions before saving",
+  "הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.": "Your choices are saved for this account on this device. You can change them under AI permissions.",
+  "שמירה והמשך": "Save and continue",
+  "ביטול הרשאות AI": "Revoke AI permissions",
+  "הפסקת הכתבה": "Stop dictation",
+  "מעבד…": "Processing…",
+  "הרשאות AI": "AI permissions",
+  "סיום עריכה": "Done editing",
   "החודש": "This month",
   "מקור: {0} {1}": "Source: {0} {1}",
   "מטבע שאינו נתמך": "Unsupported currency",
