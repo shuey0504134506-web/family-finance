@@ -66,6 +66,27 @@ jobs:
         working-directory: desktop
         run: npx electron-builder --win --publish never --config.extraMetadata.version="$DESKTOP_VERSION"
 
+      - name: Verify installer and portable artifacts are distinct
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = @(
+            "finance-desktop-$env:DESKTOP_VERSION-x64.exe",
+            "finance-desktop-portable-$env:DESKTOP_VERSION-x64.exe"
+          )
+          $files = @(Get-ChildItem -Path desktop/release -Filter *.exe -File)
+          if ($files.Count -ne $expected.Count -or (Compare-Object -ReferenceObject $expected -DifferenceObject @($files.Name))) {
+            throw 'Unexpected Windows release files; refusing to upload candidates'
+          }
+          foreach ($file in $files) {
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $signature = Get-AuthenticodeSignature $file.FullName
+            Write-Output "$($file.Name) SHA256=$hash Authenticode=$($signature.Status)"
+            if ($signature.SignerCertificate) {
+              Write-Output "Publisher certificate thumbprint: $($signature.SignerCertificate.Thumbprint)"
+            }
+          }
+
       - name: שמירה כקבצים מצורפים להרצה
         uses: actions/upload-artifact@v4
         with:

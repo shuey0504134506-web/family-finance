@@ -57,6 +57,9 @@
       "installerLanguages": ["he_IL", "en_US"],
       "createDesktopShortcut": true
     },
+    "portable": {
+      "artifactName": "finance-desktop-portable-${version}-${arch}.${ext}"
+    },
     "electronLanguages": [
       "he",
       "en-US"
