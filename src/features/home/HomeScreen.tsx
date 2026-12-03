@@ -82,10 +82,7 @@ export function HomeScreen() {
 
   const hasHousehold = spaces.some((s) => s.scope === "household");
   const isBusiness = scope === "business";
-  const needBusiness =
-    isBusiness ||
-    countedIds.length > 0 ||
-    spaces.some((s) => s.scope === "business");
+  const needBusiness = isBusiness || countedIds.length > 0;
 
   // משק הבית זקוק גם לנתוני העסקים של החודש כדי לחשב את ההכנסה מהם.
   const business = useMonthTransactions(
@@ -98,7 +95,7 @@ export function HomeScreen() {
     user.uid,
     "household",
     month.selected,
-    hasHousehold || !isBusiness,
+    !isBusiness,
   );
 
   // השוואה לחודש הקודם באותו שלב (רק בחודש הנוכחי)
@@ -114,7 +111,7 @@ export function HomeScreen() {
     user.uid,
     "household",
     prevMonth,
-    month.status !== "future" && (hasHousehold || !isBusiness),
+    month.status !== "future" && !isBusiness,
   );
 
   const ownBusinessItems = useMemo(
