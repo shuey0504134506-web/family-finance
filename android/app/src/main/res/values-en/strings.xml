@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Family Finance</string>
+    <string name="title_activity_main">Family Finance</string>
+    <string name="widget_label">Quick add</string>
+    <string name="widget_add_income">Add income</string>
+    <string name="widget_add_expense">Add expense</string>
+    <string name="widget_description">Add income and expenses directly from the home screen</string>
+</resources>

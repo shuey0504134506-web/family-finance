@@ -1,4 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { useLang } from '../i18n/useLang';
+import { translateText } from '../i18n/translate';
 import { applyUpdate, canInstallUpdates, installDownloaded, readyVersion, updatePending, type UpdateInfo } from './appUpdate';
 
 type RunnerState = 'idle' | 'busy' | 'failed' | 'permission' | 'ready';
@@ -59,13 +61,19 @@ export function useUpdateRunner(info: UpdateInfo | null) {
   };
 }
 
-export function ReleaseChanges({ changes }: { changes: readonly string[] }) {
-  if (!changes.length) return <p className="muted small">אין פירוט זמין לגרסה זו.</p>;
+const LEGACY_HE: Record<string, string> = {
+  'Improved AI action capture, local parsing and batch confirmation.': 'שיפור רישום פעולות באמצעות AI, זיהוי מקומי ואישור פעולות מרובות.',
+};
+
+export function ReleaseChanges({ changes, changesEn }: { changes: readonly string[]; changesEn?: readonly string[] }) {
+  const lang = useLang();
+  const localized = lang === 'en' ? (changesEn?.length ? changesEn : changes.map(line => translateText(line, true))) : changes.map(line => LEGACY_HE[line] ?? line);
+  if (!localized.length) return <p className="muted small">אין פירוט זמין לגרסה זו.</p>;
   return (
     <div>
       <strong>מה חדש בגרסה זו</strong>
       <ul className="about-list">
-        {changes.map((change, index) => <li key={index} dir="auto" translate="no">{change}</li>)}
+        {localized.map((change, index) => <li key={index} dir="auto" translate="no">{change}</li>)}
       </ul>
     </div>
   );

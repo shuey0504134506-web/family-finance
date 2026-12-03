@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
+import { localeRuntimePlugin } from './src/i18n/viteLocalePlugin';
 
 export default defineConfig({
   // כתובת הבסיס של האתר. ב-GitHub Pages האתר יושב תחת /שם-ה-repository/,
@@ -10,6 +11,7 @@ export default defineConfig({
   // jsx-runtime של האפליקציה עוטף את זה של React ומתרגם טקסט לאנגלית כשהשפה אנגלית (ראו src/i18n).
   plugins: [
     react({ jsxImportSource: 'ff-i18n' }),
+    localeRuntimePlugin(),
     // עבודה בלי אינטרנט: service worker שמטמין את קבצי האפליקציה, כך שהיא נפתחת גם בלי רשת.
     // הנתונים עצמם נשמרים ב-Firestore (מטמון מקומי מתמיד), לא כאן. באפליקציית האנדרואיד הקבצים כבר בתוך ה-APK.
     VitePWA({

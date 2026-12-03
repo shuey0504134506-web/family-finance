@@ -11,7 +11,7 @@ export interface User {
   readonly offlineOnly: boolean;
   readonly metadata: { lastSignInTime?: string; creationTime?: string };
 }
-export interface Auth { currentUser: User | null; authStateReady(): Promise<void> }
+export interface Auth { currentUser: User | null; languageCode?: string | null; authStateReady(): Promise<void> }
 export interface UserCredential { user: User }
 
 export interface AuthBackend {

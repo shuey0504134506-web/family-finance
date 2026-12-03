@@ -6,6 +6,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '../firebase/config';
+import { getLang } from '../i18n/lang';
 import { assertRequiredProfile } from '../features/auth/validation';
 import { assertPrivacyAccepted } from '../domain/privacyPolicy';
 import { createUserRecords, type NewAccountInput } from './profileService';
@@ -42,5 +43,6 @@ export async function logout(): Promise<void> {
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {
+  auth.languageCode = getLang();
   await sendPasswordResetEmail(auth, email.trim());
 }

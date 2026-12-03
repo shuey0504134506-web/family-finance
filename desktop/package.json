@@ -53,7 +53,8 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "language": "1037",
+      "multiLanguageInstaller": true,
+      "installerLanguages": ["he_IL", "en_US"],
       "createDesktopShortcut": true
     },
     "electronLanguages": [

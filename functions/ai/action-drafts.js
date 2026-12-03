@@ -24,7 +24,7 @@ function amountText(value) {
 }
 
 function splitActionText(text) {
-  return text.split(/\r?\n|;|(?:,\s+|\s+ו(?=קיבלתי|הכנסתי|הוצאתי|שילמתי|קניתי))(?=קיבלתי|הכנסתי|הוצאתי|שילמתי|קניתי|הכנסה\s|הוצאה\s)/u)
+  return text.split(/\r?\n|;|(?:,\s+|\s+ו(?=קיבלתי|הכנסתי|הוצאתי|שילמתי|קניתי))(?=קיבלתי|הכנסתי|הוצאתי|שילמתי|קניתי|הכנסה\s|הוצאה\s)|(?:,\s*|\s+and\s+)(?=(?:I\s+)?(?:received|earned|paid|spent)\s)/iu)
     .map(text => text.trim()).filter(Boolean).map((text, i) => ({ id: i + 1, text }));
 }
 
@@ -76,6 +76,37 @@ const paymentNames = [
   ['במזומן|מזומן','cash'], ['בצ׳ק|בצ\x27ק|בצק|בשיק|שיק|צ׳ק','check'],
   ['באשראי|אשראי','credit'], ['בדיירקט|דיירקט','direct'],
 ];
+const englishPaymentNames = [
+  ['(?:by|via|with) (?:bank )?transfer', 'transfer'], ['in cash|by cash|cash', 'cash'],
+  ['(?:by|with) (?:a )?(?:check|cheque)', 'check'], ['(?:by|with) (?:a )?credit card', 'credit'],
+  ['(?:by|with) (?:a )?debit card', 'direct'],
+];
+
+function localEnglishTransaction(segment, input) {
+  const original = segment.text.replace(/^[-•]\s+/, '').replace(/[.!]$/, '');
+  const match = /^(?:I\s+)?(received|earned|paid|spent)\s+([$€£₪])?\s*([\d,.]+)(?:\s*(ILS|USD|EUR|GBP|shekels?|dollars?|euros?|pounds?))?(?:\s+(.+))?$/iu.exec(original);
+  if (!match) return null;
+  const [, verb, symbol, amount, unit, description = ''] = match;
+  if (!amountText(amount) || (symbol && unit) || /\d|[;:?!$€£₪]|\b(?:yesterday|tomorrow|today|last|next|month|week|installment|monthly|and|also|then|debt|loan|refund|recurring|every)\b/iu.test(description)) return null;
+  const type = /received|earned/i.test(verb) ? 'income' : 'expense';
+  let name = description;
+  let payment = '';
+  for (const [aliases, key] of englishPaymentNames) {
+    const suffix = new RegExp(`(?:^|\\s)(?:${aliases})$`, 'iu');
+    if (!suffix.test(name)) continue;
+    payment = input.payments.some(p => p.type === type && p.key === key) ? key : '';
+    name = name.replace(suffix, '').trim();
+    break;
+  }
+  const merchant = /^(?:from|to|at|for)\s+([\p{L}\s'’\-]{1,100})$/iu.exec(name);
+  if (name && (!merchant || merchant[1].trim().split(/\s+/).length > 4 || /\b(?:paid|spent|received|earned|cash|transfer|card|check)\b/iu.test(merchant[1]))) return null;
+  const counterparty = merchant?.[1].trim() ?? '';
+  const categories = input.categories.filter(c => c.type === type && normalize(c.name) === normalize(counterparty));
+  const currency = ({ '$':'USD','€':'EUR','£':'GBP','₪':'ILS' })[symbol] ?? ({ SHEKEL:'ILS', SHEKELS:'ILS', DOLLAR:'USD', DOLLARS:'USD', EURO:'EUR', EUROS:'EUR', POUND:'GBP', POUNDS:'GBP' })[unit?.toUpperCase()] ?? unit?.toUpperCase() ?? input.currency;
+  if (!CURRENCIES.includes(currency)) return null;
+  return { kind:'transaction', type, amountText:amountText(amount), date:input.date, currency, counterparty,
+    note:'', categoryId:categories.length === 1 ? categories[0].id : '', payment, sourceId:segment.id, evidence:segment.text };
+}
 function localTransaction(segment, input) {
   // This fast path only accepts one explicit amount and one clearly stated transaction.
   const original = segment.text.replace(/^[-•]\s+/, '').replace(/[.!]$/, '');
@@ -113,7 +144,7 @@ function localTransaction(segment, input) {
 function localSegment(segment, input) {
   const chunks = segment.text.split(/\s+(?:ועוד\s+|ו[-־]\s*)(?=\d)/u);
   if (chunks.length === 1) {
-    const row = localTransaction(segment, input);
+    const row = localTransaction(segment, input) ?? localEnglishTransaction(segment, input);
     return row ? [row] : [];
   }
   const first = localTransaction({ ...segment, text: chunks[0] }, input);
@@ -214,6 +245,7 @@ const SYSTEM = [
   'kind is transaction, standing, task, shopping or debt. For money: type income/expense, amount in decimal currency units as a string, currency ILS/USD/EUR/GBP, date YYYY-MM-DD, counterparty, note, categoryId and payment from the provided options. For standing, date is the first occurrence. For debt also include direction owe/owed, dueDate, debtCategory, and an expense payment key.',
   'For task/shopping include title (with quantity for shopping) and for tasks remind none/daily/every-open/date, remindDate. Fill irrelevant fields with empty strings. Use default date and currency only when unspecified. Leave amount, category, payment and direction empty when uncertain. Never invent a value; list an unresolved ID rather than silently skipping work.',
   'Example: "קיבלתי 500 מיוסי ועוד 700 מדני" is two income drafts, with quotes "קיבלתי 500 מיוסי" and "700 מדני". "שילמתי 250 ברמי לוי בדיירקט" is one expense, amount 250, counterparty רמי לוי, payment direct when available.',
+  'English example: "I received 500 from Alex and another 700 from Sam" is two income drafts with separate evidence quotes.',
 ].join('\n');
 
 async function requestDrafts(candidate, input, signal) {
@@ -251,7 +283,7 @@ async function requestDrafts(candidate, input, signal) {
     const unresolved = segments.filter(segment => {
       const covered = drafts.filter(draft => draft.sourceId === segment.id);
       if (flagged.includes(segment.id) || !covered.length) return true;
-      const amounts = [...segment.text.matchAll(/(?:ועוד\s+|ו[-־]\s*)(\d+(?:[,.]\d+)*)/gu)].map(match => amountText(match[1]));
+      const amounts = [...segment.text.matchAll(/(?:ועוד\s+|ו[-־]\s*|\band\s+(?:another\s+)?)(?:[$€£₪]\s*)?(\d+(?:[,.]\d+)*)/giu)].map(match => amountText(match[1]));
       return amounts.some(amount => amount && !covered.some(row => row.amountText === amount));
     });
     return { status: 200, drafts, unresolved, usage };
