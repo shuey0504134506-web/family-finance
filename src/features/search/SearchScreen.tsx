@@ -1,5 +1,5 @@
-import { useDeferredValue, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Amount } from '../../components/Amount';
 import { currencyOf } from '../../domain/currency';
 import { ScreenHeader } from '../../components/ScreenHeader';
@@ -18,6 +18,11 @@ const MAX_RESULTS = 200;
 // החיפוש טוען את כל ההיסטוריה (עד חודש רחוק בעתיד).
 const FAR_FUTURE = '9999-12';
 
+interface SearchMemory { text: string; type: 'all' | 'income' | 'expense'; scope: string; scroll: number }
+// Keep history entries in memory only, scoped to the current user. Never put
+// private search terms in URLs or persistent browser storage.
+const searchMemory = new Map<string, SearchMemory>();
+
 type ScopedTx = TransactionRecord & { scope: Scope; spaceKey: string };
 
 /**
@@ -26,6 +31,7 @@ type ScopedTx = TransactionRecord & { scope: Scope; spaceKey: string };
  */
 export function SearchScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
   const month = useMonth();
   const { user } = useReadyAuth();
   const { spaces, nameOf } = useSpaces();
@@ -33,9 +39,11 @@ export function SearchScreen() {
   const business = useTransactionsUpTo(user.uid, 'business', FAR_FUTURE, spaces.some((s) => s.scope === 'business'));
   const household = useTransactionsUpTo(user.uid, 'household', FAR_FUTURE, spaces.some((s) => s.scope === 'household'));
 
-  const [text, setText] = useState('');
-  const [type, setType] = useState<'all' | 'income' | 'expense'>('all');
-  const [scopeFilter, setScopeFilter] = useState<string>('all');
+  const memoryKey = user.uid + ':' + location.key;
+  const previous = searchMemory.get(memoryKey);
+  const [text, setText] = useState(previous?.text ?? '');
+  const [type, setType] = useState<'all' | 'income' | 'expense'>(previous?.type ?? 'all');
+  const [scopeFilter, setScopeFilter] = useState<string>(previous?.scope ?? 'all');
   const deferred = useDeferredValue(text);
 
   // רק פעולות של מרחבים שמוצגים במכשיר הזה.
@@ -64,10 +72,20 @@ export function SearchScreen() {
   const error = business.error ?? household.error;
   const shown = results.slice(0, MAX_RESULTS);
 
+  const restored = useRef(false);
+  useEffect(() => {
+    if (loading || restored.current || !previous) return;
+    restored.current = true;
+    const frame = requestAnimationFrame(() => window.scrollTo(0, previous.scroll));
+    return () => cancelAnimationFrame(frame);
+  }, [loading, previous]);
+
   const open = (item: ScopedTx) => {
+    searchMemory.set(memoryKey, { text, type, scope: scopeFilter, scroll: window.scrollY });
+    if (searchMemory.size > 30) searchMemory.delete(searchMemory.keys().next().value!);
     // עוברים לרשימה של אותו חודש וסוג, והפעולה מוגללת ומודגשת לכמה רגעים.
     month.setMonth(item.yearMonth);
-    navigate(`/${item.spaceKey}/list/${item.type}`, { state: { highlightId: item.id } });
+    navigate(`/${item.spaceKey}/list/${item.type}`, { state: { highlightId: item.id, fromSearch: true } });
   };
 
   return (
@@ -80,7 +98,7 @@ export function SearchScreen() {
             id="search-text"
             type="search"
             className="input"
-            autoFocus
+            autoFocus={!previous}
             autoComplete="off"
             value={text}
             onChange={(e) => setText(e.target.value)}

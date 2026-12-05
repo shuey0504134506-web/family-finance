@@ -44,18 +44,16 @@ export function TransactionList({
   const [justSynced, setJustSynced] = useState<ReadonlySet<string>>(new Set());
   const previousPending = useRef<Set<string>>(new Set());
   const [flashId, setFlashId] = useState<string | null>(null);
-  const flashed = useRef(false);
+  const highlightPresent = items.some(i => i.id === highlightId);
 
   // הבלטה חד-פעמית: גלילה לפעולה, וצביעה שנעלמת אחרי כמה שניות.
   useEffect(() => {
-    if (!highlightId || flashed.current) return;
-    if (!items.some((i) => i.id === highlightId)) return;
-    flashed.current = true;
+    if (!highlightId || !highlightPresent) { setFlashId(null); return; }
     setFlashId(highlightId);
     document.getElementById(`tx-${highlightId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     const timer = window.setTimeout(() => setFlashId(null), HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
-  }, [highlightId, items]);
+  }, [highlightId, highlightPresent]);
 
   useEffect(() => {
     const nowPending = new Set(items.filter((i) => i.pendingSync).map((i) => i.id));

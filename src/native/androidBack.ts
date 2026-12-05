@@ -17,6 +17,17 @@ export function isRootRoute(hash: string): boolean {
 export function installAndroidBackHandler(): void {
   if (!Capacitor.isNativePlatform()) return;
   void App.addListener('backButton', () => {
+    const nativeDialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+    if (nativeDialogs.length) {
+      const dialog = nativeDialogs[nativeDialogs.length - 1]!;
+      if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+      return;
+    }
+    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+    if (dialogs.length) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return;
+    }
     if (!isRootRoute(window.location.hash) && window.history.length > 1) {
       window.history.back();
     } else {
