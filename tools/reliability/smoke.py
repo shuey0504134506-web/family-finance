@@ -92,5 +92,12 @@ with sync_playwright() as p:
  assert 'Synthetic Merchant' in result.inner_text()
  assert '04/12' in result.inner_text()
  assert 'אסמכתא 123' in result.inner_text()
- print('PASS IMPORT, SEARCH BACK, HIGHLIGHT, HELP, REOPEN',flush=True)
+ page.get_by_role('link',name='הגדרות',exact=True).click()
+ page.get_by_role('button',name='שפה ומטבע').click()
+ page.locator('#app-lang').select_option('en')
+ page.get_by_role('link',name='Help',exact=True).click()
+ assert page.locator('html').get_attribute('dir')=='ltr'
+ page.locator('#help-search').fill('budget')
+ assert 'budget' in page.locator('main').inner_text().lower()
+ print('PASS IMPORT, SEARCH BACK, HIGHLIGHT, HELP, REOPEN, ENGLISH HELP',flush=True)
  b.close()
