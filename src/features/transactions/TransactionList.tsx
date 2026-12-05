@@ -7,6 +7,7 @@ import { PencilIcon, TrashIcon } from '../../components/icons';
 import { parseSpaceKey } from '../../domain/spaces';
 import { paymentLabelOf } from '../../domain/payment';
 import type { TransactionRecord } from '../../domain/types';
+import { trackSyncConfirmation } from '../../domain/syncConfirmation';
 import { deleteTransaction } from '../../services/transactionService';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useSettings } from '../settings/SettingsContext';
@@ -42,7 +43,7 @@ export function TransactionList({
   const scope = parseSpaceKey(spaceKey)?.scope ?? 'household';
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [justSynced, setJustSynced] = useState<ReadonlySet<string>>(new Set());
-  const previousPending = useRef<Set<string>>(new Set());
+  const previousPending = useRef<Map<string, number>>(new Map());
   const [flashId, setFlashId] = useState<string | null>(null);
   const highlightPresent = items.some(i => i.id === highlightId);
 
@@ -56,22 +57,18 @@ export function TransactionList({
   }, [highlightId, highlightPresent]);
 
   useEffect(() => {
-    const nowPending = new Set(items.filter((i) => i.pendingSync).map((i) => i.id));
-    const present = new Set(items.map((i) => i.id));
-    const completed = [...previousPending.current].filter((id) => !nowPending.has(id) && present.has(id));
-    previousPending.current = nowPending;
+    const { waiting, confirmed: completed } = trackSyncConfirmation(previousPending.current, items);
+    previousPending.current = waiting;
     if (completed.length === 0) return;
 
     setJustSynced((current) => new Set([...current, ...completed]));
-    const timer = window.setTimeout(() => {
-      setJustSynced((current) => {
-        const next = new Set(current);
-        completed.forEach((id) => next.delete(id));
-        return next;
-      });
-    }, SYNCED_FLASH_MS);
-    return () => window.clearTimeout(timer);
   }, [items]);
+
+  useEffect(() => {
+    if (justSynced.size === 0) return;
+    const timer = window.setTimeout(() => setJustSynced(new Set()), SYNCED_FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [justSynced]);
 
   if (items.length === 0) {
     return (
