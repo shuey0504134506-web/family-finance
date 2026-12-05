@@ -50,7 +50,7 @@
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px 24px;
 }
 .desktop-content .home-clean .content > * { grid-column: 1 / -1; }
-.desktop-content .home-clean .content > .spend-card,
+.desktop-content .home-clean .content > .home-comparison,
 .desktop-content .home-clean .content > .recent-card { grid-column: auto; }
 .desktop-content .home-clean .content > .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
@@ -64,7 +64,7 @@
   .desktop-shell { grid-template-columns: 232px minmax(0, 1fr); }
   .desktop-content .content { padding: 24px 24px 40px; }
   .desktop-content .home-clean .content { grid-template-columns: minmax(0, 1fr); }
-  .desktop-content .home-clean .content > .spend-card, .desktop-content .home-clean .content > .recent-card { grid-column: 1 / -1; }
+  .desktop-content .home-clean .content > .home-comparison, .desktop-content .home-clean .content > .recent-card { grid-column: 1 / -1; }
 }
 
 @media (max-height: 880px) {

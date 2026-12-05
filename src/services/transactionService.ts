@@ -138,6 +138,7 @@ function startMonthSubscription(
         ...(document.data() as Transaction),
         id: document.id,
         pendingSync: document.metadata.hasPendingWrites,
+        serverConfirmed: !document.metadata.fromCache && !document.metadata.hasPendingWrites,
       }));
       // באותו תאריך: החדשה שנוספה אחרונה מופיעה ראשונה.
       records.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : 0));
@@ -210,6 +211,7 @@ function startUpToSubscription(
           ...(document.data() as Transaction),
           id: document.id,
           pendingSync: document.metadata.hasPendingWrites,
+          serverConfirmed: !document.metadata.fromCache && !document.metadata.hasPendingWrites,
         })),
       ),
     onError,

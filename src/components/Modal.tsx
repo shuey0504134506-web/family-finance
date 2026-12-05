@@ -24,7 +24,11 @@ export function Modal({
     const previous = document.activeElement;
     ref.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (!event.defaultPrevented && event.key === 'Escape') closeRef.current();
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (!event.defaultPrevented && event.key === 'Escape' && dialogs[dialogs.length - 1] === ref.current) {
+        event.preventDefault();
+        closeRef.current();
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => {

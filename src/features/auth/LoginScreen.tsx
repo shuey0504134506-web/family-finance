@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { AuthShell } from '../../components/AuthShell';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { useRef, useState, type FormEvent } from 'react';
@@ -122,6 +123,9 @@ export function LoginScreen() {
         <p className="auth-footer-link auth-pill">
           אין לך חשבון? <Link to="/signup">יצירת חשבון</Link>
         </p>
+        {Capacitor.isNativePlatform() && <p className="auth-footer-link auth-pill">
+          <button type="button" className="link-btn" onClick={() => window.location.assign(`${import.meta.env.BASE_URL}offline/index.html`)}>כניסה לחשבון לא מקוון</button>
+        </p>}
         <p className="auth-footer-link auth-plain">
           <Link to="/privacy">{privacyLabel}</Link>
         </p>

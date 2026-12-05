@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, SearchIcon } from './icons';
 
 /**
@@ -8,6 +8,8 @@ import { ChevronRight, SearchIcon } from './icons';
  */
 export function ScreenHeader({ title, backTo, search, onBack }: { title: string; backTo?: string; search?: boolean; onBack?: () => void }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromSearch = (location.state as { fromSearch?: boolean } | null)?.fromSearch === true;
 
   const goBack = () => {
     if (onBack) {
@@ -29,7 +31,7 @@ export function ScreenHeader({ title, backTo, search, onBack }: { title: string;
         </button>
         <h1 className="screen-title">{title}</h1>
         {search ? (
-          <button type="button" className="icon-btn" aria-label="חיפוש" onClick={() => navigate('/search')}>
+          <button type="button" className="icon-btn" aria-label="חיפוש" onClick={() => fromSearch ? navigate(-1) : navigate('/search')}>
             <SearchIcon />
           </button>
         ) : (

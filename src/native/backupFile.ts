@@ -2,15 +2,14 @@ import { Capacitor } from '@capacitor/core';
 import { suppressLock } from '../services/lockSuppress';
 import { saveToDownloads } from './fileSaver';
 
-/**
- * שומר קובץ גיבוי במכשיר.
- * באפליקציית אנדרואיד: נשמר ישר לתיקיית ההורדות (Download/ניהול כספים) בשם קבוע, ולכן כל גיבוי חדש
- * מחליף את הקודם. בדפדפן: הורדת קובץ רגילה, והדפדפן הוא שמחליט על השם אם כבר קיים קובץ כזה.
- * מחזיר איפה נשמר, להצגה למשתמש.
- */
-export async function saveBackupFile(filename: string, content: string): Promise<'downloads' | 'documents' | 'download'> {
+/** Native backups always use a new name. Older versions of the plugin also receive
+ * a unique name, so neither the Downloads nor Documents fallback overwrites a backup.
+ * Browser downloads cannot confirm that the user actually saved the file. */
+export async function saveBackupFile(filename: string, content: string): Promise<{ location: string; confirmed: boolean }> {
   if (Capacitor.isNativePlatform()) {
-    if (await saveToDownloads(filename, content, 'application/json')) return 'downloads';
+    filename = filename.replace(/\.json$/i, '') + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + crypto.randomUUID() + '.json';
+    const path = await saveToDownloads(filename, content, 'application/json');
+    if (path) return { location: path, confirmed: true };
     const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
     // חלון הרשאה של המערכת מוציא את האפליקציה לרקע לרגע; זו לא עזיבה.
     suppressLock();
@@ -26,7 +25,7 @@ export async function saveBackupFile(filename: string, content: string): Promise
       encoding: Encoding.UTF8,
       recursive: true,
     });
-    return 'documents';
+    return { location: 'Documents/' + filename, confirmed: true };
   }
   suppressLock();
   const blob = new Blob([content], { type: 'application/json' });
@@ -38,5 +37,5 @@ export async function saveBackupFile(filename: string, content: string): Promise
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return 'download';
+  return { location: filename, confirmed: false };
 }

@@ -1,3 +1,5 @@
+import { isValidIsoDate } from '../dates';
+import { MAX_TRANSACTION_AGOROT } from '../money';
 import { choiceKey, parseChoiceKey, type PaymentChoice } from '../payment';
 import { buildTransaction, MAX_COUNTERPARTY_LENGTH, MAX_NOTE_LENGTH } from '../transactionInput';
 import type { Transaction } from '../types';
@@ -47,7 +49,7 @@ export function planRows(
 export function defaultSelected(p: PlannedRow): boolean {
   if (p.row.currency === null) return false;
   if (p.row.cardLumpSum || p.row.pending) return false;
-  return p.match.level === 'none' || p.match.level === 'possible';
+  return p.match.level === 'none' && !!p.row.name.trim();
 }
 
 export function defaultChoice(p: PlannedRow): RowChoice {
@@ -60,6 +62,11 @@ export function defaultChoice(p: PlannedRow): RowChoice {
 
 /** למה שורה מסומנת אינה מוכנה לשמירה, או null אם היא מוכנה. */
 export function rowProblem(p: PlannedRow, choice: RowChoice, categoryIds: ReadonlySet<string>): string | null {
+  if (p.match.level === 'exact') return 'כבר יובאה';
+  if (!isValidIsoDate(p.row.date)) return 'תאריך לא תקין';
+  if (!p.row.name.trim() || p.row.name.length > MAX_COUNTERPARTY_LENGTH) return 'יש לבדוק את שם העסק';
+  if (!Number.isSafeInteger(p.row.amountAgorot) || p.row.amountAgorot <= 0 || p.row.amountAgorot > MAX_TRANSACTION_AGOROT) return 'סכום לא תקין';
+  if (noteOf(p.row).length > MAX_NOTE_LENGTH) return 'ההערה ארוכה מדי';
   if (p.row.currency === null) return 'מטבע שאינו נתמך';
   if (!choice.categoryId || !categoryIds.has(choice.categoryId)) return 'חסרה קטגוריה';
   return null;
@@ -67,7 +74,7 @@ export function rowProblem(p: PlannedRow, choice: RowChoice, categoryIds: Readon
 
 export function noteOf(row: ImportRow): string {
   const parts = [row.details, row.card ? `כרטיס ${row.card}` : '', row.refund ? 'זיכוי' : ''].filter(Boolean);
-  return parts.join(' · ').slice(0, MAX_NOTE_LENGTH);
+  return parts.join(' · ');
 }
 
 /** הופך את השורות המסומנות והמוכנות לפעולות לשמירה. */
@@ -76,10 +83,11 @@ export function buildImportTransactions(
   context: { categories: readonly CategoryOption[]; now: number; businessId?: string; customLabels?: readonly string[] },
 ): Transaction[] {
   const names = new Map(context.categories.map((c) => [c.id, c.name]));
+  const categoryIds = new Set(names.keys());
   const out: Transaction[] = [];
   for (const { planned, choice } of items) {
     const { row } = planned;
-    if (!choice.selected || row.currency === null || !names.has(choice.categoryId)) continue;
+    if (!choice.selected || row.currency === null || rowProblem(planned, choice, categoryIds)) continue;
     const payment: PaymentChoice = parseChoiceKey(choice.paymentKey);
     const shekels = Math.floor(row.amountAgorot / 100);
     const agorot = String(row.amountAgorot % 100).padStart(2, '0');

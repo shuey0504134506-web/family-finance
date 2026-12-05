@@ -3,6 +3,7 @@
  * במקום חלון הדפדפן שבחלק מהמחשבים אינו נפתח. הקבצים שנבחרו נכנסים לשדה כאילו נבחרו רגיל,
  * ולכן כל מסך באפליקציה (ייבוא, שחזור מגיבוי, צירוף תמונה, לוגו) ממשיך לעבוד בלי שינוי.
  */
+import { tr } from '../../../src/i18n/translate';
 import { getLang } from '../../../src/i18n/lang';
 
 const TYPES: Record<string, string> = {
@@ -26,7 +27,7 @@ export function installNativeFilePicker(): void {
       void native
         .pick(input.accept, input.multiple, getLang())
         .then((picked) => {
-          if (picked.length === 0) return;
+          if (picked.length === 0) { window.alert(tr('בחירת הקובץ בוטלה.')); return; }
           const dt = new DataTransfer();
           for (const p of picked) {
             const ext = p.name.split('.').pop()?.toLowerCase() ?? '';
@@ -36,7 +37,10 @@ export function installNativeFilePicker(): void {
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
         })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          const message = String(error);
+          window.alert(tr(message.includes('file-too-large') ? 'הקובץ גדול מדי (עד 60MB).' : message.includes('too-many-files') ? 'אפשר לבחור עד 20 קבצים.' : 'בחירת הקובץ נכשלה. יש לנסות שוב.'));
+        })
         .finally(() => { busy = false; });
     },
     true,

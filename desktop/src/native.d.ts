@@ -5,6 +5,7 @@ declare global {
       read(name: string): Promise<string | null>;
       write(name: string, text: string): Promise<void>;
       remove(name: string): Promise<void>;
+      onCloseRequest(handler: () => Promise<void>): () => void;
       where(): Promise<string>;
     };
     desktopFiles?: {

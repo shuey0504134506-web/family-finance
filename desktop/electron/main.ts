@@ -74,7 +74,8 @@ ipcMain.handle('files:pick', async (e, accept: unknown, multiple: unknown, langu
   const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
   if (res.canceled) return [];
   const out: { name: string; data: Uint8Array }[] = [];
-  for (const file of res.filePaths.slice(0, multiple === true ? 20 : 1)) {
+  if (res.filePaths.length > (multiple === true ? 20 : 1)) throw new Error('too-many-files');
+  for (const file of res.filePaths) {
     const stat = await fs.stat(file);
     if (stat.size > MAX_PICK) throw new Error('file-too-large');
     out.push({ name: path.basename(file), data: new Uint8Array(await fs.readFile(file)) });
@@ -140,8 +141,8 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1360,
     height: 860,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: 480,
+    minHeight: 480,
     backgroundColor: '#f7f3ea',
     title: 'ניהול כספים',
     show: false,
@@ -152,6 +153,30 @@ function createWindow(): void {
       sandbox: true,
       spellcheck: false,
     },
+  });
+  let closeApproved = false;
+  let closePending = false;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let closeRequest = 0;
+  const closeResponse = (event: Electron.IpcMainEvent, request: unknown, saved: unknown) => {
+    if (event.sender !== win.webContents || !closePending || request !== closeRequest) return;
+    clearTimeout(closeTimer);
+    closePending = false;
+    if (saved === true) { closeApproved = true; win.close(); }
+  };
+  ipcMain.on('store:close-response', closeResponse);
+  win.on('closed', () => { clearTimeout(closeTimer); ipcMain.removeListener('store:close-response', closeResponse); });
+  win.on('close', (event) => {
+    if (closeApproved) return;
+    event.preventDefault();
+    if (closePending) return;
+    closePending = true;
+    const request = ++closeRequest;
+    win.webContents.send('store:close-request', request);
+    closeTimer = setTimeout(() => {
+      closePending = false;
+      void dialog.showMessageBox(win, { type: 'warning', message: 'Could not confirm the save. The window remains open. Try again. / לא ניתן לאשר את השמירה. החלון נשאר פתוח. נסו שוב.' });
+    }, 30000);
   });
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {

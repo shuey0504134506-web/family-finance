@@ -232,7 +232,7 @@ function DebtCard({
         </div>
         {confirming ? (
           <div className="delete-confirm" role="alert">
-            <span>למחוק את החוב?</span>
+            <span>{`למחוק את החוב: ${debt.name} · ${formatDisplayDate(debt.date)}?`}</span>
             <button type="button" className="btn btn-danger" onClick={onDelete}>
               כן, למחוק
             </button>
@@ -248,7 +248,7 @@ function DebtCard({
             <button type="button" className="btn btn-secondary" onClick={onEdit}>
               עריכה
             </button>
-            <button type="button" className="btn btn-danger-outline" onClick={() => setConfirming(true)}>
+            <button type="button" className="btn btn-danger-outline" aria-label={`מחיקת חוב: ${debt.name} · ${formatDisplayDate(debt.date)}`} onClick={() => setConfirming(true)}>
               מחיקה
             </button>
           </div>
@@ -298,7 +298,7 @@ function DebtCard({
               <span>{formatDisplayDate(p.date)}</span>
               <span>
                 <Amount agorot={p.amountAgorot} currency={code} />{' '}
-                <button type="button" className="link-btn" aria-label="מחיקת תשלום" onClick={() => removePayment(p.id)}>
+                <button type="button" className="link-btn" aria-label={`מחיקת תשלום: ${debt.name} · ${formatDisplayDate(p.date)} · ${p.amountAgorot / 100}`} onClick={() => removePayment(p.id)}>
                   מחיקה
                 </button>
               </span>
@@ -327,7 +327,7 @@ function DebtCard({
         </form>
       ) : confirming ? (
         <div className="delete-confirm" role="alert">
-          <span>למחוק את החוב והיסטוריית התשלומים שלו?</span>
+          <span>{`למחוק את החוב והיסטוריית התשלומים שלו: ${debt.name} · ${formatDisplayDate(debt.date)}?`}</span>
           <button type="button" className="btn btn-danger" onClick={onDelete}>
             כן, למחוק
           </button>
@@ -352,7 +352,7 @@ function DebtCard({
           <button type="button" className="btn btn-secondary" onClick={onEdit}>
             עריכה
           </button>
-          <button type="button" className="btn btn-danger-outline" onClick={() => setConfirming(true)}>
+          <button type="button" className="btn btn-danger-outline" aria-label={`מחיקת חוב: ${debt.name} · ${formatDisplayDate(debt.date)}`} onClick={() => setConfirming(true)}>
             מחיקה
           </button>
         </div>

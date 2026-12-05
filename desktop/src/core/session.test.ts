@@ -37,6 +37,22 @@ describe('Session', () => {
     expect(b.db.get('users/q/settings/main')?.data.v).toBe(1);
   });
 
+  it('retries a failed vault write and retains the latest data', async () => {
+    const st = memory();
+    const s = new Session(st, opts);
+    const a = await s.createOffline({ email: '', displayName: 'test' }, 'test-password');
+    const original = st.write;
+    let fail = true;
+    st.write = async (n, t) => { if (fail) { fail = false; throw new Error('ENOSPC'); } await original(n, t); };
+    a.db.set('users/test/settings/main', { v: 1 });
+    await expect(a.flush()).rejects.toThrow('ENOSPC');
+    a.db.set('users/test/settings/main', { v: 2 });
+    await a.flush();
+    await a.lock();
+    const reopened = await s.unlock(a.meta.id, 'test-password');
+    expect(reopened.db.get('users/test/settings/main')?.data.v).toBe(2);
+  });
+
   it('חשבון מקוון עוקב אחרי outbox וזה נשמר בקובץ', async () => {
     const st = memory();
     const s = new Session(st, opts);

@@ -35,13 +35,12 @@ export function WideShell({
   const first = loc.pathname.split('/')[1] ?? '';
   const current = parseSpaceKey(first) ?? defaultSpace;
   const key = current.key;
-  // כפתור "חזרה" בכותרת של מסכים פנימיים מחזיר תמיד למסך הראשי של המרחב הנוכחי, ולא למסך הקודם.
+  // List/search/form routes must use their actual history rather than redirecting home.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
+      if (loc.pathname === '/search' || /\/(list|add|edit)\//.test(loc.pathname)) return;
       const btn = (e.target as Element | null)?.closest('.screen-header-row > .icon-btn:first-child');
-      if (!btn) return;
-      // בתוך הגדרה (הגדרות/ניהול): החזרה פותחת את רשימת ההגדרות, ולא את מסך הבית.
-      if (/[?&]s=/.test(window.location.hash)) return;
+      if (!btn || /[?&]s=/.test(window.location.hash)) return;
       e.preventDefault();
       e.stopPropagation();
       navigate(loc.pathname === '/tithes' ? '/household' : `/${key}`);
@@ -116,7 +115,12 @@ export function WideShell({
 
         <nav className="side-nav" aria-label="מסכים">
           {rows.map((r) => (
-            <NavLink key={r.to} to={r.to} end={r.end} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>{r.label}</NavLink>
+            <NavLink key={r.to} to={r.to} end={r.end} onClick={e => {
+              if (r.to === '/search' && (loc.state as { fromSearch?: boolean } | null)?.fromSearch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                navigate(-1);
+              }
+            }} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>{r.label}</NavLink>
           ))}
         </nav>
 

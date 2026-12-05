@@ -27,9 +27,11 @@ const vaultName = (id: string) => `vault-${id}.json`;
 export class WrongPassword extends Error {}
 
 export class Unlocked {
+  private revision = 0;
   private chain: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | null = null;
   lastSync: number | null;
+  onSaveError: (failed: boolean) => void = () => undefined;
   /** התשובות לשאלות השחזור, שמורות רק בתוך הכספת המוצפנת, כדי לרענן שאלות נגזרות בכל כניסה */
   recoveryAnswers: string[] | null = null;
 
@@ -43,26 +45,35 @@ export class Unlocked {
     private readonly debounceMs: number,
   ) {
     this.lastSync = lastSync;
-    db.onChange = () => this.schedule();
+    db.onChange = () => { this.revision++; this.schedule(); };
   }
 
   private schedule(): void {
     if (this.timer) return;
-    this.timer = setTimeout(() => { this.timer = null; void this.flush(); }, this.debounceMs);
+    this.timer = setTimeout(() => { this.timer = null; void this.flush().catch(() => undefined); }, this.debounceMs);
   }
 
   /** כותב את כל המצב לקובץ (מוצפן, בכתיבה אטומית). */
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    this.chain = this.chain.then(async () => {
+    this.chain = this.chain.catch(() => undefined).then(async () => {
       const payload: Payload = { meta: this.meta, db: this.db.state, lastSync: this.lastSync, ...(this.recoveryAnswers ? { recoveryAnswers: this.recoveryAnswers } : {}) };
       this.file = await sealVault(this.file, this.dataKey, JSON.stringify(payload));
       await this.storage.write(vaultName(this.meta.id), JSON.stringify(this.file));
-    });
+      this.onSaveError(false);
+    }).catch((error) => { this.onSaveError(true); throw error; });
     return this.chain;
   }
 
+  async flushLatest(): Promise<void> {
+    // A local edit or sync acknowledgement may arrive while encryption or
+    // disk I/O is in flight; persist again before confirming window close.
+    let revision: number;
+    do { revision = this.revision; await this.flush(); } while (revision !== this.revision);
+  }
+
   async changePassword(newPassword: string): Promise<void> {
+    await this.flushLatest();
     this.file = await changeVaultPassword(this.file, this.dataKey, newPassword);
     await this.flush();
   }
