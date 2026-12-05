@@ -32,7 +32,7 @@ const PAGE = 100;
 
 
 /** התפקידים שמוצגים לתיקון ידני. */
-const EDITABLE_ROLES: ColumnRole[] = ['date', 'description', 'amount', 'debit', 'credit', 'card', 'category', 'details'];
+const EDITABLE_ROLES: ColumnRole[] = ['date', 'description', 'amount', 'debit', 'credit', 'card', 'category', 'details', 'detailsExtra'];
 
 function headerLabels(sheet: Sheet, layout: Layout): string[] {
   const width = Math.max(0, ...sheet.rows.slice(0, 60).map((r) => r.length));

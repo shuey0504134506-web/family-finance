@@ -7,6 +7,7 @@ export type ColumnRole =
   | 'chargeDate'
   | 'description'
   | 'details'
+  | 'detailsExtra'
   | 'amount' // סכום בודד (חיוב בשקלים, או סכום עם סימן)
   | 'txnAmount' // סכום העסקה המקורי (כשיש גם סכום חיוב)
   | 'debit'
@@ -25,6 +26,7 @@ export const ROLE_LABELS: Record<ColumnRole, string> = {
   chargeDate: 'תאריך חיוב',
   description: 'שם בית העסק / תיאור',
   details: 'פרטים נוספים',
+  detailsExtra: 'הערה נוספת',
   amount: 'סכום',
   txnAmount: 'סכום עסקה מקורי',
   debit: 'חובה (הוצאה)',
@@ -66,6 +68,7 @@ const HEADER_RULES: [ColumnRole, RegExp][] = [
   ['date', /^(יום|תאריך)(ה)?(עסקה|רכישה|פעולה)?$|^מועדהעסקה|^date$|^תאריךוזמן/],
   ['description', /^(שם)?ביתה?עסק|^תיאור(ה)?(פעולה|תנועה)?$|^פעולה$|^שםהעסק|^בעלהעסק|^לטובת|^מוטב|^description/],
   ['details', /^(פרטים|פירוטנוסף|הערות|פירוט|פרטיהפעולה|מידענוסף)$/],
+  ['detailsExtra', /^הערה$/],
   ['txnAmount', /^סכוםעסקה|^סכוםמקורי|^סכוםהעסקה/],
   ['amount', /^(סכום)?(ה)?חיוב(בשח|בש|₪)?$|^סכוםחיוב|^סכוםה?חיוב|^סכום(בשח|הפעולה)?$|^שח$|^amount$|^זכותחובה$|^חובהזכות$/],
   ['debit', /^(ב)?חובה(בשח)?$/],
@@ -98,7 +101,13 @@ function buildFromHeader(row: Table[number]): { columns: Partial<Record<ColumnRo
   row.forEach((cell, index) => {
     const text = cleanText(cell as never);
     const role = roleOfHeader(text);
-    if (!role || columns[role] !== undefined) return;
+    if (!role) return;
+    // A bank export may contain both a note and additional information.
+    if (role === 'details' && columns.details !== undefined && columns.detailsExtra === undefined) {
+      columns.detailsExtra = index;
+      return;
+    }
+    if (columns[role] !== undefined) return;
     columns[role] = index;
     if (role === 'amount' && isSignedHeader(text)) signed = true;
   });

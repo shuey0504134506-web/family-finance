@@ -140,3 +140,16 @@ it('extracts only a labelled merchant in a long note, keeps the note and reports
   expect(rows[1]).toMatchObject({name:'',details:'הערה עם תיאור לא חד משמעי'});
   expect(rejected).toMatchObject([{line:4,reason:'תאריך לא תקין'}]);
 });
+
+it('uses the merchant in structured bank card details, retains both notes and keeps the previous import identity', () => {
+  const details = 'מתאריך 05/12/2026 10:20 בכרטיס דביט המסתיים ב-1234 ב- חנות סינתטית';
+  const rows = [
+    ['תאריך','תאריך ערך','תיאור','אסמכתה','חובה','זכות','יתרה בש"ח','הערה','מידע נוסף'],
+    ['05/12/2026','05/12/2026','לאומי דביט','sample-1',20,'',100,'הערה סינתטית',details],
+    ['06/12/2026','06/12/2026','לאומי דביט','sample-2',30,'',70,'','מידע לא חד משמעי'],
+  ];
+  const [parsed] = parseWorkbook([{name:'synthetic bank structure',rows}]).parsed;
+  expect(parsed.rows[0]).toMatchObject({name:'חנות סינתטית',details:'הערה סינתטית · '+details,date:'2026-12-05'});
+  expect(parsed.rows[0].key).toContain('|לאומי דביט|');
+  expect(parsed.rows[1]).toMatchObject({name:'',details:'מידע לא חד משמעי'});
+});

@@ -1544,6 +1544,7 @@ export const EN: Record<string, string> = {
   "ברירות מחדל להוספה": "Defaults for new entries",
   "הסתרת פרטים נוספים": "Hide more details",
   "פרטים נוספים": "More details",
+  "הערה נוספת": "Additional note",
   "יש לבחור מטבע.": "Please choose a currency.",
   "פעולות במטבע אחר נכללות אחרי המרה למטבע הראשי, לפי שער יום הפעולה.": "Entries in another currency are included after conversion to the main currency, at the rate of the entry date.",
   "לא הצלחנו להביא שער המרה. יש לבדוק חיבור לאינטרנט ולנסות שוב.": "Couldn't fetch the exchange rate. Check your connection and try again.",
