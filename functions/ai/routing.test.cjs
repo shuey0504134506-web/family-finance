@@ -55,3 +55,14 @@ test('413 retry produces valid tighter JSON', () => {
   assert.ok(result.length <= 3500);
   assert.match(JSON.parse(result).coverage, /partial/);
 });
+
+test('quota and permission failures block only their provider, not the configured alternative', () => {
+  const { availableCandidate, recordProviderFailure } = require('./routing');
+  for (const status of [429, 401, 403]) {
+    const c = { provider: 'synthetic-' + status, model: 'primary' };
+    recordProviderFailure(c, status, 1000);
+    assert.equal(availableCandidate({...c, model:'other'}, 2000), false);
+    assert.equal(availableCandidate({provider:'synthetic-fallback',model:'other'}, 2000), true);
+    assert.equal(availableCandidate(c, status === 429 ? 61000 : 301000), true);
+  }
+});
