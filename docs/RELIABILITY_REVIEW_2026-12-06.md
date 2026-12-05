@@ -30,3 +30,9 @@ No production deployment, main merge, live account, real financial records, or p
 - Before-fix evidence: three desktop regressions, backup filename regression and import validation/reimport regression failed on baseline (five total). After changes these are included in passing suites.
 - Bundle-size warnings remain in Vite builds. No Android SDK/ADB available; environment is Linux, so Windows installation/upgrade and Android hardware tests remain unverified. No CI results claimed.
 
+
+## Follow-up verification (before publication)
+
+- GitHub Actions [AI platform verification #87](https://github.com/shuey0504134506-web/family-finance/actions/runs/47583877729): all steps passed, including the web build, WebKit localization smoke, Firestore rules emulator, desktop build/tests, provider/security tests and dependency audits.
+- Extended local Chromium smoke passed: retained search filter after reopening, edit-form return to same list, goods-debt creation without amount/payment, distinct accessible delete names, cancel preserves both debts and explicit confirm removes only intended one, backup JSON download and non-destructive restore (original transaction retained, new synthetic transaction added).
+- These are renderer and emulator/rules tests, not hardware accessibility or native installation tests. 

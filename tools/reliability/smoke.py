@@ -2,6 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 from urllib.parse import urlparse
 import mimetypes
+import json
 import argparse
 parser=argparse.ArgumentParser(description="Offline synthetic Chromium smoke test (desktop renderer, not native Electron).")
 parser.add_argument("--chromium", required=True)
@@ -57,6 +58,7 @@ with sync_playwright() as p:
  print('IMPORT DONE',page.locator('body').inner_text()[-600:],flush=True)
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
+ page.get_by_role('group',name='סוג פעולה').get_by_role('button',name='הוצאות').click()
  page.wait_for_timeout(500)
  print('SEARCH',page.locator('body').inner_text()[-1400:],flush=True)
  page.locator('ul[aria-label="תוצאות חיפוש"] button').first.click()
@@ -66,6 +68,7 @@ with sync_playwright() as p:
  page.locator('.screen-header-row button[aria-label=חיפוש]').click()
  page.wait_for_timeout(200)
  assert page.locator('#search-text').input_value()=='Synthetic Merchant'
+ assert page.get_by_role('group',name='סוג פעולה').get_by_role('button',name='הוצאות').get_attribute('aria-pressed')=='true'
  page.go_back()
  page.wait_for_timeout(200)
  print('BACK',page.url,flush=True)
@@ -76,8 +79,29 @@ with sync_playwright() as p:
  page.locator('.txc.is-highlight').wait_for(state="hidden", timeout=6500)
  print('HIGHLIGHT AFTER',page.locator('.txc.is-highlight').count(),flush=True)
  assert page.locator('.txc.is-highlight').count()==0
+ list_url=page.url
+ page.get_by_role('button',name='עריכה: Synthetic Merchant',exact=False).click()
+ page.get_by_role('button',name='חזרה',exact=True).click()
+ assert page.url==list_url
  page.get_by_role('button',name='חזרה',exact=True).click()
  assert page.locator('#search-text').input_value()=='Synthetic Merchant'
+ page.get_by_role('link',name='חובות',exact=True).click()
+ for name in ['Synthetic debt A','Synthetic debt B']:
+  page.get_by_role('button',name='הוספת חוב').click()
+  page.get_by_role('button',name='מצרכים / חפצים').click()
+  page.get_by_label('למי אני חייב').fill(name)
+  page.locator('#debt-note').fill('Synthetic borrowed item')
+  page.get_by_role('button',name='שמירה',exact=True).click()
+ first_debt=page.get_by_role('button',name='מחיקת חוב: Synthetic debt A',exact=False)
+ second_debt=page.get_by_role('button',name='מחיקת חוב: Synthetic debt B',exact=False)
+ assert first_debt.count()==1 and second_debt.count()==1
+ first_debt.click()
+ assert 'Synthetic debt A' in page.locator('.delete-confirm').inner_text()
+ page.locator('.delete-confirm').get_by_role('button',name='ביטול').click()
+ assert first_debt.count()==1 and second_debt.count()==1
+ first_debt.click()
+ page.locator('.delete-confirm').get_by_role('button',name='כן, למחוק').click()
+ assert first_debt.count()==0 and second_debt.count()==1
  page.get_by_role('link',name='עזרה',exact=True).click()
  page.locator('#help-search').fill('budget')
  page.wait_for_timeout(200)
@@ -93,11 +117,26 @@ with sync_playwright() as p:
  assert '04/12' in result.inner_text()
  assert 'אסמכתא 123' in result.inner_text()
  page.get_by_role('link',name='הגדרות',exact=True).click()
+ page.get_by_role('button',name='ניהול האפליקציה').click()
+ with page.expect_download() as pending_download:
+  page.get_by_role('button',name='הורדת גיבוי מלא (JSON)').click()
+ backup=json.loads(Path(pending_download.value.path()).read_text())
+ original=next(t for t in backup['data']['householdTransactions'] if t['counterparty']=='Synthetic Merchant')
+ backup['data']['householdTransactions']=[dict(original,counterparty='Should not overwrite'),dict(original,id='synthetic-restore-new',counterparty='Restored Synthetic')]
+ page.locator('input[type=file][accept*="json"]').set_input_files({'name':'synthetic-backup.json','mimeType':'application/json','buffer':json.dumps(backup).encode()})
+ page.get_by_role('button',name='שחזור',exact=True).click()
+ assert 'השחזור הושלם' in page.locator('main').inner_text()
+ page.get_by_role('link',name='חיפוש',exact=True).click()
+ page.locator('#search-text').fill('Synthetic Merchant')
+ assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
+ page.locator('#search-text').fill('Restored Synthetic')
+ assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
+ page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='שפה ומטבע').click()
  page.locator('#app-lang').select_option('en')
  page.get_by_role('link',name='Help',exact=True).click()
  assert page.locator('html').get_attribute('dir')=='ltr'
  page.locator('#help-search').fill('budget')
  assert 'budget' in page.locator('main').inner_text().lower()
- print('PASS IMPORT, SEARCH BACK, HIGHLIGHT, HELP, REOPEN, ENGLISH HELP',flush=True)
+ print('PASS IMPORT, SEARCH BACK, FILTER, EDIT BACK, HIGHLIGHT, DEBT CANCEL/DELETE, BACKUP/RESTORE, HELP, REOPEN, ENGLISH HELP',flush=True)
  b.close()
