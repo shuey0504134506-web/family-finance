@@ -21,8 +21,8 @@ export function AutoBackupHost() {
       running.current = true;
       try {
         const { backup } = await exportAllData(user.uid);
-        await saveBackupFile(AUTO_BACKUP_FILENAME, JSON.stringify(backup, null, 2));
-        writeAutoBackup(user.uid, { enabled: true, lastAt: Date.now() });
+        const result = await saveBackupFile(AUTO_BACKUP_FILENAME, JSON.stringify(backup, null, 2));
+        writeAutoBackup(user.uid, { ...readAutoBackup(user.uid), lastAt: Date.now(), ...result });
       } catch {
         reportFailure('הגיבוי האוטומטי לא הצליח. אפשר להוריד גיבוי ידני בהגדרות, בחלק "ניהול נתונים", ולנסות שוב מאוחר יותר.');
         failed.current = true; // לא מציפים בהודעות: ננסה שוב בפתיחה הבאה של האפליקציה

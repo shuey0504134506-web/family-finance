@@ -21,7 +21,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * שמירת קובץ ישר לתיקיית ההורדות של הטלפון (Download/ניהול כספים), בלי חלון שיתוף ובלי הרשאות.
- * קובץ באותו שם מחליף את הקודם, כך שגיבוי אוטומטי תמיד נשאר קובץ אחד עדכני.
+ * קובץ חדש נשמר בלי למחוק עותק קודם.
  */
 @CapacitorPlugin(name = "FileSaver")
 public class FileSaverPlugin extends Plugin {
@@ -47,7 +47,7 @@ public class FileSaverPlugin extends Plugin {
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveWithMediaStore(name, mime, bytes);
+                name = saveWithMediaStore(name, mime, bytes);
             } else {
                 File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
                 if (!dir.exists() && !dir.mkdirs()) {
@@ -66,20 +66,12 @@ public class FileSaverPlugin extends Plugin {
         }
     }
 
-    private void saveWithMediaStore(String name, String mime, byte[] bytes) throws Exception {
+    private String saveWithMediaStore(String name, String mime, byte[] bytes) throws Exception {
         ContentResolver resolver = getContext().getContentResolver();
         Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
         String relative = Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER;
-        try {
-            // מוחקים עותק קודם של האפליקציה באותו שם, כדי שלא יצטברו "(1)", "(2)"
-            resolver.delete(
-                collection,
-                MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
-                new String[] { name, relative + "/" }
-            );
-        } catch (Exception ignored) {
-            // קובץ שאינו שלנו (אחרי התקנה מחדש): נשמר לצידו
-        }
+        // Never delete a previous export before the new one is durably written.
+        // MediaStore assigns a different display name if one already exists.
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
@@ -87,12 +79,23 @@ public class FileSaverPlugin extends Plugin {
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = resolver.insert(collection, values);
         if (uri == null) throw new Exception("insert-failed");
-        try (OutputStream out = resolver.openOutputStream(uri)) {
-            if (out == null) throw new Exception("no-stream");
-            out.write(bytes);
+        try {
+            android.os.ParcelFileDescriptor fd = resolver.openFileDescriptor(uri, "w");
+            if (fd == null) throw new Exception("no-stream");
+            try (FileOutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
+                out.write(bytes);
+                out.getFD().sync();
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (resolver.update(uri, done, null, null) != 1) throw new Exception("publish-failed");
+            try (android.database.Cursor cursor = resolver.query(uri, new String[] { MediaStore.MediaColumns.DISPLAY_NAME }, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) return cursor.getString(0);
+            }
+            return name;
+        } catch (Exception failure) {
+            try { resolver.delete(uri, null, null); } catch (Exception ignored) {}
+            throw failure;
         }
-        ContentValues done = new ContentValues();
-        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        resolver.update(uri, done, null, null);
     }
 }
