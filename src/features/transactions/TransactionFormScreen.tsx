@@ -680,6 +680,7 @@ function TransactionForm({
             </div>
           )}
 
+          <p className="muted small">{`הפעולה תישמר ב: ${nameOf(space)}`}</p>
           <button type="submit" className="btn btn-primary" disabled={finishing}>
             {existing ? 'שמירת שינויים' : 'שמירה'}
           </button>

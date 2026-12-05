@@ -3,7 +3,6 @@ import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Field } from '../../components/Field';
-import { describeError } from '../../services/authErrors';
 import { requestPasswordReset } from '../../services/authService';
 import { isValidEmail } from './validation';
 import { Icon } from '../../components/Icon';
@@ -36,10 +35,9 @@ export function ForgotPasswordScreen() {
       await requestPasswordReset(email);
       setSent(true);
     } catch (caught) {
-      const code = (caught as { code?: string }).code;
-      // לא מגלים אם קיים חשבון עם הכתובת הזאת (מונע ניחוש כתובות).
-      if (code === 'auth/user-not-found') setSent(true);
-      else setError(describeError(caught));
+      // A failed request is not a success; avoid exposing account existence.
+      void caught;
+      setError('לא הצלחנו להשלים את בקשת האיפוס. יש לבדוק את הכתובת ולנסות שוב.');
     } finally {
       submitting.current = false;
       setBusy(false);

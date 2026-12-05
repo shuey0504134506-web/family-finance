@@ -419,21 +419,6 @@ export function HomeScreen() {
           />
         )}
 
-        {!loading && !monthError && month.status !== "future" && (
-          <SpendingCard
-            key={`${space.key}|${month.selected}`}
-            scope={scope}
-            businessId={space.businessId}
-            selected={month.selected}
-            monthItems={activeItems}
-            prevItems={prevScopeItems}
-            prevStageItems={prevStageScopeItems}
-            previousLoading={previousLoading}
-            previousError={Boolean(previousError)}
-            onOpenBreakdown={() => navigate(`/${space.key}/budget`)}
-          />
-        )}
-
         {!loading && !monthError && recent.length > 0 && (
           <section className="card recent-card" aria-labelledby="recent-title">
             <h2 id="recent-title" className="recent-title">
@@ -466,6 +451,24 @@ export function HomeScreen() {
               ))}
             </ul>
           </section>
+        )}
+
+        {!loading && !monthError && month.status !== "future" && (
+          <details className="home-comparison" open>
+            <summary className="card">השוואת הוצאות</summary>
+          <SpendingCard
+            key={`${space.key}|${month.selected}`}
+            scope={scope}
+            businessId={space.businessId}
+            selected={month.selected}
+            monthItems={activeItems}
+            prevItems={prevScopeItems}
+            prevStageItems={prevStageScopeItems}
+            previousLoading={previousLoading}
+            previousError={Boolean(previousError)}
+            onOpenBreakdown={() => navigate(`/${space.key}/budget`)}
+          />
+          </details>
         )}
 
         {month.status === "current" && (

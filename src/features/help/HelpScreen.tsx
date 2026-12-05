@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRevealOpen } from '../../hooks/useRevealOpen';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { translateText } from '../../i18n/translate';
 import { fuzzyMatchAll } from '../../domain/fuzzy';
 import { FAQ, SAVINGS, TIPS, type HelpItem } from './helpContent';
 import { WalkthroughPlayer } from './WalkthroughPlayer';
@@ -112,9 +113,12 @@ function kindOf(content: HelpContent, id: string): string | undefined {
  */
 export function searchHelp(content: HelpContent, q: string): HelpItem[] {
   const all = [...content.faq, ...content.tips, ...content.savings];
+  q = q.toLowerCase();
+  const title = (i: HelpItem) => (i.title + " " + translateText(i.title, true)).toLowerCase();
+  const allText = (i: HelpItem) => title(i) + " " + (i.body + " " + translateText(i.body, true)).toLowerCase();
   const words = q.split(/\s+/).filter(Boolean);
-  const exact = all.filter((i) => words.every((w) => i.title.includes(w) || i.body.includes(w)));
-  const pool = exact.length > 0 ? exact : all.filter((i) => fuzzyMatchAll(`${i.title} ${i.body}`, q));
-  const inTitle = (i: HelpItem) => (words.every((w) => i.title.includes(w)) || fuzzyMatchAll(i.title, q) ? 0 : 1);
+  const exact = all.filter((i) => words.every((w) => allText(i).includes(w)));
+  const pool = exact.length > 0 ? exact : all.filter((i) => fuzzyMatchAll(allText(i), q));
+  const inTitle = (i: HelpItem) => (words.every((w) => title(i).includes(w)) || fuzzyMatchAll(title(i), q) ? 0 : 1);
   return [...pool].sort((a, b) => inTitle(a) - inTitle(b));
 }
