@@ -64,3 +64,22 @@ describe('בניית פעולות', () => {
     expect(t).toMatchObject({ type: 'income', note: 'כרטיס 1234 · זיכוי' });
   });
 });
+
+describe('safe review', () => {
+  it('keeps the source ID and saves edited merchant and ISO date', () => {
+    const original = row({ details: 'מקור: בדיקה' });
+    const [p] = planRows([{ ...original, name: 'חנות בדיקה', date: '2026-05-10' }], 'household', [], cats);
+    const [old] = planRows([original], 'household', [], cats);
+    expect(p!.id).toBe(old!.id);
+    const [t] = buildImportTransactions([{ planned: p!, choice: { ...defaultChoice(p!), categoryId: 'food', selected: true } }], { categories: cats, now: 1 });
+    expect(t).toMatchObject({ counterparty: 'חנות בדיקה', date: '2026-05-10', yearMonth: '2026-05', note: 'מקור: בדיקה · כרטיס 1234' });
+  });
+  it('rejects an invalid date and prevents reimport from overwriting an existing ID', () => {
+    const [p] = planRows([row({ date: '' })], 'household', [], cats);
+    const choice = { ...defaultChoice(p!), categoryId: 'food', selected: true };
+    expect(rowProblem(p!, choice, new Set(['food']))).toBeTruthy();
+    expect(buildImportTransactions([{ planned: p!, choice }], { categories: cats, now: 1 })).toEqual([]);
+    const [existing] = planRows([row()], 'household', [{ ...history[0]!, id: p!.id }], cats);
+    expect(buildImportTransactions([{ planned: existing!, choice }], { categories: cats, now: 1 })).toEqual([]);
+  });
+});

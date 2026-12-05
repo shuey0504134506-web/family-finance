@@ -129,3 +129,14 @@ describe('isCardLumpSum', () => {
     ['משכורת', false],
   ])('%s', (name, expected) => expect(isCardLumpSum(name)).toBe(expected));
 });
+
+it('extracts only a labelled merchant in a long note, keeps the note and reports invalid rows', async () => {
+  const { parseSheet } = await import('./parse');
+  const note = 'פעולה דיגיטלית; שם בית העסק: חנות בדיקה; מספר אסמכתא 12345';
+  const sheet = {name:'synthetic',rows:[['תאריך','חובה','הערות'],['05/12/2026',20,note],['06/12/2026',25,'הערה עם תיאור לא חד משמעי'],['31/02/2026',30,'בדיקה']]};
+  const rejected: import('./parse').RejectedImportRow[] = [];
+  const rows = parseSheet(sheet, detectLayout(sheet.rows)!, rejected);
+  expect(rows[0]).toMatchObject({name:'חנות בדיקה',details:note,date:'2026-12-05'});
+  expect(rows[1]).toMatchObject({name:'',details:'הערה עם תיאור לא חד משמעי'});
+  expect(rejected).toMatchObject([{line:4,reason:'תאריך לא תקין'}]);
+});

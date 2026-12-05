@@ -78,7 +78,8 @@ function textAt(row: Cell[], col: number | undefined): string {
 }
 
 /** שורות הפעולות של גיליון אחד לפי פריסה. שורות שאינן פעולה (סיכומים, כותרות חוזרות) מדולגות. */
-export function parseSheet(sheet: Sheet, layout: Layout): ImportRow[] {
+export interface RejectedImportRow { sheet: string; line: number; reason: string }
+export function parseSheet(sheet: Sheet, layout: Layout, rejected: RejectedImportRow[] = []): ImportRow[] {
   const out: ImportRow[] = [];
   const seen = new Map<string, number>();
   const { columns } = layout;
@@ -87,9 +88,20 @@ export function parseSheet(sheet: Sheet, layout: Layout): ImportRow[] {
   for (let i = layout.headerRow + 1; i < sheet.rows.length; i++) {
     const row = sheet.rows[i]!;
     const date = parseDateCell(get(row, columns.date));
-    if (!date) continue;
+    const rawDate = get(row, columns.date);
+    const rawDetails = get(row, columns.details);
+    const rawNote = typeof rawDetails === 'string' ? rawDetails : textAt(row, columns.details);
+    const hasMoney = [columns.amount, columns.txnAmount, columns.debit, columns.credit].some(c => parseAmountAgorot(get(row, c)) !== null);
+    if (!date) {
+      if (hasMoney && cleanText(rawDate)) rejected.push({ sheet: sheet.name, line: i + 1, reason: 'תאריך לא תקין' });
+      else if (hasMoney && rawNote.trim()) rejected.push({ sheet: sheet.name, line: i + 1, reason: 'תאריך חסר' });
+      continue;
+    }
 
-    const name = textAt(row, columns.description);
+    // Only use an explicitly labelled merchant in a note. Otherwise leave it
+    // empty for human review instead of inventing a business name.
+    const labelled = /(?:^|[;|\n])\s*(?:שם (?:בית )?העסק|בית עסק|merchant)\s*[:=]\s*([^;|\n]+)/i.exec(rawNote)?.[1]?.trim();
+    const name = textAt(row, columns.description) || (labelled && labelled.length <= 120 ? labelled : '');
     const typeText = textAt(row, columns.type);
 
     // סכום ומטבע
@@ -120,13 +132,15 @@ export function parseSheet(sheet: Sheet, layout: Layout): ImportRow[] {
         }
       }
     }
-    if (signed === null || signed === 0) continue;
-    if (!name && !textAt(row, columns.details)) continue;
+    if (signed === null || signed === 0) {
+      rejected.push({ sheet: sheet.name, line: i + 1, reason: 'סכום לא תקין' });
+      continue;
+    }
 
     const type: TransactionType = signed < 0 ? 'expense' : 'income';
-    const details = [textAt(row, columns.details), foreignNote].filter(Boolean).join(' · ');
+    const details = [rawNote, foreignNote].filter(Boolean).join(' · ');
     const card = textAt(row, columns.card).replace(/\D/g, '').slice(-4);
-    const baseKey = [date, Math.abs(signed), currency ?? '?', stableText(name), card, stableText(textAt(row, columns.reference))].join('|');
+    const baseKey = [date, Math.abs(signed), currency ?? '?', stableText(name || rawNote), card, stableText(textAt(row, columns.reference))].join('|');
     const occurrence = (seen.get(baseKey) ?? 0) + 1;
     seen.set(baseKey, occurrence);
 

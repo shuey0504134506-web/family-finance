@@ -3,10 +3,11 @@ import { suppressLock } from '../../services/lockSuppress';
 import { Link } from 'react-router-dom';
 import { Amount } from '../../components/Amount';
 import { ScreenHeader } from '../../components/ScreenHeader';
-import { formatDisplayDate, todayIso } from '../../domain/dates';
+import { formatDisplayDate } from '../../domain/dates';
+import { importedTransactionId } from '../../domain/import/ids';
 import { normalizeName } from '../../domain/import/match';
 import { detectLayout, ROLE_LABELS, withColumn, type ColumnRole, type Layout } from '../../domain/import/layout';
-import { parseSheet, type ImportRow } from '../../domain/import/parse';
+import { parseSheet, type ImportRow, type RejectedImportRow } from '../../domain/import/parse';
 import { buildImportTransactions, defaultChoice, planRows, rowProblem, type PlannedRow, type RowChoice } from '../../domain/import/plan';
 import type { Sheet } from '../../domain/import/text';
 import { choiceKey, choiceText, choicesFor } from '../../domain/payment';
@@ -27,12 +28,8 @@ import { useSpaces } from '../spaces/SpacesContext';
 import { useSyncNotice } from '../sync/SyncNotice';
 
 const PAGE = 100;
-const HISTORY_DAYS = 540;
 
-function shiftDays(iso: string, days: number): string {
-  const d = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + days));
-  return d.toISOString().slice(0, 10);
-}
+
 
 /** התפקידים שמוצגים לתיקון ידני. */
 const EDITABLE_ROLES: ColumnRole[] = ['date', 'description', 'amount', 'debit', 'credit', 'card', 'category', 'details'];
@@ -46,7 +43,7 @@ function headerLabels(sheet: Sheet, layout: Layout): string[] {
   });
 }
 
-type Filter = 'all' | 'new' | 'dups' | 'nocat';
+type Filter = 'all' | 'new' | 'dups' | 'nocat' | 'rejected';
 
 export function ImportScreen() {
   const { user } = useReadyAuth();
@@ -65,6 +62,7 @@ export function ImportScreen() {
   const [busy, setBusy] = useState(false);
   const [existing, setExisting] = useState<ExistingForImport | null>(null);
   const [existingFailed, setExistingFailed] = useState(false);
+  const [edits, setEdits] = useState<Record<string, Partial<Pick<ImportRow, 'date' | 'name'>>>>({});
   const [choices, setChoices] = useState<Record<string, Partial<RowChoice>>>({});
   const [filter, setFilter] = useState<Filter>('all');
   const [shown, setShown] = useState(PAGE);
@@ -79,16 +77,19 @@ export function ImportScreen() {
     () =>
       sheets.map((sheet) => {
         const layout = overrides[sheet.name] ?? detectLayout(sheet.rows);
-        return { sheet, layout, rows: layout ? parseSheet(sheet, layout) : ([] as ImportRow[]) };
+        const rejected: RejectedImportRow[] = [];
+        return { sheet, layout, rows: layout ? parseSheet(sheet, layout, rejected) : ([] as ImportRow[]), rejected };
       }),
     [sheets, overrides],
   );
-  const rows = useMemo(() => analyzed.flatMap((a) => a.rows), [analyzed]);
+  const sourceRows = useMemo(() => analyzed.flatMap((a) => a.rows), [analyzed]);
+  const rows = useMemo(() => sourceRows.map(row => ({ ...row, ...edits[importedTransactionId(space.key, row.key)] })), [sourceRows, edits, space.key]);
+  const rejected = analyzed.flatMap(a => a.rejected);
   const range = useMemo(() => {
-    if (rows.length === 0) return null;
-    const dates = rows.map((r) => r.date).sort();
+    if (sourceRows.length === 0) return null;
+    const dates = sourceRows.map((r) => r.date).sort();
     return { min: dates[0]!, max: dates[dates.length - 1]! };
-  }, [rows]);
+  }, [sourceRows]);
 
   // הפעולות הקיימות: להשוואת כפילויות וללמידת קטגוריות
   useEffect(() => {
@@ -96,8 +97,8 @@ export function ImportScreen() {
     let cancelled = false;
     setExisting(null);
     setExistingFailed(false);
-    const from = [shiftDays(range.min, -10), shiftDays(todayIso(), -HISTORY_DAYS)].sort()[0]!;
-    const to = shiftDays(range.max, 10);
+    const from = '1990-01-01';
+    const to = '2100-12-31';
     loadExistingForImport(user.uid, space, from, to)
       .then((list) => !cancelled && setExisting(list))
       .catch(() => {
@@ -123,7 +124,7 @@ export function ImportScreen() {
     let dups = 0;
     for (const p of planned) {
       const c = { ...defaultChoice(p), ...choices[p.id] };
-      if (p.match.level === 'exact' || p.match.level === 'likely') dups++;
+      if (p.match.level !== 'none') dups++;
       if (!c.selected) continue;
       selected++;
       if (rowProblem(p, c, categoryIds)) missing++;
@@ -135,12 +136,13 @@ export function ImportScreen() {
   const visible = useMemo(() => {
     return planned.filter((p) => {
       const c = { ...defaultChoice(p), ...choices[p.id] };
-      if (filter === 'new') return p.match.level === 'none' || p.match.level === 'possible';
+      if (filter === 'new') return p.match.level === 'none' && !rowProblem(p, c, categoryIds);
+      if (filter === 'rejected') return !!rowProblem(p, c, categoryIds);
       if (filter === 'dups') return p.match.level === 'exact' || p.match.level === 'likely' || p.match.level === 'possible';
       if (filter === 'nocat') return !c.categoryId && p.row.currency !== null;
       return true;
     });
-  }, [planned, choices, filter]);
+  }, [planned, choices, filter, categoryIds]);
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
@@ -151,6 +153,7 @@ export function ImportScreen() {
       setSheets(read);
       setOverrides({});
       setChoices({});
+      setEdits({});
       setFilter('all');
       setShown(PAGE);
       setFileName(file.name);
@@ -199,6 +202,7 @@ export function ImportScreen() {
   };
 
   const onImport = async () => {
+    if (existingFailed || stats.missing > 0) return;
     const items = planned.map((p) => ({ planned: p, choice: choiceOf(p) })).filter(({ planned: p, choice }) => choice.selected && !rowProblem(p, choice, categoryIds));
     const transactions = buildImportTransactions(items, { categories: catOptions, now: Date.now(), businessId: space.scope === 'business' ? space.businessId : undefined });
     if (transactions.length === 0) return;
@@ -220,6 +224,7 @@ export function ImportScreen() {
     setSheets([]);
     setOverrides({});
     setChoices({});
+      setEdits({});
     setResult(null);
     setError('');
     setExisting(null);
@@ -317,6 +322,10 @@ export function ImportScreen() {
           </div>
         ) : null}
 
+        {rejected.length > 0 && <details className="card" open>
+          <summary>{`שורות שנדחו (${rejected.length})`}</summary>
+          <ul>{rejected.map(r => <li key={r.sheet + ':' + r.line}>{r.sheet} · {r.line}: {r.reason}</li>)}</ul>
+        </details>}
         {rows.length === 0 ? null : existing === null ? (
           <div className="card notice-card" role="status">בודק מול הפעולות הקיימות…</div>
         ) : (
@@ -326,16 +335,16 @@ export function ImportScreen() {
 
             <div className="imp-tools card">
               <div className="imp-tabs" role="tablist" aria-label="סינון שורות">
-                {([['all', `הכול (${planned.length})`], ['new', 'חדשות'], ['dups', `קיימות (${stats.dups})`], ['nocat', 'ללא קטגוריה']] as [Filter, string][]).map(([key, label]) => (
+                {([['all', `הכול (${planned.length})`], ['new', 'חדשות'], ['dups', `חשודות בכפילות (${stats.dups})`], ['rejected', 'נדחו / לבדיקה'], ['nocat', 'ללא קטגוריה']] as [Filter, string][]).map(([key, label]) => (
                   <button key={key} type="button" role="tab" aria-selected={filter === key} className={`imp-tab${filter === key ? ' active' : ''}`} onClick={() => { setFilter(key); setShown(PAGE); }}>
                     {label}
                   </button>
                 ))}
               </div>
               <div className="imp-bulk">
-                <button type="button" className="link-btn" onClick={() => bulk((p, c) => c.selected || p.row.currency !== null)}>סימון הכול</button>
+                <button type="button" className="link-btn" onClick={() => bulk((p, c) => c.selected || (p.match.level === 'none' && !rowProblem(p, c, categoryIds)))}>סימון הכול</button>
                 <button type="button" className="link-btn" onClick={() => bulk(() => false)}>ניקוי</button>
-                <button type="button" className="link-btn" onClick={() => bulk((p) => p.match.level === 'none' || p.match.level === 'possible')}>רק חדשות</button>
+                <button type="button" className="link-btn" onClick={() => bulk((p, c) => p.match.level === 'none' && !rowProblem(p, c, categoryIds))}>רק חדשות</button>
               </div>
               {(['expense', 'income'] as const).map((type) => {
                 const missing = planned.filter((p) => p.row.type === type && !choiceOf(p).categoryId).length;
@@ -364,6 +373,10 @@ export function ImportScreen() {
                   onSelect={(selected) => patch(p.id, { selected })}
                   onCategory={(id) => setCategory(p, id)}
                   onPayment={(paymentKey) => patch(p.id, { paymentKey })}
+                  onEdit={(change) => {
+                    setEdits(prev => ({ ...prev, [p.id]: { ...prev[p.id], ...change } }));
+                    patch(p.id, { selected: false });
+                  }}
                 />
               ))}
             </ul>
@@ -375,9 +388,9 @@ export function ImportScreen() {
             {visible.length === 0 ? <div className="card notice-card">אין שורות להצגה בסינון הזה.</div> : null}
 
             <div className="imp-footer">
-              {stats.missing > 0 ? <div className="imp-warn" role="status">{`${stats.missing} שורות מסומנות חסרות קטגוריה ולא ייובאו`}</div> : null}
+              {stats.missing > 0 ? <div className="imp-warn" role="status">{`${stats.missing} שורות מסומנות דורשות תיקון לפני הייבוא`}</div> : null}
               {error ? <div className="field-error" role="alert">{error}</div> : null}
-              <button type="button" className="btn btn-primary" disabled={busy || stats.ready === 0} onClick={() => void onImport()}>
+              <button type="button" className="btn btn-primary" disabled={busy || existingFailed || stats.missing > 0 || stats.ready === 0} onClick={() => void onImport()}>
                 {busy ? 'שומר…' : `ייבוא ${stats.ready} פעולות`}
               </button>
             </div>
@@ -399,6 +412,7 @@ function ImportRowItem({
   onSelect,
   onCategory,
   onPayment,
+  onEdit,
 }: {
   planned: PlannedRow;
   choice: RowChoice;
@@ -408,6 +422,7 @@ function ImportRowItem({
   onSelect: (selected: boolean) => void;
   onCategory: (id: string) => void;
   onPayment: (key: string) => void;
+  onEdit: (change: Partial<Pick<ImportRow, 'date' | 'name'>>) => void;
 }) {
   const { row, match } = planned;
   const level = match.level;
@@ -420,15 +435,18 @@ function ImportRowItem({
   const mark = choice.selected && problem ? 'incomplete' : choice.selected ? 'on' : 'off';
   return (
     <li className={`imp-row imp-${mark}`}>
-      <input type="checkbox" className="imp-check" checked={choice.selected} disabled={row.currency === null} onChange={(e) => onSelect(e.target.checked)} aria-label={`ייבוא ${row.name || 'שורה'}`} />
+      <input type="checkbox" className="imp-check" checked={choice.selected} disabled={row.currency === null || level === 'exact'} onChange={(e) => onSelect(e.target.checked)} aria-label={`ייבוא ${row.name || 'שורה'}`} />
       <div className="imp-main">
         <div className="imp-line">
-          <span className="imp-name">{row.name || 'ללא שם'}</span>
+          <input className="input imp-name" aria-label="שם העסק" value={row.name} maxLength={120} onChange={e => onEdit({ name: e.target.value })} />
           <Amount agorot={row.amountAgorot} className={row.type === 'income' ? 'tone-income' : 'tone-expense'} currency={row.currency ?? undefined} />
         </div>
         <div className="imp-meta muted small">
           {[formatDisplayDate(row.date), row.card ? `כרטיס ${row.card}` : '', row.issuerCategory].filter(Boolean).join(' · ')}
         </div>
+        <label className="imp-col-field"><span>תאריך העסקה</span><input className="input" type="date" value={row.date} onChange={e => onEdit({ date: e.target.value })} /></label>
+        {row.details && <p className="muted small">{row.details}</p>}
+        {problem && <p className="field-error">{problem}</p>}
         {flags.length > 0 || level !== 'none' ? (
           <div className="imp-badges">
             {level !== 'none' ? <span className={`imp-badge imp-badge-${level}`}>{`${MATCH_TEXT[level]}${level === 'exact' ? '' : ` · ${Math.round(match.probability * 100)}%`}`}</span> : null}
