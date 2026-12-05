@@ -18,6 +18,7 @@ export interface UiState {
   needsPasswordSync: boolean;
   online: boolean;
   recoveryQuestions: RecoveryQuestion[] | null;
+  saveFailed: boolean;
 }
 
 export interface NewAccount { email: string; firstName: string; lastName: string; privacyAccepted: boolean }
@@ -28,7 +29,7 @@ const toUser = (m: AccountMeta): User => ({ uid: m.uid, email: m.email || null, 
 const isBadCredential = (e: unknown) => /invalid-credential|wrong-password|invalid-login/.test((e as { code?: string })?.code ?? '');
 
 export class Controller {
-  private state: UiState = { phase: 'booting', accounts: [], me: null, sync: { kind: 'local' }, needsPasswordSync: false, online: true, recoveryQuestions: null };
+  private state: UiState = { phase: 'booting', accounts: [], me: null, sync: { kind: 'local' }, needsPasswordSync: false, online: true, recoveryQuestions: null, saveFailed: false };
   private listeners = new Set<() => void>();
   private session: Session;
   private cur: Unlocked | null = null;
@@ -126,9 +127,11 @@ export class Controller {
 
   private async enter(u: Unlocked, password: string, awaitPull = false): Promise<void> {
     this.cur = u;
+    u.onSaveError = (saveFailed) => this.set({ saveFailed });
+    this.set({ saveFailed: false });
     this.password = password;
     setActiveDb(u.db);
-    this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'idle', pending: u.db.pendingPaths().length, lastSync: u.lastSync } : { kind: 'local' } });
+    this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'offline', pending: u.db.pendingPaths().length, lastSync: u.lastSync } : { kind: 'local' } });
     if (u.meta.kind === 'online') {
       if (awaitPull) {
         try { await this.connectCloud(true); } catch (e) { await this.logout(); await this.session.remove(u.meta.id); this.set({ accounts: await this.session.list() }); throw e; }
@@ -188,7 +191,7 @@ export class Controller {
       if (waitFirstPull) throw e;
       return;
     }
-    const engine = new SyncEngine(u.db, this.cloud.store(), u.meta.uid, u.lastSync, (at) => { u.lastSync = at; void u.flush(); });
+    const engine = new SyncEngine(u.db, this.cloud.store(), u.meta.uid, u.lastSync, (at) => { u.lastSync = at; void u.flush().catch(() => undefined); });
     this.engine = engine;
     this.offEngine = engine.onStatus((s) => this.set({ sync: s }));
     if (waitFirstPull) {
@@ -212,24 +215,29 @@ export class Controller {
 
   /** שמירה מיידית של הקובץ (לפני סגירה) */
   async flushNow(): Promise<void> {
-    await this.cur?.flush();
+    await this.cur?.flushLatest();
   }
 
   async syncNow(): Promise<void> {
     await this.connecting;
+    if (!this.engine && this.isOnline() && this.cur?.meta.kind === 'online' && !this.state.needsPasswordSync) {
+      this.connecting = this.connectCloud().catch(() => undefined);
+      await this.connecting;
+    }
     await this.engine?.syncNow();
   }
 
   async logout(): Promise<void> {
     const u = this.cur;
-    this.cur = null;
+    if (u) await u.flush(); // Keep the unlocked session if persistence fails.
     this.engine?.stop();
     this.offEngine?.();
     this.engine = null;
     this.offEngine = null;
     await this.connecting;
     this.connecting = null;
-    if (u) { await u.flush(); await u.lock(); }
+    if (u) { await u.lock(); }
+    this.cur = null;
     this.password = '';
     setActiveDb(new LocalDb());
     try { await this.cloud.signOut(); } catch { /* אין חיבור */ }
@@ -244,7 +252,10 @@ export class Controller {
   }
 
   /** מחיקת חשבון מנותק או הסרת חשבון מקוון מהמחשב הזה. */
-  async removeLocal(id: string): Promise<void> {
+  async removeLocal(id: string, localPassword: string): Promise<void> {
+    if (this.cur) throw appErr('auth/operation-not-allowed');
+    const unlocked = await this.session.unlock(id, localPassword);
+    await unlocked.lock();
     await this.session.remove(id);
     this.set({ accounts: await this.session.list() });
   }

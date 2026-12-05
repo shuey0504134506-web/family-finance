@@ -79,6 +79,32 @@ describe('Controller', () => {
     await c.logout();
   });
 
+  it('requires the local password before deleting a locked account', async () => {
+    const { c } = make(undefined, false);
+    await c.boot();
+    const u = await c.signUpOffline(input, 'local-password');
+    await c.logout();
+    await expect(c.removeLocal(u.meta.id, 'wrong')).rejects.toThrow();
+    expect(c.getState().accounts).toHaveLength(1);
+    await c.removeLocal(u.meta.id, 'local-password');
+    expect(c.getState().accounts).toHaveLength(0);
+  });
+
+  it('reconnects manually after a transient sign-in failure', async () => {
+    const { c, cloud } = make();
+    await c.boot();
+    await c.signUpOnline(input, 'test-password');
+    await c.syncNow();
+    const id = c.getState().me!.id;
+    await c.logout();
+    const signIn = cloud.signIn.bind(cloud);
+    vi.spyOn(cloud, 'signIn').mockRejectedValueOnce(new Error('network')).mockImplementation(signIn);
+    await c.unlock(id, 'test-password');
+    await c.syncNow();
+    expect(cloud.signedIn).toBe(input.email);
+    await c.logout();
+  });
+
   it('requires privacy consent for cloud registration and creates a local account without it', async () => {
     const cloud = new FakeCloudAuth();
     const c = new Controller(memory(), cloud, createProfile, { iterations: 1000 }, () => false);

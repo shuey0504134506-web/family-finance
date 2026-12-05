@@ -18,7 +18,7 @@ export function SyncChip() {
   else if (s.kind === 'offline' || !ui.online) { text = s.pending > 0 ? `אין חיבור · ${s.pending} שינויים ממתינים` : 'אין חיבור · נשמר במחשב'; tone = 'offline'; }
   else if (s.kind === 'syncing') { text = 'מסנכרן…'; tone = 'sync'; }
   else if (s.kind === 'error') { text = `${s.failed} שינויים לא סונכרנו`; tone = 'warn'; }
-  else { text = s.pending > 0 ? `${s.pending} שינויים ממתינים` : 'מסונכרן'; tone = 'ok'; }
+  else { text = !s.lastSync ? 'ממתין לסנכרון' : s.pending > 0 ? `${s.pending} שינויים ממתינים` : 'מסונכרן'; tone = 'ok'; }
 
   return (
     <div className={`sync-chip sync-${tone}`} role="status" aria-live="polite">

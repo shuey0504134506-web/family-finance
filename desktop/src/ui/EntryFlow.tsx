@@ -1,3 +1,4 @@
+import { useLang } from '../../../src/i18n/useLang';
 import { PrivacyConsent } from '../../../src/features/privacy/PrivacyConsent';
 import { PRIVACY_CONSENT_REQUIRED } from '../../../src/domain/privacyPolicy';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -36,6 +37,7 @@ const fail = (e: unknown): string => (e instanceof WrongPassword ? 'הסיסמה
 
 /** מסך הכניסה של התוכנה: לוח צד עם המותג, ובצד השני הטופס. */
 export function EntryFlow() {
+  useLang();
   const ui = useUi();
   const [view, setView] = useState<View>({ name: 'list' });
   const back = () => setView({ name: 'list' });
@@ -180,6 +182,7 @@ function Recover({ account }: { account: AccountMeta }) {
 }
 
 function OnlineLogin() {
+  useLang();
   const c = useController();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -205,6 +208,7 @@ function OnlineLogin() {
 }
 
 function ResetPassword({ email }: { email: string }) {
+  useLang();
   const [msg, setMsg] = useState('');
   const c = useController();
   return (
@@ -297,6 +301,7 @@ function RemoveAccount({ account, back }: { account: AccountMeta; back: () => vo
   const c = useController();
   const [text, setText] = useState('');
   const a = useAction();
+  const [password, setPassword] = useState('');
   const word = 'מחיקה';
   return (
     <>
@@ -304,8 +309,9 @@ function RemoveAccount({ account, back }: { account: AccountMeta; back: () => vo
         <p className="muted">{account.kind === 'offline' ? 'זה חשבון מנותק: אין לו עותק בשום מקום אחר. המחיקה סופית וכל הנתונים יאבדו.' : 'הקובץ המקומי יימחק. הנתונים שכבר סונכרנו נשארים בענן, אבל שינויים שעוד לא סונכרנו יאבדו.'}</p></header>
       <div className="card form-card">
         <Field label={`להקלדת "${word}" לאישור`} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
+        <Field label="סיסמת הנעילה המקומית (לא סיסמת הענן)" type="password" revealPassword value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
         {a.error && <div className="form-error" role="alert">{a.error}</div>}
-        <button type="button" className="btn btn-primary btn-danger" disabled={a.busy || text.trim() !== word} onClick={() => void a.run(async () => { await c.removeLocal(account.id); back(); })}>הסרה סופית</button>
+        <button type="button" className="btn btn-primary btn-danger" disabled={a.busy || text.trim() !== word || !password} onClick={() => void a.run(async () => { await c.removeLocal(account.id, password); back(); })}>הסרה סופית</button>
       </div>
     </>
   );
