@@ -142,7 +142,7 @@ it('extracts only a labelled merchant in a long note, keeps the note and reports
 });
 
 it('uses the merchant in structured bank card details, retains both notes and keeps the previous import identity', () => {
-  const details = 'מתאריך 05/12/2026 10:20 בכרטיס דביט המסתיים ב-1234 ב- חנות סינתטית';
+  const details = 'מתאריך 05/12/2026 10:20 בכרטיס המסתיים ב-1234 ב- חנות סינתטית';
   const rows = [
     ['תאריך','תאריך ערך','תיאור','אסמכתה','חובה','זכות','יתרה בש"ח','הערה','מידע נוסף'],
     ['05/12/2026','05/12/2026','לאומי דביט','sample-1',20,'',100,'הערה סינתטית',details],

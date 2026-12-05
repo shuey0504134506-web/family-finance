@@ -108,7 +108,7 @@ export function parseSheet(sheet: Sheet, layout: Layout, rejected: RejectedImpor
     const description = textAt(row, columns.description);
     const genericDebit = layout.kind === 'bank' && /^(?:לאומי\s+)?דביט$/i.test(description);
     const labelled = notes.map(note => /(?:^|[;|\n])\s*(?:שם (?:בית )?העסק|בית עסק|merchant)\s*[:=]\s*([^;|\n]+)/i.exec(note)?.[1]?.trim()).find(Boolean);
-    const cardMerchant = notes.map(note => /(?:^|\s)מתאריך\s+\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\s+\d{1,2}:\d{2}\s+בכרטיס\s+[^\n]+?\s+המסתיים\s+ב\s*-\s*\d{4}\s+ב\s*-\s*(.+)$/i.exec(note.trim())?.[1]?.trim()).find(Boolean);
+    const cardMerchant = notes.map(note => /(?:^|\s)מתאריך\s+\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\s+\d{1,2}:\d{2}\s+בכרטיס\s+(?:[^\n]+?\s+)?המסתיים\s+ב\s*-\s*\d{4}\s+ב\s*-\s*(.+)$/i.exec(note.trim())?.[1]?.trim()).find(Boolean);
     const extracted = labelled || cardMerchant;
     const name = description && !genericDebit ? description : (extracted && extracted.length <= 120 ? extracted : '');
     // Preserve the old deterministic identity for already-imported bank rows.
