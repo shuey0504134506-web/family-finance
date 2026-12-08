@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import type { User } from 'firebase/auth';
 import type { UserProfile } from '../domain/types';
 
@@ -19,7 +20,7 @@ const KEY = 'ff.auth.snapshot';
 
 export function readOptimistic(): OptimisticSnapshot | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<OptimisticSnapshot> | null;
+    const raw = JSON.parse(privateStorage.getItem(KEY) ?? 'null') as Partial<OptimisticSnapshot> | null;
     if (!raw || typeof raw.uid !== 'string' || !raw.profile || typeof raw.profile !== 'object') return null;
     return raw as OptimisticSnapshot;
   } catch {
@@ -36,7 +37,7 @@ export function saveOptimistic(user: User, profile: UserProfile): void {
       creationTime: user.metadata.creationTime ?? null,
       profile,
     };
-    localStorage.setItem(KEY, JSON.stringify(snapshot));
+    privateStorage.setItem(KEY, JSON.stringify(snapshot));
   } catch {
     // אחסון חסום: בפתיחה הבאה נחכה לאימות כרגיל
   }
@@ -44,7 +45,7 @@ export function saveOptimistic(user: User, profile: UserProfile): void {
 
 export function clearOptimistic(): void {
   try {
-    localStorage.removeItem(KEY);
+    privateStorage.removeItem(KEY);
   } catch {
     // אחסון חסום
   }

@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Amount } from '../../components/Amount';
@@ -30,11 +31,11 @@ const dismissedKey = (uid: string) => `ff.standing.dismissed.v1.${uid}`;
 /** דחיות שמורות במכשיר: מפתח -> חודש הדחייה. רשימה ישנה (מפתחות בלבד) נחשבת כנדחתה החודש. */
 function readDismissed(uid: string, today: string): Dismissals {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(dismissedKey(uid)) ?? '{}');
+    const parsed: unknown = JSON.parse(privateStorage.getItem(dismissedKey(uid)) ?? '{}');
     if (Array.isArray(parsed)) {
       const month = yearMonthOfDate(today);
       const migrated = Object.fromEntries(parsed.filter((x): x is string => typeof x === 'string').map((k) => [k, month]));
-      localStorage.setItem(dismissedKey(uid), JSON.stringify(migrated));
+      privateStorage.setItem(dismissedKey(uid), JSON.stringify(migrated));
       return migrated;
     }
     if (parsed && typeof parsed === 'object') {
@@ -222,7 +223,7 @@ function Suggestions({ uid, orders, space }: { uid: string; orders: StandingOrde
     const next = { ...dismissed, [key]: yearMonthOfDate(today) };
     setDismissed(next);
     try {
-      localStorage.setItem(dismissedKey(uid), JSON.stringify(next));
+      privateStorage.setItem(dismissedKey(uid), JSON.stringify(next));
     } catch {
       /* אחסון חסום: ההצעה תחזור בפתיחה הבאה */
     }

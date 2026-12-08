@@ -1,12 +1,13 @@
+import { auth } from '../../firebase/config';
+import { chooseDevicePrivacy, isSharedDevice } from '../../services/devicePrivacy';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { AuthBar } from '../../components/AuthBar';
 import { ChevronLeft, ChevronRight } from '../../components/icons';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { detectDevice, installerFor, isMobileKind } from '../../domain/device';
 import { pickInstaller, RELEASES_API, RELEASES_PAGE, type ReleaseInfo } from '../../domain/releases';
 import { canPromptInstall, onInstallPromptChange, promptInstall } from '../../native/installPrompt';
-import { readDeviceUser } from '../../services/deviceUser';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useLang } from '../../i18n/useLang';
 
@@ -24,8 +25,7 @@ const SHOTS: Array<{ id: string; title: string; text: string }> = [
 ];
 
 const ABOUT =
-  'פלטפורמת ניהול כספים שנועדה לעזור למשפחה לשמור על סדר כלכלי: לרשום את כל ההוצאות וההכנסות, לראות בכל רגע כמה נכנס, כמה יצא וכמה נשאר, ולהבין לאן הולך הכסף. אפשר להוסיף גם עסק ולנהל אותו בנפרד ממשק הבית. בפנים כל מה שצריך: מעשרות שמחושבים אוטומטית, הוראות קבע, תקציב לכל קטגוריה, סיכומים והשוואות, חובות, ייבוא נתונים מהבנק, רשימת משימות ורשימת קניות וחיפוש מהיר. הכול בקלות ובלי מאמץ.';
-
+  'כל ההכנסות וההוצאות במקום אחד. ראו כמה נכנס, כמה יצא וכמה נשאר. נהלו את משק הבית והעסק בנפרד, הגדירו תקציבים, עקבו אחר מעשרות וחובות, ותכננו את החודש בביטחון.';
 
 /** קרוסלה של שקופיות זזות: גלילה במגע, חצים, נקודות והחלפה אוטומטית שנעצרת במגע או ריחוף. */
 function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
@@ -36,7 +36,7 @@ function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
 
   const go = useCallback((i: number) => {
     const el = track.current?.children[(i + n) % n] as HTMLElement | undefined;
-    el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', inline: 'center', block: 'nearest' });
   }, [n]);
 
   useEffect(() => {
@@ -113,6 +113,7 @@ function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
 export function LandingScreen() {
   useLang();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const privacyLabel = usePrivacyLabel();
   const wide = useIsWide();
   const kind = detectDevice({
@@ -124,6 +125,7 @@ export function LandingScreen() {
   const set = isMobileKind(kind) || !wide ? 'phone' : 'desktop';
   const base = import.meta.env.BASE_URL;
 
+  const [privacyError, setPrivacyError] = useState(false);
   const [promptReady, setPromptReady] = useState(canPromptInstall());
   const [showHow, setShowHow] = useState(false);
   const [tour, setTour] = useState(false);
@@ -154,6 +156,16 @@ export function LandingScreen() {
     };
   }, [installer]);
 
+  function changeDeviceMode(shared: boolean) {
+    if (auth.currentUser) return;
+    try {
+      chooseDevicePrivacy(shared);
+      window.location.reload();
+    } catch {
+      setPrivacyError(true);
+    }
+  }
+
   async function installWebApp() {
     if (promptReady) {
       const ok = await promptInstall();
@@ -164,7 +176,6 @@ export function LandingScreen() {
     setShowHow(true);
   }
 
-  const enter = () => navigate(readDeviceUser() ? '/login' : '/welcome');
   const downloadHref = url ?? RELEASES_PAGE;
   const note = installed
     ? 'ההתקנה הושלמה. אפשר לפתוח מהמסך הראשי או מתפריט היישומים.'
@@ -178,11 +189,20 @@ export function LandingScreen() {
 
   return (
     <main className="landing">
-      <AuthBar heading />
+      <AuthBar />
 
       <div className="landing-body">
         <section className="landing-side" aria-label="כניסה והתקנה">
+          <header className="landing-intro">
+            <p className="landing-kicker">כלכלת הבית והעסק</p>
+            <h1>הכסף שלכם.<br /><span>השקט שלכם.</span></h1>
+          </header>
           <p className="landing-about">{ABOUT}</p>
+          <ul className="landing-benefits">
+            <li>פשוט לשימוש</li>
+            <li>חוסך זמן וחישובים</li>
+            <li>שליטה בכל רגע</li>
+          </ul>
 
           {wide ? (
             <p className="landing-seehint" aria-hidden="true">
@@ -197,9 +217,10 @@ export function LandingScreen() {
           )}
 
           <div className="landing-actions">
-            <button type="button" className="btn btn-primary" onClick={enter}>
-              כניסה או יצירת חשבון
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/login', { state })}>
+              כניסה לחשבון קיים
             </button>
+            <button type="button" className="btn btn-secondary" onClick={() => navigate('/signup', { state })}>יצירת חשבון</button>
             <button type="button" className="btn btn-secondary landing-recommended" onClick={() => void installWebApp()}>
               <span>{isMobileKind(kind) ? 'התקנת האפליקציה במכשיר' : 'התקנת האתר כתוכנה במחשב'}</span>
               <span className="landing-badge">מומלץ</span>
@@ -214,6 +235,12 @@ export function LandingScreen() {
             )}
           </div>
 
+          <label className="check-row landing-device-choice">
+            <input type="checkbox" checked={isSharedDevice()} onChange={e => changeDeviceMode(e.target.checked)} />
+            <span>זהו מכשיר משותף</span>
+          </label>
+          {isSharedDevice() && <p className="landing-offline">במכשיר משותף החיבור נשמר להפעלה בלבד. יש להמתין לסנכרון לפני סגירה.</p>}
+          {privacyError && <p role="alert">לא ניתן לשנות את מצב המכשיר. יש לבדוק שהדפדפן מאפשר אחסון להפעלה.</p>}
           <p className="auth-footer-link">
             <Link to="/privacy">{privacyLabel}</Link> · <Link to="/accessibility">הצהרת נגישות</Link>
           </p>

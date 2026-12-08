@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
@@ -8,7 +9,7 @@ const SEEN_KEY = 'ff.admin.msgSeen';
 
 function readSeen(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as unknown;
+    const raw = JSON.parse(privateStorage.getItem(SEEN_KEY) ?? '[]') as unknown;
     return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
   } catch {
     return [];
@@ -44,7 +45,7 @@ export function AdminMessageHost() {
   const markSeen = () => {
     const updated = [...seen, next.id].slice(-300);
     try {
-      localStorage.setItem(SEEN_KEY, JSON.stringify(updated));
+      privateStorage.setItem(SEEN_KEY, JSON.stringify(updated));
     } catch {
       // אחסון חסום: ההודעה תקפוץ שוב בפתיחה הבאה
     }

@@ -6,6 +6,17 @@ const mocks = vi.hoisted(() => ({
   saveAiChat: vi.fn(),
   loadAiQuota: vi.fn(),
   nextId: 0,
+  uid: 'demo-user',
+  consent: true,
+  onConsentChange: undefined as (() => void) | undefined,
+}));
+vi.mock('../../firebase/config', () => ({ auth: { get currentUser() { return { uid: mocks.uid }; } } }));
+vi.mock('../../services/aiConsent', () => ({
+  readReviewConsent: () => mocks.consent,
+  subscribeReviewConsent: (_uid: string, update: () => void) => {
+    mocks.onConsentChange = update;
+    return () => { mocks.onConsentChange = undefined; };
+  },
 }));
 vi.mock('../../services/ids', () => ({ newId: () => `chat-${++mocks.nextId}` }));
 vi.mock('../../services/aiService', () => ({
@@ -29,6 +40,8 @@ describe('AI session history', () => {
   const ctx = { saved: [] };
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.uid = uid;
+    mocks.consent = true;
     mocks.saveAiChat.mockResolvedValue(undefined);
     startNewChat(uid);
   });
@@ -60,4 +73,23 @@ describe('AI session history', () => {
     expect(currentSession(uid).busy).toBe(false);
     expect(currentSession(uid).messages.at(-1)?.text).toBe('answer');
   });
+  it('discards a pending answer when another tab revokes consent', async () => {
+    let finish!: (answer: object) => void;
+    mocks.askAi.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    askInSession(uid, 'private question', build, ctx);
+    expect(currentSession(uid).busy).toBe(true);
+    mocks.consent = false;
+    mocks.onConsentChange?.();
+    finish({ answer: 'private answer' });
+    await vi.waitFor(() => expect(currentSession(uid).busy).toBe(false));
+    expect(currentSession(uid).messages).toEqual([]);
+    expect(mocks.saveAiChat).not.toHaveBeenCalled();
+  });
+
+  it('blocks a question from a previous account', () => {
+    mocks.uid = 'different-account';
+    askInSession(uid, 'private question', build, ctx);
+    expect(mocks.askAi).not.toHaveBeenCalled();
+  });
+
 });

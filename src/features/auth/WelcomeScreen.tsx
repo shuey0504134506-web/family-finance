@@ -1,6 +1,6 @@
 import { AuthShell } from '../../components/AuthShell';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { Icon } from '../../components/Icon';
 import { useLang } from '../../i18n/useLang';
@@ -10,6 +10,7 @@ export function WelcomeScreen() {
   useLang();
   const privacyLabel = usePrivacyLabel();
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   return (
     <AuthShell>
@@ -40,10 +41,10 @@ export function WelcomeScreen() {
 
         <div className="welcome-bottom">
           <div className="auth-actions">
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/signup')}>
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/signup', { state })}>
               יצירת חשבון
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => navigate('/login')}>
+            <button type="button" className="btn btn-secondary" onClick={() => navigate('/login', { state })}>
               כניסה לחשבון קיים
             </button>
             {Capacitor.isNativePlatform() && (

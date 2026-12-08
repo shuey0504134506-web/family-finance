@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import { isCurrencyCode, type CurrencyCode } from '../domain/currency';
 import { type PaymentChoice, choiceKey, parseChoiceKey } from '../domain/payment';
 import { PAYMENT_METHOD_LABELS, type Scope, type TransactionType } from '../domain/types';
@@ -46,7 +47,7 @@ export function parseFormDefaults(raw: string | null): FormDefaults {
 
 export function readFormDefaults(): FormDefaults {
   try {
-    return parseFormDefaults(localStorage.getItem(KEY));
+    return parseFormDefaults(privateStorage.getItem(KEY));
   } catch {
     return {};
   }
@@ -59,7 +60,7 @@ export function writeFormDefaults(value: FormDefaults): void {
     serial[k] = { ...(v.currency ? { currency: v.currency } : {}), ...(v.payment ? { payment: choiceKey(v.payment) } : {}) };
   }
   try {
-    localStorage.setItem(KEY, JSON.stringify(serial));
+    privateStorage.setItem(KEY, JSON.stringify(serial));
   } catch {
     // אחסון חסום: ההעדפה לא תישמר
   }

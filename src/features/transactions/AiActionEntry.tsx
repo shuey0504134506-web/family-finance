@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app, db } from '../../firebase/config';
+import { app, auth, db } from '../../firebase/config';
 import { doc, writeBatch } from 'firebase/firestore';
 import { Amount } from '../../components/Amount';
 import { getLang } from '../../i18n/lang';
@@ -24,7 +24,7 @@ import { parseShekelsToAgorot } from '../../domain/money';
 import { orderFromTransaction } from '../../domain/standingOrder';
 import { describeAiError, AI_SUPPORTED, useAiActionAccess } from '../../services/aiService';
 
-import { readAiActionPermissions, saveAiActionPermissions } from './aiActionPermissions';
+import { readAiActionPermissions, saveAiActionPermissions, subscribeAiActionPermissions } from './aiActionPermissions';
 
 const noPermissions = { text: false, recording: false, dictation: false };
 
@@ -66,6 +66,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
   const [saving,setSaving]=useState(false);
   const lock=useRef(false);
   const speech=useRef<Speech|null>(null);
+  const consentRevision=useRef(0);
+  const mounted=useRef(false);
   const recorder=useRef<MediaRecorder|null>(null);
   const stream=useRef<MediaStream|null>(null);
   const timer=useRef<number>();
@@ -88,29 +90,72 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     if(scroll.current)scroll.current.scrollTop=0;
     stageTitle.current?.focus();
   },[stage]);
-  useEffect(()=>()=>{speech.current?.abort();window.clearTimeout(timer.current);if(recorder.current&&recorder.current.state!=='inactive'){recorder.current.onstop=null;recorder.current.stop();}stream.current?.getTracks().forEach(t=>t.stop());},[]);
+  useEffect(()=>{
+    mounted.current=true;
+    const stopCapture=()=>{
+      if(speech.current){
+        speech.current.onresult=null;
+        speech.current.onerror=null;
+        speech.current.onend=null;
+        speech.current.abort();
+      }
+      window.clearTimeout(timer.current);
+      if(recorder.current&&recorder.current.state!=='inactive'){
+        recorder.current.onstop=null;
+        recorder.current.ondataavailable=null;
+        recorder.current.stop();
+        lock.current=false;
+      }
+      stream.current?.getTracks().forEach(track=>track.stop());
+    };
+    const stopWatching=subscribeAiActionPermissions(uid,()=>{
+      const next=readAiActionPermissions(uid);
+      consentRevision.current++;
+      stopCapture();
+      setRecorded(null);
+      setReplacement(null);
+      setListening(false);
+      setPermissions(next);
+      setPermissionDraft(next??noPermissions);
+      setShowPermissions(!next?.text);
+    });
+    return ()=>{
+      mounted.current=false;
+      stopWatching();
+      stopCapture();
+    };
+  },[uid]);
+  const allowed=(field: keyof typeof noPermissions, revision: number) =>
+    mounted.current&&consentRevision.current===revision&&auth.currentUser?.uid===uid&&readAiActionPermissions(uid)?.[field]===true;
   const onCloseRef=useRef(onClose);
   onCloseRef.current=onClose;
   const close=useCallback(()=>{if(!lock.current)onCloseRef.current();},[]);
   function dictate(){
-    if(!SpeechApi||!permissions?.dictation||listening||lock.current)return;
+    const revision=consentRevision.current;
+    if(!SpeechApi||!allowed('dictation',revision)||listening||lock.current)return;
     setError('');
     setDictationFailed(false);
     const recognition=new SpeechApi();
     speech.current=recognition;
     recognition.lang=getLang()==='en'?'en-US':'he-IL';
-    recognition.onresult=e=>{const transcript=Array.from(e.results).map(r=>r[0]?.transcript??'').join(' ');setText(previous=>[previous,transcript].filter(Boolean).join(' ').slice(0,3000));};
+    recognition.onresult=e=>{if(!allowed('dictation',revision))return;const transcript=Array.from(e.results).map(r=>r[0]?.transcript??'').join(' ');setText(previous=>[previous,transcript].filter(Boolean).join(' ').slice(0,3000));};
     recognition.onerror=()=>{setDictationFailed(true);setError(tr('ההכתבה נכשלה'));setListening(false);};
     recognition.onend=()=>setListening(false);
     try{setListening(true);recognition.start();}catch{setDictationFailed(true);setListening(false);setError(tr('ההכתבה נכשלה'));}
   }
   async function record(){
-    if(!permissions?.recording||busy||!canRecord)return;
+    const revision=consentRevision.current;
+    if(!allowed('recording',revision)||busy||!canRecord)return;
     if(recorder.current?.state==='recording'){recorder.current.stop();return;}
     if(lock.current)return;
     lock.current=true;setError('');
     try{
       const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
+      if(!allowed('recording',revision)){
+        media.getTracks().forEach(track=>track.stop());
+        lock.current=false;
+        return;
+      }
       stream.current=media;
       const mime=['audio/webm','audio/mp4','audio/ogg'].find(x=>MediaRecorder.isTypeSupported(x));
       if(!mime)throw Error('unsupported');
@@ -120,33 +165,39 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
       rec.onstop=async()=>{
         window.clearTimeout(timer.current);media.getTracks().forEach(t=>t.stop());setListening(false);
+        lock.current=false;
+        if(!allowed('recording',revision))return;
         const blob=new Blob(chunks,{type:mime});
         if(!blob.size||blob.size>1200000)setError(tr('ההכתבה נכשלה'));
         else setRecorded(blob);
-        lock.current=false;
       };
       rec.start();setListening(true);timer.current=window.setTimeout(()=>{if(rec.state==='recording')rec.stop();},30000);
     }catch{stream.current?.getTracks().forEach(t=>t.stop());lock.current=false;setListening(false);setError(tr('ההכתבה נכשלה'));}
   }
   async function sendRecording(){
-    if(!recorded||!permissions?.recording||lock.current)return;
+    const revision=consentRevision.current;
+    if(!recorded||!allowed('recording',revision)||lock.current)return;
     lock.current=true;setBusy(true);setError('');
     try{
       const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(recorded);});
+      if(!allowed('recording',revision))return;
       const call=httpsCallable<unknown,{text:string}>(getFunctions(app,'europe-west1'),'aiTranscribeAction',{timeout:60000});
       const result=await call({audio:encoded,mime:recorded.type,lang:getLang(),consent:true});
+      if(!allowed('recording',revision))return;
       setText(previous=>[previous,result.data.text].filter(Boolean).join(' ').slice(0,3000));
       setRecorded(null);
     }catch(e){setError(describeAiError(e));}finally{lock.current=false;setBusy(false);}
   }
   async function generate(){
-    if(lock.current||listening||!permissions?.text||!text.trim())return;
+    const revision=consentRevision.current;
+    if(lock.current||listening||!allowed('text',revision)||!text.trim())return;
     lock.current=true;setBusy(true);setError('');
     setReplacement(null);
     try{
       const call=httpsCallable<unknown,{drafts:(Partial<Proposal>&Pick<Proposal,'kind'>)[];unresolved?:string[]}>(getFunctions(app,'europe-west1'),'aiDraftActions',{timeout:65000});
       const result=await call({text:text.trim(),date:todayIso(),currency:getCurrency(),categories:available.map(({id,name,type})=>({id,name,type})),payments,consent:true});
 
+      if(!allowed('text',revision))return;
       const drafts:Row[]=result.data.drafts.map(row=>({type:'expense',amountText:'',date:'',currency:'',counterparty:'',note:'',categoryId:'',payment:'',title:'',remind:'none',remindDate:'',direction:'',dueDate:'',debtCategory:'',...row,id:newId(),createdAt:Date.now(),titheStatus:'liable',isTithePayment:false}));
       if(rows.length){
         setReplacement({rows:drafts,unresolved:result.data.unresolved??[]});
@@ -209,7 +260,10 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
   const goodsRow=(row:Row)=>row.kind==='debt'&&row.debtCategory===GOODS_CATEGORY;
   function savePermissions(){
     const next=permissionDraft.text?permissionDraft:noPermissions;
-    saveAiActionPermissions(uid,next);
+    try { saveAiActionPermissions(uid,next); } catch {
+      setError(tr('לא ניתן לשמור את הרשאות ה-AI במכשיר.'));
+      return;
+    }
     setPermissions(next);
     if(next.text)setShowPermissions(false);
     else close();
@@ -316,7 +370,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       </li>;
     })}
     </ol>}
-    {error&&!showPermissions&&<p role="alert" className="field-error">{error}</p>}
+    {error&&<p role="alert" className="field-error">{error}</p>}
     </div>
     </div>
     {reviewing&&<footer className="ai-action-review-footer">

@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   countedBusinessIds,
@@ -38,7 +39,7 @@ interface SpacesValue {
 const cachedKey = (uid: string) => `ff.businesses.${uid}`;
 function readCachedBusinesses(uid: string): Business[] | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(cachedKey(uid)) ?? 'null') as unknown;
+    const raw = JSON.parse(privateStorage.getItem(cachedKey(uid)) ?? 'null') as unknown;
     return Array.isArray(raw) ? (raw as Business[]) : null;
   } catch {
     return null;
@@ -46,7 +47,7 @@ function readCachedBusinesses(uid: string): Business[] | null {
 }
 function writeCachedBusinesses(uid: string, list: Business[]): void {
   try {
-    localStorage.setItem(cachedKey(uid), JSON.stringify(list));
+    privateStorage.setItem(cachedKey(uid), JSON.stringify(list));
   } catch {
     // אחסון חסום: ממשיכים בלי זיכרון
   }

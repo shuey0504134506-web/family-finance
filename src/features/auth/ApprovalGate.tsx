@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Modal } from '../../components/Modal';
 import { FullScreenMessage } from '../../components/FullScreenMessage';
@@ -64,15 +65,15 @@ function PaymentStrip({ payment }: { payment: PaymentNotice }) {
 const OK_KEY = (uid: string) => `ff.gate.ok.${uid}`;
 function wasApproved(uid: string): boolean {
   try {
-    return localStorage.getItem(OK_KEY(uid)) === '1';
+    return privateStorage.getItem(OK_KEY(uid)) === '1';
   } catch {
     return false;
   }
 }
 function rememberApproved(uid: string, ok: boolean): void {
   try {
-    if (ok) localStorage.setItem(OK_KEY(uid), '1');
-    else localStorage.removeItem(OK_KEY(uid));
+    if (ok) privateStorage.setItem(OK_KEY(uid), '1');
+    else privateStorage.removeItem(OK_KEY(uid));
   } catch {
     /* אחסון חסום: ממשיכים בלי זיכרון */
   }

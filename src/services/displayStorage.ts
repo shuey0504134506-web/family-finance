@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import { parseDisplayPrefs, type DisplayPrefs } from '../domain/display';
 
 const key = (uid: string) => `ff.display.v1.${uid}`;
@@ -5,7 +6,7 @@ const key = (uid: string) => `ff.display.v1.${uid}`;
 /** מה מוצג במכשיר הזה. נשמר מקומית בלבד, בכל מכשיר בנפרד. */
 export function readDisplayPrefs(uid: string): DisplayPrefs | null {
   try {
-    return parseDisplayPrefs(localStorage.getItem(key(uid)));
+    return parseDisplayPrefs(privateStorage.getItem(key(uid)));
   } catch {
     return null;
   }
@@ -13,7 +14,7 @@ export function readDisplayPrefs(uid: string): DisplayPrefs | null {
 
 export function writeDisplayPrefs(uid: string, prefs: DisplayPrefs): void {
   try {
-    localStorage.setItem(key(uid), JSON.stringify(prefs));
+    privateStorage.setItem(key(uid), JSON.stringify(prefs));
   } catch {
     // אחסון חסום: ההעדפות יחזרו לברירת המחדל בפעם הבאה, ואין נזק לנתונים.
   }
@@ -21,7 +22,7 @@ export function writeDisplayPrefs(uid: string, prefs: DisplayPrefs): void {
 
 export function clearDisplayPrefs(uid: string): void {
   try {
-    localStorage.removeItem(key(uid));
+    privateStorage.removeItem(key(uid));
   } catch {
     // ללא פעולה
   }

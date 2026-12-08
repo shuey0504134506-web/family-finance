@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import { deleteDoc, doc, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
@@ -13,7 +14,7 @@ const docRef = (uid: string, businessId: string) => doc(db, 'users', uid, 'setti
 
 export function readLocalLogo(uid: string, businessId: string): string | null {
   try {
-    const value = localStorage.getItem(localKey(uid, businessId));
+    const value = privateStorage.getItem(localKey(uid, businessId));
     return isLogoData(value) ? value : null;
   } catch {
     return null;
@@ -22,8 +23,8 @@ export function readLocalLogo(uid: string, businessId: string): string | null {
 
 function writeLocalLogo(uid: string, businessId: string, data: string | null): void {
   try {
-    if (data) localStorage.setItem(localKey(uid, businessId), data);
-    else localStorage.removeItem(localKey(uid, businessId));
+    if (data) privateStorage.setItem(localKey(uid, businessId), data);
+    else privateStorage.removeItem(localKey(uid, businessId));
   } catch {
     // ללא אחסון מקומי: הלוגו נשמר בחשבון בלבד.
   }

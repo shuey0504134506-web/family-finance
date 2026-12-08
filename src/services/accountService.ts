@@ -15,6 +15,8 @@ import {
   getDocs,
   getDocsFromServer,
   setDoc,
+  runTransaction,
+  waitForPendingWrites,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
@@ -115,16 +117,18 @@ export interface ExportResult {
   transactions: ExportTransaction[];
 }
 
-/** קורא את כל נתוני המשתמש (מהשרת כשיש חיבור, אחרת מהמטמון המקומי). */
-export async function exportAllData(uid: string, options: { withAttachments?: boolean } = {}): Promise<ExportResult> {
+/** Full backups require confirmed data. CSV may explicitly use local cached data. */
+export async function exportAllData(uid: string, options: { withAttachments?: boolean; requireComplete?: boolean } = {}): Promise<ExportResult> {
+  const local = activeBackupAccount(uid);
+  if (!local && options.requireComplete) await waitForBackupSync();
   const read = async <T>(name: string, optional = false): Promise<T[]> => {
     const ref = collection(db, 'users', uid, name);
     try {
-      const snapshot = await (navigator.onLine === false ? getDocs(ref) : getDocsFromServer(ref));
+      const snapshot = await (local || (!options.requireComplete && navigator.onLine === false) ? getDocs(ref) : getDocsFromServer(ref));
+      if (!local && options.requireComplete && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) throw appError('app/backup-incomplete');
       return snapshot.docs.map((d) => ({ ...(d.data() as object), id: d.id }) as T);
     } catch (e) {
-      // אוסף חדש שכללי השרת עוד לא מכירים (הוראות קבע) לא יכשיל את כל הייצוא והגיבוי.
-      if (optional && isPermissionDenied(e)) return [];
+      if (!options.requireComplete && optional && isPermissionDenied(e)) return [];
       throw e;
     }
   };
@@ -167,6 +171,7 @@ export async function exportAllData(uid: string, options: { withAttachments?: bo
     businessTransactions: businessTx,
     householdTransactions: householdTx,
   });
+  activeBackupAccount(uid);
   return { backup, transactions };
 }
 
@@ -178,6 +183,25 @@ async function readLegacyBusinessName(uid: string): Promise<string | null> {
     return typeof name === 'string' ? name : null;
   } catch {
     return null;
+  }
+}
+
+function activeBackupAccount(uid: string): boolean {
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid) throw appError('auth/user-mismatch');
+  return isLocalAccount(user);
+}
+
+async function waitForBackupSync(): Promise<void> {
+  requireOnline();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      waitForPendingWrites(db),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(appError('app/backup-incomplete')), 8_000); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -210,11 +234,15 @@ export interface NewDataPlan {
  * ולכן אפשר להריץ אותו שוב בבטחה. דורש חיבור, כי הבדיקה נעשית מול השרת.
  */
 export async function planNewData(uid: string, plan: RestorePlan): Promise<NewDataPlan> {
-  requireOnline();
+  const local = activeBackupAccount(uid);
+  if (!local) requireOnline();
   const result: RestorePlan = { ...plan, businesses: [], categories: [], debts: [], standingOrders: [], budgets: [], tasks: [], shoppingItems: [], businessTransactions: [], householdTransactions: [], attachments: [], extraSettings: [] };
   let alreadyExisting = 0;
   for (const [key, name] of RESTORE_COLLECTIONS) {
-    const snapshot = await getDocsFromServer(collection(db, 'users', uid, name));
+    activeBackupAccount(uid);
+    if (!plan[key].length) continue;
+    const snapshot = await (local ? getDocs : getDocsFromServer)(collection(db, 'users', uid, name));
+    if (!local && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) throw appError('app/backup-incomplete');
     const existing = new Set(snapshot.docs.map((d) => d.id));
     for (const item of plan[key]) {
       if (existing.has(item.id)) alreadyExisting += 1;
@@ -224,19 +252,29 @@ export async function planNewData(uid: string, plan: RestorePlan): Promise<NewDa
   return { plan: result, alreadyExisting };
 }
 
-export async function applyRestore(uid: string, plan: RestorePlan, replaceSettings: boolean): Promise<void> {
-  requireOnline();
+export async function applyRestore(uid: string, plan: RestorePlan, replaceSettings: boolean): Promise<number> {
+  if (!activeBackupAccount(uid)) await waitForBackupSync();
+  let added = 0;
   for (const [key, name] of RESTORE_COLLECTIONS) {
     const items = plan[key];
-    for (let i = 0; i < items.length; i += BATCH_SIZE) {
-      const batch = writeBatch(db);
-      items.slice(i, i + BATCH_SIZE).forEach((item) => batch.set(doc(db, 'users', uid, name, item.id), item.data));
-      await batch.commit();
+    const chunkSize = name === 'attachments' || name === 'settings' ? 5 : 25;
+    for (let i = 0; i < items.length; i += chunkSize) {
+      const chunk = items.slice(i, i + chunkSize).map(item => ({ ref: doc(db, 'users', uid, name, item.id), item }));
+      added += await runTransaction(db, async transaction => {
+        activeBackupAccount(uid);
+        const snapshots = await Promise.all(chunk.map(({ ref }) => transaction.get(ref)));
+        activeBackupAccount(uid);
+        const missing = chunk.filter((_, index) => !snapshots[index].exists());
+        for (const { ref, item } of missing) transaction.set(ref, item.data);
+        return missing.length;
+      });
     }
   }
+  activeBackupAccount(uid);
   if (replaceSettings && plan.settings) {
     await setDoc(doc(db, 'users', uid, 'settings', 'main'), { ...plan.settings, updatedAt: Date.now() });
   }
+  return added;
 }
 
 // ---------- מחיקת חשבון ----------

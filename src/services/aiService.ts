@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { collection, deleteDoc, doc, getDocsFromServer, writeBatch, type Unsubscribe } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
@@ -23,6 +24,8 @@ export interface AiAnswer {
 
 export interface AskOptions {
   generateTitle?: boolean;
+  validateConsent?: () => void;
+  signal?: AbortSignal;
   remoteConsent?: boolean;
   /** חשיבה מעמיקה: איטית יותר, לשאלות מורכבות */
   deep?: boolean;
@@ -33,25 +36,28 @@ export interface AskOptions {
 }
 
 type StreamingCall = {
-  stream?: (data: unknown) => Promise<{ stream: AsyncIterable<{ text?: string }>; data: Promise<{ data: AiAnswer } | AiAnswer> }>;
+  stream?: (data: unknown, options?: { signal?: AbortSignal }) => Promise<{ stream: AsyncIterable<{ text?: string }>; data: Promise<{ data: AiAnswer } | AiAnswer> }>;
 };
 
 /** שאלה למודל. ההגבלות (גישה, מכסה, נושא) נאכפות בשרת. */
 export async function askAi(question: string, summary: unknown, history: readonly AiMessage[], options: AskOptions = {}): Promise<AiAnswer> {
+  options.validateConsent?.();
   const call = httpsCallable<unknown, AiAnswer>(functions(), 'aiAsk', { timeout: 125_000 });
   const payload = { question, summary: JSON.stringify(summary), history: history.slice(-10), deep: options.deep === true, lang: options.lang ?? 'he', remoteConsent: options.remoteConsent === true, consentVersion: 4, generateTitle: options.generateTitle === true };
   const streamer = (call as unknown as StreamingCall).stream;
   if (typeof streamer === 'function' && options.onText) {
     try {
-      const result = await streamer.call(call, payload);
+      const result = await streamer.call(call, payload, { signal: options.signal });
       let soFar = '';
       for await (const chunk of result.stream) {
+        options.validateConsent?.();
         if (chunk && typeof chunk.text === 'string') {
           soFar += chunk.text;
           options.onText(soFar);
         }
       }
       const final = (await result.data) as { data?: AiAnswer } & Partial<AiAnswer>;
+      options.validateConsent?.();
       const answer = (final.data ?? final) as AiAnswer;
       if (answer && typeof answer.answer === 'string') return answer;
     } catch (error) {
@@ -63,7 +69,10 @@ export async function askAi(question: string, summary: unknown, history: readonl
       throw error;
     }
   }
-  return (await call(payload)).data;
+  options.validateConsent?.();
+  const result = await call(payload);
+  options.validateConsent?.();
+  return result.data;
 }
 
 export async function loadAiQuota(): Promise<{ remaining: number; limit: number }> {
@@ -108,14 +117,14 @@ const archiveEvent = 'ff-ai-archive-changed';
 export type StoredAiChat = AiChat & { local?: true };
 
 function readArchive(uid: string): AiChat[] {
-  const raw = localStorage.getItem(archiveKey(uid));
+  const raw = privateStorage.getItem(archiveKey(uid));
   if (!raw) return [];
   const items: unknown = JSON.parse(raw);
   if (!Array.isArray(items)) throw new Error('Invalid AI archive');
   return items as AiChat[];
 }
 function writeArchive(uid: string, chats: AiChat[]) {
-  localStorage.setItem(archiveKey(uid), JSON.stringify(chats));
+  privateStorage.setItem(archiveKey(uid), JSON.stringify(chats));
   window.dispatchEvent(new Event(archiveEvent));
 }
 

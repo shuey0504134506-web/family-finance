@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { collection, doc, setDoc } from 'firebase/firestore';
 import { Link, useLocation } from 'react-router-dom';
@@ -53,7 +54,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [flagsReady, setFlagsReady] = useState(false);
   const storageKey = 'ff.notifications.flags.' + uid;
   const [localFlags, setLocalFlags] = useState<Record<string, Flags>>(() => {
-    try { return JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {}; } catch { return {}; }
+    try { return JSON.parse(privateStorage.getItem(storageKey) ?? '{}') ?? {}; } catch { return {}; }
   });
   const [cloudFlags, setFlags] = useState<Record<string, Flags>>({});
   const flags = { ...cloudFlags };
@@ -91,7 +92,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   function mark(id: string, flag: Flag) {
     const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
     setLocalFlags(updated);
-    try { localStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
+    try { privateStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
     if (id.startsWith('update-')) return;
     void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
       .catch((error: { code?: string }) => {
@@ -168,7 +169,7 @@ function NotificationPopup({ uid, email }: { uid: string; email: string | null }
   const { pathname } = useLocation();
   const [closed, setClosed] = useState<string[]>([]);
   let seen: string | null = null;
-  try { seen = localStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
+  try { seen = privateStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
   const next = [...items].reverse().find(n => n.popup && !flags[n.id]?.shown && !closed.includes(n.id) &&
     (!n.reply || seen !== n.id.slice(6)));
   if (!next || /\/(edit|add|new|admin|notifications)(\/|$)/.test(pathname)) return null;

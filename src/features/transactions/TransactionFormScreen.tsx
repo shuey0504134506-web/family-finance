@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
 import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
@@ -264,7 +265,7 @@ function TransactionForm({
   const orderedOptions = useMemo(() => {
     let last: string | null = null;
     try {
-      last = localStorage.getItem(lastKey);
+      last = privateStorage.getItem(lastKey);
     } catch {
       last = null;
     }
@@ -342,7 +343,7 @@ function TransactionForm({
     });
 
     try {
-      localStorage.setItem(lastKey, category.id);
+      privateStorage.setItem(lastKey, category.id);
     } catch {
       // אחסון חסום: רק הסדר לא ייזכר
     }

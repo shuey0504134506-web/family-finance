@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import {
   DEFAULT_LOCK_CONFIG,
   parseLockConfig,
@@ -13,7 +14,7 @@ const memory = new Map<string, string>();
 
 export function loadLockConfig(uid: string): LockConfig {
   try {
-    const raw = localStorage.getItem(keyFor(uid));
+    const raw = privateStorage.getItem(keyFor(uid));
     if (raw !== null) return parseLockConfig(raw);
   } catch {
     // אחסון חסום
@@ -27,7 +28,7 @@ export function patchLockConfig(uid: string, change: (current: LockConfig) => Lo
   const raw = JSON.stringify(next);
   memory.set(keyFor(uid), raw);
   try {
-    localStorage.setItem(keyFor(uid), raw);
+    privateStorage.setItem(keyFor(uid), raw);
   } catch {
     // אחסון חסום: נשארים עם הזיכרון
   }
@@ -37,7 +38,7 @@ export function patchLockConfig(uid: string, change: (current: LockConfig) => Lo
 export function clearLockConfig(uid: string): void {
   memory.delete(keyFor(uid));
   try {
-    localStorage.removeItem(keyFor(uid));
+    privateStorage.removeItem(keyFor(uid));
   } catch {
     // אין מה לעשות
   }

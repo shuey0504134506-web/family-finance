@@ -1,3 +1,4 @@
+import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
@@ -15,7 +16,7 @@ const RESUME_AFTER_MS = 60_000;
 
 function loadShown(uid: string) {
   try {
-    return parseShownMap(localStorage.getItem(saveShownKey(uid)));
+    return parseShownMap(privateStorage.getItem(saveShownKey(uid)));
   } catch {
     return {};
   }
@@ -23,7 +24,7 @@ function loadShown(uid: string) {
 
 function storeShown(uid: string, shown: Record<string, string>) {
   try {
-    localStorage.setItem(saveShownKey(uid), JSON.stringify(shown));
+    privateStorage.setItem(saveShownKey(uid), JSON.stringify(shown));
   } catch {
     // אחסון חסום: התזכורת היומית עלולה להופיע שוב בכניסה הבאה. לא קריטי.
   }

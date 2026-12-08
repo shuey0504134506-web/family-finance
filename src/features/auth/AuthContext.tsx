@@ -151,10 +151,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
+    await logout();
     setJustRegistered(false);
     clearNewAccount();
     clearOptimistic();
-    await logout();
   }, []);
 
   const completeSetup = useCallback(

@@ -17,7 +17,10 @@
     "electron": "^44.11.6",
     "electron-builder": "^26.0.0"
   },
-  "overrides": { "fast-uri": "^3.1.9" },
+  "overrides": {
+    "fast-uri": "^3.1.9",
+    "tar": "^8.1.5"
+  },
   "author": "family-finance",
   "build": {
     "appId": "com.familyfinance.desktop",
@@ -54,7 +57,10 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "multiLanguageInstaller": true,
-      "installerLanguages": ["he_IL", "en_US"],
+      "installerLanguages": [
+        "he_IL",
+        "en_US"
+      ],
       "createDesktopShortcut": true
     },
     "portable": {

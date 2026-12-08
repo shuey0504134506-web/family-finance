@@ -1,72 +1,81 @@
 import { useEffect, useState } from 'react';
-import { AUTO_BACKUP_FILENAME } from '../../domain/autoBackup';
+import { Field } from '../../components/Field';
+import { createBackupRecipient, MIN_RECOVERY_PASSWORD_LENGTH } from '../../domain/backupEncryption';
+import { auth } from '../../firebase/config';
 import { getLang } from '../../i18n/lang';
-import { Capacitor } from '@capacitor/core';
-import { saveBackupFile } from '../../native/backupFile';
-import { exportAllData } from '../../services/accountService';
+import { saveFile } from '../../native/saveFile';
 import { useReadyAuth } from '../auth/AuthContext';
 import { readAutoBackup, writeAutoBackup } from './autoBackupStore';
+import { createManagedBackup, latestManagedBackup } from './managedBackup';
 
-/** הגדרת גיבוי אוטומטי שבועי עם שמירת עותקים קודמים. */
 export function AutoBackupControl() {
   const { user } = useReadyAuth();
   const [state, setState] = useState(() => readAutoBackup(user.uid));
+  const [last, setLast] = useState<number | null>(null);
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const native = Capacitor.isNativePlatform();
 
   useEffect(() => {
-    const sync = () => setState(readAutoBackup(user.uid));
+    let current = true;
+    const sync = () => {
+      setState(readAutoBackup(user.uid));
+      void latestManagedBackup(user.uid, false).then(value => {
+        if (current) setLast(value?.at ?? null);
+      }).catch(() => {
+        if (current) setLast(null);
+      });
+    };
+    sync();
     window.addEventListener('ff-auto-backup', sync);
-    return () => window.removeEventListener('ff-auto-backup', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      current = false;
+      window.removeEventListener('ff-auto-backup', sync);
+      window.removeEventListener('storage', sync);
+    };
   }, [user.uid]);
 
-  const toggle = (enabled: boolean) => {
-    setError('');
-    // הפעלה: הגיבוי הראשון ירוץ בפתיחה הבאה של האפליקציה (או מיד בלחיצה על "גיבוי עכשיו")
-    writeAutoBackup(user.uid, { ...state, enabled });
-  };
-
-  const backupNow = async () => {
+  const run = async (action: () => Promise<void>) => {
     if (busy) return;
-    setBusy(true);
     setError('');
+    setBusy(true);
     try {
-      const { backup } = await exportAllData(user.uid);
-      const result = await saveBackupFile(AUTO_BACKUP_FILENAME, JSON.stringify(backup, null, 2));
-      writeAutoBackup(user.uid, { ...readAutoBackup(user.uid), lastAt: Date.now(), ...result });
+      await action();
     } catch {
-      setError('הגיבוי לא הצליח. בדוק חיבור ומקום פנוי ונסה שוב. הגיבוי הקודם לא הוחלף.');
+      setError('לא הצלחנו להשלים את הגיבוי. יש לבדוק את החיבור ואת המקום הפנוי. גיבוי קודם לא הוחלף.');
     } finally {
       setBusy(false);
     }
   };
 
-  const last = state.lastAt === null ? null : new Date(state.lastAt);
-  const lastText = last ? last.toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' }) : null;
-
-  return (
-    <div className="stack">
-      <h4 className="subhead">גיבוי אוטומטי שבועי</h4>
-      <label className="check-row">
-        <input type="checkbox" checked={state.enabled} onChange={(e) => toggle(e.target.checked)} />
-        <span>גיבוי אוטומטי פעם בשבוע</span>
-      </label>
-      <p className="muted small">
-        {native
-          ? 'כל גיבוי נשמר בקובץ חדש. עותקים קודמים נשמרים; אפשר למחוק אותם ידנית לאחר אימות הגיבוי החדש.'
-          : 'הדפדפן מבקש להוריד קובץ גיבוי, אך אינו מאשר שהקובץ נשמר בפועל.'}
-      </p>
-      <p className="muted small">{lastText ? (state.confirmed === true ? 'הגיבוי האחרון:' : 'ניסיון הגיבוי האחרון:') : 'עדיין לא בוצע גיבוי אוטומטי.'} {lastText}</p>
-      {state.location && <p className="muted small" dir="auto">{state.location}</p>}
-      {error && (
-        <div className="form-error" role="alert">
-          {error}
-        </div>
-      )}
-      <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void backupNow()}>
-        {busy ? 'מגבה…' : 'גיבוי עכשיו'}
-      </button>
-    </div>
-  );
+  return <div className="stack">
+    <h4 className="subhead">גיבוי אוטומטי שבועי</h4>
+    <p className="muted small">שלושת הגיבויים המוצפנים האחרונים נשמרים באפליקציה במכשיר. לשחזור במכשיר אחר יש להוריד עותק ולשמור את סיסמת השחזור בנפרד.</p>
+    {state.enabled && state.recipient ? <>
+      <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => {
+        if (state.recipient && !await createManagedBackup(user.uid, state.recipient, false)) setError('כבר מתבצע גיבוי לחשבון. אפשר לנסות שוב לאחר שיסתיים.');
+      })}>גיבוי עכשיו</button>
+      <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => writeAutoBackup(user.uid, null))}>הפסקת גיבוי אוטומטי</button>
+    </> : <>
+      <Field label="סיסמת שחזור לגיבוי אוטומטי" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} />
+      <Field label="אימות סיסמת שחזור" type="password" autoComplete="new-password" value={repeat} onChange={event => setRepeat(event.target.value)} />
+      <button type="button" className="btn btn-secondary" disabled={busy || password.length < MIN_RECOVERY_PASSWORD_LENGTH || password !== repeat} onClick={() => void run(async () => {
+        const recipient = await createBackupRecipient(password);
+        if (auth.currentUser?.uid !== user.uid) return;
+        writeAutoBackup(user.uid, recipient);
+        setPassword('');
+        setRepeat('');
+        await createManagedBackup(user.uid, recipient, false);
+      })}>הפעלת גיבוי אוטומטי מוצפן</button>
+    </>}
+    <p className="muted small">{last === null ? 'אין גיבוי מוצפן שנשמר במכשיר.' : `${new Date(last).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' })}`}</p>
+    {last !== null && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => {
+      const latest = await latestManagedBackup(user.uid, true);
+      if (!latest?.encrypted || auth.currentUser?.uid !== user.uid) return;
+      await saveFile(`finance-auto-backup-${new Date(latest.at).toISOString().slice(0, 10)}.json`, latest.encrypted, 'application/json');
+    })}>הורדת הגיבוי האחרון</button>}
+    {error && <div className="form-error" role="alert">{error}</div>}
+  </div>;
 }

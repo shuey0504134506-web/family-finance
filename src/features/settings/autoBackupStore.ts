@@ -1,21 +1,23 @@
-import { DEFAULT_AUTO_BACKUP, parseAutoBackupState, type AutoBackupState } from '../../domain/autoBackup';
+import { DEFAULT_AUTO_BACKUP, type AutoBackupState } from '../../domain/autoBackup';
+import type { BackupRecipient } from '../../domain/backupEncryption';
 
-/** מצב הגיבוי האוטומטי נשמר במכשיר הזה בלבד (הקובץ נשמר גם הוא במכשיר), לכל משתמש בנפרד. */
-const key = (uid: string) => `ff.autoBackup.v1.${uid}`;
+export type ManagedBackupState = AutoBackupState & { recipient?: BackupRecipient };
+const key = (uid: string) => `ff.autoBackup.v2.${uid}`;
 
-export function readAutoBackup(uid: string): AutoBackupState {
+export function readAutoBackup(uid: string): ManagedBackupState {
   try {
-    return parseAutoBackupState(localStorage.getItem(key(uid)));
+    const saved = JSON.parse(localStorage.getItem(key(uid)) ?? 'null');
+    if (saved?.enabled === true && saved.recipient?.publicKey?.kty === 'RSA' && saved.recipient?.privateKey?.salt) {
+      return { enabled: true, lastAt: null, recipient: saved.recipient };
+    }
   } catch {
-    return DEFAULT_AUTO_BACKUP;
+    // Without persistent settings there is no enabled schedule.
   }
+  return DEFAULT_AUTO_BACKUP;
 }
 
-export function writeAutoBackup(uid: string, state: AutoBackupState): void {
-  try {
-    localStorage.setItem(key(uid), JSON.stringify(state));
-  } catch {
-    // אחסון חסום: ההגדרה פשוט לא תישמר
-  }
+export function writeAutoBackup(uid: string, recipient: BackupRecipient | null): void {
+  if (recipient) localStorage.setItem(key(uid), JSON.stringify({ enabled: true, recipient }));
+  else localStorage.removeItem(key(uid));
   window.dispatchEvent(new Event('ff-auto-backup'));
 }

@@ -454,8 +454,7 @@ export function HomeScreen() {
         )}
 
         {!loading && !monthError && month.status !== "future" && (
-          <details className="home-comparison" open>
-            <summary className="card">השוואת הוצאות</summary>
+          <div className="home-comparison">
           <SpendingCard
             key={`${space.key}|${month.selected}`}
             scope={scope}
@@ -468,7 +467,7 @@ export function HomeScreen() {
             previousError={Boolean(previousError)}
             onOpenBreakdown={() => navigate(`/${space.key}/budget`)}
           />
-          </details>
+          </div>
         )}
 
         {month.status === "current" && (

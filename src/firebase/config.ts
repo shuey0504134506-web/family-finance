@@ -1,7 +1,9 @@
+import { isSharedDevice } from '../services/devicePrivacy';
 import { initializeApp } from 'firebase/app';
-import { browserLocalPersistence, getIdToken, indexedDBLocalPersistence, initializeAuth, reload, sendEmailVerification } from 'firebase/auth';
+import { browserLocalPersistence, browserSessionPersistence, getIdToken, indexedDBLocalPersistence, initializeAuth, reload, sendEmailVerification } from 'firebase/auth';
 import {
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
@@ -49,21 +51,21 @@ export const app = initializeApp({
   storageBucket: values.storageBucket,
   messagingSenderId: values.messagingSenderId,
   appId: values.appId ?? 'not-configured',
-});
+}, isSharedDevice() ? 'shared-session' : undefined);
 
 /**
  * אימות בלי popup/redirect: getAuth מוסיף resolver שבאנדרואיד (ובמובייל בכלל) טוען בכל פתיחה את
  * apis.google.com ו-iframe מ-Google ומחכה להם עד 30 שניות. בלי אינטרנט זה חצי דקה של "טוען".
  * האפליקציה משתמשת רק בכניסה עם מייל וסיסמה, ולכן ה-resolver מיותר.
  */
-export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+export const auth = initializeAuth(app, { persistence: isSharedDevice() ? browserSessionPersistence : [indexedDBLocalPersistence, browserLocalPersistence] });
 
 /**
  * Firestore עם מטמון מקומי מתמיד (IndexedDB), שעובד גם בכמה לשוניות.
  * פעולה שנכתבת בלי אינטרנט נשמרת במכשיר ומסונכרנת אוטומטית כשהחיבור חוזר.
  */
 export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  localCache: isSharedDevice() ? memoryLocalCache() : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
 
 

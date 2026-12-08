@@ -1,13 +1,12 @@
+import { privateStorage } from '../../services/devicePrivacy';
+import { actionConsentKey, notifyAiConsent, subscribeAiConsent } from '../../services/aiConsent';
+
 export type AiActionPermissions = { text: boolean; recording: boolean; dictation: boolean };
 
-const key = (uid: string) => `ff.ai.actions.permissions.v1.${uid}`;
-const session = new Map<string, AiActionPermissions>();
 
 export function readAiActionPermissions(uid: string): AiActionPermissions | null {
-  const current = session.get(uid);
-  if (current) return current;
   try {
-    const stored = localStorage.getItem(key(uid));
+    const stored = privateStorage.getItem(actionConsentKey(uid));
     if (!stored) return null;
     const value = JSON.parse(stored);
     return { text: value?.text === true, recording: value?.recording === true, dictation: value?.dictation === true };
@@ -17,10 +16,10 @@ export function readAiActionPermissions(uid: string): AiActionPermissions | null
 }
 
 export function saveAiActionPermissions(uid: string, value: AiActionPermissions): void {
-  try {
-    localStorage.setItem(key(uid), JSON.stringify(value));
-    session.delete(uid);
-  } catch {
-    session.set(uid, value);
-  }
+  privateStorage.setItem(actionConsentKey(uid), JSON.stringify(value));
+  notifyAiConsent(actionConsentKey(uid));
+}
+
+export function subscribeAiActionPermissions(uid: string, update: () => void) {
+  return subscribeAiConsent(actionConsentKey(uid), update);
 }
