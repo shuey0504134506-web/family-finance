@@ -18,6 +18,7 @@ const specOf = (r: Ref): QuerySpec => (r.type === 'collection' ? { collection: r
 export function initializeFirestore(..._args: unknown[]): Firestore { return { type: 'firestore' }; }
 export function getFirestore(..._args: unknown[]): Firestore { return { type: 'firestore' }; }
 export const persistentLocalCache = (..._args: unknown[]): object => ({});
+export const memoryLocalCache = (): object => ({});
 export const persistentMultipleTabManager = (..._args: unknown[]): object => ({});
 
 const join = (segs: string[]): string => segs.filter(Boolean).join('/');
@@ -88,6 +89,34 @@ export const getDoc = async (ref: DocumentReference) => snapDoc(ref);
 export const getDocFromServer = getDoc;
 export const getDocs = async (r: Ref) => snapQuery(r);
 export const getDocsFromServer = getDocs;
+export async function waitForPendingWrites(_db: Firestore): Promise<void> {
+  const db = activeDb();
+  if (!db.hydrated || db.pendingPaths().length) throw Object.assign(new Error('Backup requires complete sync'), { code: 'app/backup-incomplete' });
+}
+
+export async function runTransaction<T>(
+  _db: Firestore,
+  update: (transaction: {
+    get: (ref: DocumentReference) => Promise<DocumentSnapshot>;
+    set: (ref: DocumentReference, data: object) => void;
+  }) => Promise<T>,
+): Promise<T> {
+  const db = activeDb();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const additions: { ref: DocumentReference; data: object }[] = [];
+    const result = await update({
+      get: async ref => new DocumentSnapshot(ref, db.get(ref.path)),
+      set: (ref, data) => { additions.push({ ref, data }); },
+    });
+    if (activeDb() !== db) throw Object.assign(new Error('Account changed'), { code: 'auth/user-mismatch' });
+    // A separate local write may have won while the callback awaited reads.
+    if (additions.some(({ ref }) => db.get(ref.path))) continue;
+    db.batch(additions.map(({ ref, data }) => () => db.set(ref.path, data as Record<string, unknown>)));
+    return result;
+  }
+  throw new Error('Concurrent local restore');
+}
+
 export const getDocFromCache = getDoc;
 export const getDocsFromCache = getDocs;
 

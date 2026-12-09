@@ -165,3 +165,41 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
 @media (max-height: 460px) {
   .landing-about { display: none; }
 }
+
+/* Palette and centered welcome headline from the approved landing design. */
+.landing {
+  --land-navy: #243c50;
+  --land-teal: #087e6d;
+  --land-text: #53616a;
+  overflow-y: auto;
+  scrollbar-width: none;
+  isolation: isolate;
+  font-family: Heebo, Arial, sans-serif;
+}
+.landing::before { position: fixed; }
+.landing-body { min-height: min-content; }
+.landing-side { justify-content: center; min-width: 0; }
+.landing-intro { text-align: center; }
+.landing-kicker { margin: 0; font-size: .87rem; color: #786850; }
+.landing-intro h1 { margin: 5px 0 0; font-size: clamp(1.85rem, 5.3vw, 3.4rem); line-height: 1.08; letter-spacing: -.035em; font-weight: 800; }
+.landing-intro h1 span { color: var(--land-teal); }
+.landing-about { margin: 0; text-align: center; line-height: 1.5; }
+.landing-benefits { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.landing-benefits li { padding: 4px 9px; border: 1px solid #d6c9b7; border-radius: 999px; background: #fffdf9cb; text-align: center; font-size: .78rem; }
+.landing-actions { margin: 0; }
+.landing .btn { border-color: #d6c9b7; background: #fffdf9eb; }
+.landing .btn-primary { background: linear-gradient(110deg, #243c50, #50626a); border-color: #435864; }
+.landing .btn-primary:hover { background: #304a60; }
+.landing .auth-footer-link { margin-top: 0; }
+.landing-stage { min-height: clamp(350px, 70vh, 740px); }
+.landing .slide-frame { border-color: #d8cbb8; }
+.landing .slide-frame img { object-fit: contain; }
+@media (max-width: 300px) {
+  .landing .btn { padding-inline: 8px; flex-wrap: wrap; gap: 3px 6px; }
+  .landing-body { padding-inline: 10px; }
+  .landing-intro h1 { font-size: 1.8rem; }
+}
+@media (max-height: 550px) {
+  .landing-body { padding-block: 8px; }
+  .landing-side { gap: 7px; }
+}

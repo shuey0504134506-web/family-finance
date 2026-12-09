@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 import { useEffect, useSyncExternalStore } from 'react';
 import lake from '../assets/background-lake.jpg';
 import desert from '../assets/background-desert.jpg';
@@ -21,7 +22,7 @@ const storageKey = (uid: string) => `ff.homeBg.v1.${uid}`;
 
 export function readHomeBackground(uid: string): string | null {
   try {
-    const value = localStorage.getItem(storageKey(uid));
+    const value = privateStorage.getItem(storageKey(uid));
     return value && (value.startsWith('data:image/') || BACKGROUND_CHOICES.some(b=>b.id !== 'default' && value === `preset:${b.id}`)) ? value : null;
   } catch {
     return null;
@@ -30,8 +31,8 @@ export function readHomeBackground(uid: string): string | null {
 
 /** שומר או מסיר (null) את הרקע. זורק שגיאה אם האחסון במכשיר מלא או חסום. */
 export function saveHomeBackground(uid: string, data: string | null): void {
-  if (data === null) localStorage.removeItem(storageKey(uid));
-  else localStorage.setItem(storageKey(uid), data);
+  if (data === null) privateStorage.removeItem(storageKey(uid));
+  else privateStorage.setItem(storageKey(uid), data);
   window.dispatchEvent(new Event(EVENT));
 }
 

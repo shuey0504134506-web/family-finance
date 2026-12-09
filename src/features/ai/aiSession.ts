@@ -1,3 +1,5 @@
+import { auth } from '../../firebase/config';
+import { readReviewConsent, subscribeReviewConsent } from '../../services/aiConsent';
 import { useSyncExternalStore } from "react";
 import { newId } from "../../services/ids";
 import { chatTitle } from "../../domain/aiChats";
@@ -133,7 +135,7 @@ export function askInSession(
 ): void {
   const s = currentSession(uid);
   const q = question.trim();
-  if (!q || s.busy) return;
+  if (!q || s.busy || auth.currentUser?.uid !== uid || !readReviewConsent(uid)) return;
   const { chatId, createdAt } = s;
   const before = s.messages;
   const withQuestion: AiMessage[] = [...before, { role: "user", text: q }];
@@ -150,18 +152,31 @@ export function askInSession(
 
   const stillHere = () =>
     state !== null && state.uid === uid && state.chatId === chatId;
+  const controller = new AbortController();
+  const stopWatching = subscribeReviewConsent(uid, () => {
+    if (!readReviewConsent(uid)) controller.abort();
+  });
+  const validateConsent = () => {
+    if (controller.signal.aborted || auth.currentUser?.uid !== uid || !readReviewConsent(uid)) {
+      throw Object.assign(new Error('בוטלה ההסכמה לסקירת AI.'), { code: 'functions/permission-denied' });
+    }
+  };
   void (async () => {
     try {
+      validateConsent();
       const arithmetic = calculateQuestion(q, options.lang);
       const summary = arithmetic === null ? build(retrievalQuestion(q, before)) : null;
       const local = arithmetic ?? exactReview(summary, q, options.lang);
       const result = local !== null ? { answer: local, title: before.length === 0 ? (arithmetic === null ? (options.lang === 'en' ? 'Monthly summary' : 'סיכום חודשי') : options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, summary, before, {
         ...options,
         generateTitle: before.length === 0,
+        validateConsent,
+        signal: controller.signal,
         onText: (partial) => {
           if (stillHere() && state) set({ ...state, partial });
         },
       });
+      validateConsent();
       const next: AiMessage[] = [
         ...withQuestion,
         { role: "model", text: result.answer },
@@ -210,9 +225,12 @@ export function askInSession(
           failedDraft: q,
         });
       }
+      if (controller.signal.aborted || auth.currentUser?.uid !== uid || !readReviewConsent(uid)) return;
       void loadAiQuota()
         .then((quota) => { if (stillHere() && state?.messages === before) setQuota(uid, quota); })
         .catch(() => undefined);
+    } finally {
+      stopWatching();
     }
   })();
 }

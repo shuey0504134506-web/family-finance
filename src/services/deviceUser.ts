@@ -1,3 +1,4 @@
+import { privateStorage } from './devicePrivacy';
 /**
  * זיכרון "מי המשתמש במכשיר הזה". נשמר רק אימייל ושם פרטי, לצורך הצגה
  * במסך הכניסה. הסיסמה לעולם לא נשמרת על ידי האפליקציה.
@@ -11,7 +12,7 @@ export interface DeviceUser {
 
 export function readDeviceUser(): DeviceUser | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = privateStorage.getItem(KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (
@@ -30,7 +31,7 @@ export function readDeviceUser(): DeviceUser | null {
 
 export function saveDeviceUser(user: DeviceUser): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(user));
+    privateStorage.setItem(KEY, JSON.stringify(user));
   } catch {
     // לא קריטי: המשתמש פשוט יקליד אימייל בכניסה הבאה.
   }
@@ -38,7 +39,7 @@ export function saveDeviceUser(user: DeviceUser): void {
 
 export function forgetDeviceUser(): void {
   try {
-    localStorage.removeItem(KEY);
+    privateStorage.removeItem(KEY);
   } catch {
     // התעלמות מכוונת.
   }

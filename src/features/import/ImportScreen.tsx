@@ -375,7 +375,7 @@ export function ImportScreen() {
                   onPayment={(paymentKey) => patch(p.id, { paymentKey })}
                   onEdit={(change) => {
                     setEdits(prev => ({ ...prev, [p.id]: { ...prev[p.id], ...change } }));
-                    patch(p.id, { selected: false });
+                    patch(p.id, { selected: choiceOf(p).selected });
                   }}
                 />
               ))}

@@ -1,3 +1,5 @@
+import { clearPrivateSession, isSharedDevice } from './devicePrivacy';
+import { waitForPendingWrites } from 'firebase/firestore';
 import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -5,7 +7,7 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { auth } from '../firebase/config';
+import { auth, db } from '../firebase/config';
 import { getLang } from '../i18n/lang';
 import { assertRequiredProfile } from '../features/auth/validation';
 import { assertPrivacyAccepted } from '../domain/privacyPolicy';
@@ -39,7 +41,19 @@ export async function loginWithEmail(email: string, password: string): Promise<s
 }
 
 export async function logout(): Promise<void> {
+  if (isSharedDevice()) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        waitForPendingWrites(db),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('Pending writes'), { code: 'app/backup-incomplete' })), 8_000);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
+  }
   await signOut(auth);
+  clearPrivateSession();
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {

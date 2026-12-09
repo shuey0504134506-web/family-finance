@@ -1,7 +1,8 @@
+import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
 import { lazy, Suspense, type ComponentType } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { FullScreenMessage } from './components/FullScreenMessage';
 import { useAuth } from './features/auth/AuthContext';
 import { NotificationsProvider, NotificationsScreen } from './features/notifications/Notifications';
@@ -90,15 +91,16 @@ function LoadingScreen() {
 function RequireAccount() {
   const { state, signOutUser } = useAuth();
   const lang = useLang();
+  const location = useLocation();
 
   switch (state.status) {
     case 'loading':
       return <LoadingScreen />;
-    case 'signedOut':
-      // מכשיר שכבר השתמש בחשבון נכנס ישר למסך הכניסה, מכשיר חדש למסך הפתיחה.
-      // באתר בדפדפן (לא מותקן) מכשיר חדש רואה קודם את דף ההסבר וההתקנה.
-      if (readDeviceUser()) return <Navigate to="/login" replace />;
-      return <Navigate to={isInstalledApp() || Capacitor.isNativePlatform() ? '/welcome' : '/start'} replace />;
+    case 'signedOut': {
+      const native = isInstalledApp() || Capacitor.isNativePlatform();
+      const route = native ? (readDeviceUser() ? '/login' : '/welcome') : '/start';
+      return <Navigate to={route} replace state={{ returnTo: location.pathname + location.search }} />;
+    }
     case 'checking': {
       const waiting = (
         <FullScreenMessage title="ממתין לחיבור">
@@ -149,10 +151,13 @@ function RequireAccount() {
 /** מסכי כניסה והרשמה. משתמש שכבר מחובר מועבר למסך הבית. */
 function PublicOnly() {
   const { state, justRegistered } = useAuth();
+  const location = useLocation();
   if (state.status === 'loading') return <LoadingScreen />;
   const showWelcomeAfterSignup = state.status === 'ready' && justRegistered;
   if (state.status !== 'signedOut' && !showWelcomeAfterSignup) {
-    return <Navigate to="/" replace />;
+    const target = location.state?.returnTo;
+    const safeTarget = typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\');
+    return <Navigate to={safeTarget ? target : '/'} replace />;
   }
   return <Outlet />;
 }
@@ -223,7 +228,7 @@ function WebShell() {
   if (!wide) return <Outlet />;
   const label = state.status === 'ready' ? `${state.profile.firstName} ${state.profile.lastName}`.trim() : '';
   return (
-    <WideShell userLabel={label} logoutLabel="יציאה מהחשבון" onLogout={() => void signOutUser()}>
+    <WideShell userLabel={label} logoutLabel="יציאה מהחשבון" onLogout={() => void signOutUser().catch(error => window.alert(describeError(error)))}>
       <Outlet />
     </WideShell>
   );

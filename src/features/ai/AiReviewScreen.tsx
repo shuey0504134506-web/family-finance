@@ -31,14 +31,7 @@ import { AiChatHistory } from "./AiChatHistory";
 import { AiMarkdown } from "./AiMarkdown";
 import { useAiViewport } from "./useAiViewport";
 
-const consentKey = (uid: string) => `ff.ai.consent.v4.${uid}`;
-const readConsent = (uid: string): boolean => {
-  try {
-    return localStorage.getItem(consentKey(uid)) === "1";
-  } catch {
-    return false;
-  }
-};
+import { readReviewConsent, subscribeReviewConsent, writeReviewConsent } from '../../services/aiConsent';
 
 /** חיווי "חושב" חי: נקודות מונפשות ושעון שניות, כדי שיהיה ברור שהמודל עובד ולא נתקע. */
 function ThinkingIndicator({ startedAt }: { startedAt: number | null }) {
@@ -76,7 +69,13 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
   const shellRef = useRef<HTMLDivElement>(null);
   useAiViewport(shellRef);
 
-  const [consent, setConsent] = useState(() => readConsent(user.uid));
+  const [allowedAccount, setAllowedAccount] = useState<string | null>(() => readReviewConsent(user.uid) ? user.uid : null);
+  const consent = allowedAccount === user.uid;
+  useEffect(() => {
+    const update = () => setAllowedAccount(readReviewConsent(user.uid) ? user.uid : null);
+    update();
+    return subscribeReviewConsent(user.uid, update);
+  }, [user.uid]);
   const session = useAiSession(user.uid);
   const { chatId, messages, busy, startedAt, partial, error, quota } = session;
   const [suggestion, setSuggestion] = useState("");
@@ -178,7 +177,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
 
   const ask = (raw: string) => {
     const q = raw.trim();
-    if (!q || busy || !consent || (calculateQuestion(q, getLang()) === null && (!data.ready || data.error || (quota !== null && quota.remaining <= 0)))) return;
+    if (!q || busy || !readReviewConsent(user.uid) || (calculateQuestion(q, getLang()) === null && (!data.ready || data.error || (quota !== null && quota.remaining <= 0)))) return;
     setDraft("");
     askInSession(user.uid, q, data.build, { saved }, { deep, lang: getLang(), remoteConsent: consent });
   };
@@ -201,13 +200,9 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
     );
   };
 
-  const acceptConsent = () => {
-    try {
-      localStorage.setItem(consentKey(user.uid), "1");
-    } catch {
-      /* אחסון חסום: ההסכמה תתבקש שוב בפעם הבאה */
-    }
-    setConsent(true);
+  const updateConsent = (allowed: boolean) => {
+    try { writeReviewConsent(user.uid, allowed); }
+    catch { reportFailure("לא ניתן לשמור את הרשאות ה-AI במכשיר."); }
   };
 
   const canAsk = consent && data.ready && !data.error && !busy;
@@ -224,6 +219,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
       <div className="ai-chat-layout">
       <main className="content ai-chat-page" aria-busy={busy}>
         <div className="ai-chat-top"><button type="button" className="btn btn-secondary btn-small" aria-controls="ai-chat-history" aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg>היסטוריה</button></div>
+        {consent && <button type="button" className="btn btn-secondary btn-small" onClick={() => updateConsent(false)}>ביטול הסכמה לסקירת AI</button>}
         <div ref={scrollRef} className="ai-chat-scroll">
         {!consent && (
           <section className="card ai-consent" aria-label="לפני שמתחילים">
@@ -237,7 +233,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
             <button
               type="button"
               className="btn btn-primary"
-              onClick={acceptConsent}
+              onClick={() => updateConsent(true)}
             >
               הבנתי, אפשר להמשיך
             </button>

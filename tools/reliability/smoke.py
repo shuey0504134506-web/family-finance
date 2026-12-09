@@ -6,6 +6,7 @@ import json
 import argparse
 parser=argparse.ArgumentParser(description="Offline synthetic Chromium smoke test (desktop renderer, not native Electron).")
 parser.add_argument("--chromium", required=True)
+parser.add_argument("--home-screenshot", type=Path)
 args=parser.parse_args()
 root=Path(__file__).resolve().parents[2] / 'desktop/dist'
 with sync_playwright() as p:
@@ -39,6 +40,7 @@ with sync_playwright() as p:
  page.get_by_role('button',name='יצירת החשבון').click()
  page.wait_for_timeout(1400)
  print('HOME',page.locator('body').inner_text()[:2400],flush=True)
+ if args.home_screenshot: page.screenshot(path=args.home_screenshot)
  print('LINKS',page.get_by_role('link').all_text_contents(),flush=True)
  page.get_by_role('link',name='ייבוא נתונים').click()
  page.locator('input[type=file]').set_input_files({'name':'synthetic.csv','mimeType':'text/csv','buffer': 'תאריך,חובה,הערות\n05/12/2026,20,פעולה; שם בית העסק: חנות בדיקה; אסמכתא 123\n06/12/2026,25,הערה לא ודאית\n31/02/2026,30,שורה שגויה'.encode()})
@@ -48,11 +50,16 @@ with sync_playwright() as p:
  assert page.locator('.imp-row').count()==2
  assert 'תאריך לא תקין' in page.locator('body').inner_text()
  first=page.locator('.imp-row').first
+ first.locator('input[type=checkbox]').check()
+ second=page.locator('.imp-row').nth(1)
+ second.locator('input[type=checkbox]').check()
+ second.locator('input[type=checkbox]').uncheck()
  first.get_by_label('שם העסק').fill('Synthetic Merchant')
  first.locator('input[type=date]').fill('2026-12-04')
  first.get_by_label('קטגוריה').select_option('household-expense-food')
- first.locator('input[type=checkbox]').check()
- assert not page.locator('.imp-row').nth(1).locator('input[type=checkbox]').is_checked()
+ second.get_by_label('שם העסק').fill('Unchecked merchant')
+ assert first.locator('input[type=checkbox]').is_checked()
+ assert not second.locator('input[type=checkbox]').is_checked()
  page.get_by_role('button',name='ייבוא 1 פעולות').click()
  page.wait_for_timeout(500)
  print('IMPORT DONE',page.locator('body').inner_text()[-600:],flush=True)
@@ -118,14 +125,48 @@ with sync_playwright() as p:
  assert 'אסמכתא 123' in result.inner_text()
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='ניהול האפליקציה').click()
+ recovery='test-backup-password-123'
+ page.get_by_label('סיסמת שחזור לגיבוי',exact=True).fill(recovery)
+ page.get_by_label('אימות סיסמת שחזור',exact=True).first.fill(recovery)
  with page.expect_download() as pending_download:
-  page.get_by_role('button',name='הורדת גיבוי מלא (JSON)').click()
- backup=json.loads(Path(pending_download.value.path()).read_text())
- original=next(t for t in backup['data']['householdTransactions'] if t['counterparty']=='Synthetic Merchant')
- backup['data']['householdTransactions']=[dict(original,counterparty='Should not overwrite'),dict(original,id='synthetic-restore-new',counterparty='Restored Synthetic')]
- page.locator('input[type=file][accept*="json"]').set_input_files({'name':'synthetic-backup.json','mimeType':'application/json','buffer':json.dumps(backup).encode()})
+  page.get_by_role('button',name='הורדת גיבוי מוצפן (JSON)').click()
+ encrypted=Path(pending_download.value.path()).read_text()
+ assert json.loads(encrypted)['format']=='family-finance-encrypted-backup'
+ assert 'Synthetic Merchant' not in encrypted
+ picker=page.locator('input[type=file][accept*="json"]')
+ picker.set_input_files({'name':'encrypted-backup.json','mimeType':'application/json','buffer':encrypted.encode()})
+ page.get_by_label('סיסמת שחזור לפתיחת הגיבוי').fill('wrong-password')
+ page.get_by_role('button',name='פתיחת גיבוי מוצפן').click()
+ page.get_by_text('לא ניתן לפתוח את הגיבוי. סיסמת השחזור שגויה או שהקובץ פגום.').wait_for()
+ page.get_by_label('סיסמת שחזור לפתיחת הגיבוי').fill(recovery)
+ page.get_by_role('button',name='פתיחת גיבוי מוצפן').click()
+ page.get_by_text('פריטים כבר קיימים בחשבון ולא ישונו.',exact=False).wait_for()
+ assert not page.get_by_role('button',name='שחזור',exact=True).is_enabled()
+ original={'id':'synthetic-restore-new','type':'expense','amountAgorot':2000,'date':'2026-12-04',
+   'categoryId':'household-expense-food','categoryName':'מזון','counterparty':'Restored Synthetic',
+   'paymentMethod':'cash','note':'Demo','yearMonth':'2026-12','year':2026,'month':12,
+   'titheStatus':'liable','isTithePayment':False,'createdAt':1796340000000,'updatedAt':1796340000000}
+ backup={'format':'family-finance-backup','version':1,'exportedAt':'2026-12-08T00:00:00.000Z','data':{'householdTransactions':[original]}}
+ legacy=json.dumps(backup).encode()
+ picker.set_input_files({'name':'legacy-backup.json','mimeType':'application/json','buffer':legacy})
  page.get_by_role('button',name='שחזור',exact=True).click()
- assert 'השחזור הושלם' in page.locator('main').inner_text()
+ page.get_by_text('השחזור הושלם',exact=False).wait_for()
+ picker.set_input_files({'name':'legacy-backup.json','mimeType':'application/json','buffer':legacy})
+ page.get_by_text('1 פריטים כבר קיימים בחשבון ולא ישונו.',exact=False).wait_for()
+ assert not page.get_by_role('button',name='שחזור',exact=True).is_enabled()
+ page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(recovery)
+ page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(recovery)
+ page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
+ page.get_by_role('button',name='הורדת הגיבוי האחרון').wait_for(timeout=12000)
+ page.reload()
+ page.get_by_role('button',name='Test Synthetic',exact=False).click()
+ page.locator('input[type=password]').fill('test-password-123')
+ page.locator('button[type=submit]').click()
+ page.get_by_role('link',name='הגדרות',exact=True).click()
+ page.get_by_role('button',name='ניהול האפליקציה').click()
+ with page.expect_download() as managed_download:
+  page.get_by_role('button',name='הורדת הגיבוי האחרון').click()
+ assert json.loads(Path(managed_download.value.path()).read_text())['mode']=='recipient'
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
