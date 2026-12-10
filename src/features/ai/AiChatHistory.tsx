@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { tr } from '../../i18n/translate';
 import type { StoredAiChat } from '../../services/aiService';
 
-export function AiChatHistory({ chats, active, open, onClose, onNew, onOpen, onPin, onDelete, busy }: {
+export function AiChatHistory({ onRevoke, chats, active, open, onClose, onNew, onOpen, onPin, onDelete, busy }: {
   chats: StoredAiChat[]; active: string; open: boolean; onClose: () => void;
   onNew: () => void; onOpen: (chat: StoredAiChat) => void;
   onPin: (chat: StoredAiChat) => void; onDelete: (chat: StoredAiChat) => Promise<void>;
   busy: boolean;
+  onRevoke?: () => void;
 }) {
   const [menu, setMenu] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -35,6 +36,7 @@ export function AiChatHistory({ chats, active, open, onClose, onNew, onOpen, onP
       <div className="ai-history-heading"><h2>היסטוריה</h2><button className="ai-history-icon ai-history-close" type="button" aria-label="סגירה" onClick={onClose}>×</button></div>
       <button type="button" className="ai-history-new" onClick={() => { onNew(); onClose(); }}><span aria-hidden="true">＋ </span><span>שיחה חדשה</span></button>
       {group('שיחות אחרונות', [...chats].sort((a,b)=>b.updatedAt-a.updatedAt || a.id.localeCompare(b.id)))}
+      {onRevoke && <button type="button" className="btn btn-secondary btn-small ai-history-revoke" onClick={onRevoke}>ביטול ההרשאה</button>}
     </aside>
   </>;
 }
