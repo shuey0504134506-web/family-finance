@@ -83,6 +83,7 @@ with sync_playwright() as p:
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  page.locator('ul[aria-label="תוצאות חיפוש"] button').first.click()
+ page.locator(".txc.is-highlight").wait_for(state="visible")
  page.locator('.txc.is-highlight').wait_for(state="hidden", timeout=6500)
  print('HIGHLIGHT AFTER',page.locator('.txc.is-highlight').count(),flush=True)
  assert page.locator('.txc.is-highlight').count()==0
@@ -157,7 +158,35 @@ with sync_playwright() as p:
  page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(recovery)
  page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(recovery)
  page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
- page.get_by_role('button',name='הורדת הגיבוי האחרון').wait_for(timeout=12000)
+ latest=page.get_by_role('button',name='הורדת הגיבוי האחרון')
+ latest.wait_for(timeout=12000)
+ def download_latest():
+  with page.expect_download() as download:
+   latest.click()
+  return Path(download.value.path()).read_bytes()
+ previous=download_latest()
+ page.get_by_role('button',name='הפסקת גיבוי אוטומטי').click()
+ # Abort the first managed write only. Settings and prior ciphertext must survive.
+ page.evaluate('''() => {
+   const add = IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add = function(...args) {
+     if (this.name !== 'backups') return add.apply(this, args);
+     IDBObjectStore.prototype.add = add;
+     this.transaction.abort();
+   };
+ }''')
+ replacement='replacement-test-password'
+ page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(replacement)
+ page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(replacement)
+ page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
+ warning=page.get_by_text('הגיבוי האחרון נפתח בסיסמת השחזור הקודמת',exact=False)
+ warning.wait_for(timeout=12000)
+ page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).wait_for()
+ assert download_latest()==previous
+ page.evaluate("window.dispatchEvent(new Event('online'))")
+ warning.wait_for(state='hidden',timeout=12000)
+ assert download_latest()!=previous
+ assert not page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).is_visible()
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
