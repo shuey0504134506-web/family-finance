@@ -83,6 +83,7 @@ with sync_playwright() as p:
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  page.locator('ul[aria-label="תוצאות חיפוש"] button').first.click()
+ page.locator(".txc.is-highlight").wait_for(state="visible")
  page.locator('.txc.is-highlight').wait_for(state="hidden", timeout=6500)
  print('HIGHLIGHT AFTER',page.locator('.txc.is-highlight').count(),flush=True)
  assert page.locator('.txc.is-highlight').count()==0
