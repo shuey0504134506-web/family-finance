@@ -137,18 +137,18 @@ html[dir='ltr'] .landing-seehint svg { transform: scaleX(-1); }
 .slide { flex: 0 0 100%; min-height: 0; scroll-snap-align: center; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: clamp(6px, 1.4vh, 12px); }
 .slide-box { flex: 1 1 0; min-height: 0; width: 100%; container-type: size; display: flex; justify-content: center; align-items: flex-start; }
 .slide-frame { background: #fff; overflow: hidden; border: 1px solid var(--land-teal); }
-.slide-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.slide-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .slide-frame-phone { aspect-ratio: 780 / 1688; width: min(100cqw, 46.2cqh); height: auto; border-radius: 26px; box-shadow: 0 18px 40px rgba(20, 48, 79, 0.18); }
-.slide-frame-desktop { aspect-ratio: 1280 / 800; width: min(100cqw, 160cqh); height: auto; border-radius: 14px; box-shadow: 0 24px 60px rgba(20, 48, 79, 0.2); }
+.slide-frame-desktop { aspect-ratio: 1363 / 936; width: min(100cqw, 145.6cqh); height: auto; border-radius: 14px; box-shadow: 0 24px 60px rgba(20, 48, 79, 0.2); }
 .slide figcaption { flex: 0 0 auto; display: flex; flex-direction: column; gap: 3px; text-align: center; max-width: 520px; padding: 0 6px; }
 .slide figcaption strong { font-size: clamp(1.05rem, 2.9vh, 1.55rem); font-weight: 400; color: var(--land-navy); }
 .slide figcaption span { color: #3f5166; line-height: 1.45; font-size: clamp(0.86rem, 2.05vh, 1.08rem); }
 .slides-nav { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 14px; }
 .slides-arrow {
-  width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--land-teal); background: rgba(255, 255, 255, 0.6);
+  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--land-teal); background: rgba(255, 255, 255, 0.6);
   color: var(--land-navy); display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
-.slides-dots { display: flex; gap: 7px; }
+.slides-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
 .slides-dots button { width: 7px; height: 7px; padding: 0; border-radius: 50%; border: 0; background: rgba(20, 48, 79, 0.25); cursor: pointer; transition: width 0.25s, background 0.25s; }
 .slides-dots button.is-active { width: 20px; border-radius: 6px; background: var(--land-teal); }
 @media (prefers-reduced-motion: reduce) { .slides-dots button { transition: none; } }

@@ -11,18 +11,30 @@ import { canPromptInstall, onInstallPromptChange, promptInstall } from '../../na
 import { useIsWide } from '../../hooks/useIsWide';
 import { useLang } from '../../i18n/useLang';
 
-const SHOTS: Array<{ id: string; title: string; text: string }> = [
+const SHOTS: Array<{ id: string; title: string; text: string; phoneImage?: boolean }> = [
   { id: 'home', title: 'מסך הבית', text: 'מאזן החודש במבט אחד: כמה נכנס, כמה יצא וכמה נשאר, בלי חישובים. מכאן מוסיפים הכנסה או הוצאה בלחיצה.' },
+  { id: 'business', title: 'ניהול העסק', text: 'חשבון עסקי עם הכנסות, הוצאות ורווח נטו בנפרד מהבית.' },
+  { id: 'income-list', title: 'רשימת הכנסות', text: 'ריכוז ההכנסות של החודש לפי תאריך, מקור וסכום.' },
   { id: 'expenses', title: 'רשימת ההוצאות', text: 'כל ההוצאות של החודש לפי תאריך, עם קטגוריה וסכום. לוחצים על פעולה כדי לערוך או למחוק.' },
+  { id: 'add', title: 'הוספת הוצאה', text: 'רישום הוצאה חדשה עם סכום, קטגוריה ופרטים נוספים.' },
+  { id: 'income', title: 'הוספת הכנסה', text: 'רישום ההכנסות מכל מקור, בצורה מסודרת.' },
   { id: 'budget', title: 'תקציב', text: 'קובעים תקציב לכל קטגוריה ורואים בזמן אמת כמה נוצל ממנו.' },
   { id: 'summary', title: 'סיכומים והשוואות', text: 'סיכום החודש והשנה והשוואה לתקופות קודמות, כדי להבין לאן הולך הכסף.' },
+  { id: 'comparison', title: 'השוואה בין חודשים', text: 'השוואת הוצאות והכנסות בין חודשים לפי קטגוריה.', phoneImage: true },
   { id: 'tithes', title: 'מעשרות', text: 'חישוב מעשרות אוטומטי לפי ההכנסות, עם מעקב אחרי מה ששולם ומה שנשאר.' },
+  { id: 'debts', title: 'חובות', text: 'רישום חובות ומעקב אחר פירעון.' },
   { id: 'standing', title: 'הוראות הקבע שלי', text: 'הוצאות והכנסות שחוזרות כל חודש נרשמות מעצמן, והמערכת מציעה לזהות פעולות קבועות שעוד לא סומנו.' },
   { id: 'search', title: 'חיפוש מהיר', text: 'מוצאים כל פעולה לפי שם, קטגוריה, הערה, סכום או תאריך, עם סינון להכנסות או להוצאות.' },
   { id: 'import', title: 'ייבוא נתונים מהבנק', text: 'מעלים קובץ תנועות מהבנק או מחברת האשראי, והאפליקציה מזהה את מבנה הקובץ ומסווגת את הקטגוריות.' },
   { id: 'tasks', title: 'רשימת משימות', text: 'משימות עם תזכורת אופציונלית שקופצת בכניסה לאפליקציה, ומסמנים "בוצע" בלחיצה.' },
   { id: 'shopping', title: 'רשימת קניות', text: 'רשימת פריטים לקנייה, ומסמנים "נקנה" תוך כדי הקנייה.' },
+  { id: 'backup', title: 'גיבוי ושחזור', text: 'כלי גיבוי ושחזור מתוך הגדרות האפליקציה.' },
+  { id: 'settings', title: 'הגדרות', text: 'התאמה אישית של חשבון, שפה, אבטחה ורקע.' },
+  { id: 'help', title: 'מרכז העזרה', text: 'הדרכות והסברים על הפונקציות באפליקציה.' },
+  { id: 'notifications', title: 'התראות והודעות', text: 'ריכוז הודעות ועדכונים בתוך האפליקציה.' },
 ];
+
+const SHOT_REVISION = 'welcome-13';
 
 const ABOUT =
   'כל ההכנסות וההוצאות במקום אחד. ראו כמה נכנס, כמה יצא וכמה נשאר. נהלו את משק הבית והעסק בנפרד, הגדירו תקציבים, עקבו אחר מעשרות וחובות, ותכננו את החודש בביטחון.';
@@ -71,26 +83,29 @@ function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
       onFocus={() => setPaused(true)}
     >
       <div className="slides-track" ref={track} tabIndex={0}>
-        {SHOTS.map((s, i) => (
-          <figure key={s.id} className="slide" aria-roledescription="slide" aria-label={`${i + 1} / ${n}`}>
-            <div className="slide-box">
-            <div className={`slide-frame slide-frame-${set}`}>
-              <img
-                src={`${base}landing/${set}/${s.id}.webp`}
-                alt={s.title}
-                loading={i === 0 ? 'eager' : 'lazy'}
-                width={set === 'phone' ? 390 : 1280}
-                height={set === 'phone' ? 844 : 800}
-                draggable={false}
-              />
-            </div>
-            </div>
-            <figcaption>
-              <strong>{s.title}</strong>
-              <span>{s.text}</span>
-            </figcaption>
-          </figure>
-        ))}
+        {SHOTS.map((s, i) => {
+          const imageSet = s.phoneImage ? 'phone' : set;
+          return (
+            <figure key={s.id} className="slide" aria-roledescription="slide" aria-label={`${i + 1} / ${n}`}>
+              <div className="slide-box">
+                <div className={`slide-frame slide-frame-${imageSet}`}>
+                  <img
+                    src={`${base}landing/${imageSet}/${s.id}.webp?v=${SHOT_REVISION}`}
+                    alt={s.title}
+                    loading={i === 0 ? 'eager' : 'lazy'}
+                    width={imageSet === 'phone' ? 300 : 1363}
+                    height={imageSet === 'phone' ? 650 : 936}
+                    draggable={false}
+                  />
+                </div>
+              </div>
+              <figcaption>
+                <strong>{s.title}</strong>
+                <span>{s.text}</span>
+              </figcaption>
+            </figure>
+          );
+        })}
       </div>
       <div className="slides-nav">
         <button type="button" className="slides-arrow" aria-label="הקודם" onClick={() => go(active - 1)}>
