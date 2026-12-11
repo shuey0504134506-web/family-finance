@@ -1,0 +1,23 @@
+import type { Space } from '../../domain/spaces';
+
+export function menuRows(space: Space, { allowAi = false, allowRecovery = false } = {}) {
+  const key = space.key;
+  const rows: { to: string; label: string; state?: { spaceKey: string } }[] = [
+    { to: '/search', label: 'חיפוש' },
+    { to: `/${key}/list/income`, label: 'הכנסות' },
+    { to: `/${key}/list/expense`, label: 'הוצאות' },
+    ...(allowAi ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
+    { to: `/${key}/budget`, label: 'תקציב' },
+    { to: '/summary', label: 'סיכומים והשוואות', state: { spaceKey: key } },
+    { to: `/${key}/debts`, label: 'חובות' },
+    { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },
+    { to: `/${key}/import`, label: 'ייבוא נתונים' },
+    ...(space.scope === 'household' ? [{ to: '/tithes', label: 'מעשרות' }] : []),
+    { to: `/${key}/tasks`, label: 'רשימת משימות' },
+    { to: `/${key}/shopping`, label: 'רשימת קניות' },
+    ...(allowRecovery ? [{ to: '/recovery', label: 'שחזור סיסמה' }] : []),
+    { to: '/help', label: 'עזרה' },
+    { to: '/notifications', label: 'התראות והודעות' },
+  ];
+  return rows;
+}

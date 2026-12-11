@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminUserRow } from '../../services/adminService';
-import { accountsCsv, matchesFilter, sortAccounts } from './adminTools';
+import { accountsCsv, matchesFilter, sortAccounts, selectAccounts } from './adminTools';
 
 const DAY = 86_400_000;
 const NOW = 1_800_000_000_000;
@@ -42,4 +42,10 @@ describe('ייצוא CSV', () => {
     expect(csv).toContain('"א""ב"');
     expect(csv.split('\r\n')).toHaveLength(2);
   });
+});
+
+it('searches status and usage and preserves sorting and approval setting', () => {
+  const rows = [row({ uid: 'a', txTotal: 1, status: 'pending' }), row({ uid: 'b', txTotal: 8, status: 'pending' }), row({ uid: 'c', status: 'approved' })];
+  expect(selectAccounts(rows, 'actions', 'all', NOW, 'פעיל (בלי אישור)', false).map(x => x.uid)).toEqual(['b', 'a']);
+  expect(selectAccounts(rows, 'actions', 'all', NOW, 'פעיל (בלי אישור)', true)).toEqual([]);
 });
