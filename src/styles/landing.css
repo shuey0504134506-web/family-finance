@@ -312,5 +312,7 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
   .landing-bar .landing-download { min-width: 30px; min-height: 34px; }
   .landing-bar .landing-download span { display: none; }
   .landing-bar-actions { gap: 8px; }
+  .landing-brand img { flex-shrink: 0; }
+  .landing-brand-name { min-width: 0; white-space: normal; line-height: 1.1; }
   .landing-body { justify-content: center; }
 }
