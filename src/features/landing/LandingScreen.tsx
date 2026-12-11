@@ -9,7 +9,7 @@ import { InstallOfferButton } from '../install/InstallOffers';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useLang } from '../../i18n/useLang';
 
-const SHOTS: Array<{ id: string; title: string; text: string; phoneImage?: boolean }> = [
+const SHOTS: Array<{ id: string; title: string; text: string }> = [
   { id: 'home', title: 'מסך הבית', text: 'מאזן החודש במבט אחד: כמה נכנס, כמה יצא וכמה נשאר, בלי חישובים. מכאן מוסיפים הכנסה או הוצאה בלחיצה.' },
   { id: 'business', title: 'ניהול העסק', text: 'חשבון עסקי עם הכנסות, הוצאות ורווח נטו בנפרד מהבית.' },
   { id: 'income-list', title: 'רשימת הכנסות', text: 'ריכוז ההכנסות של החודש לפי תאריך, מקור וסכום.' },
@@ -18,7 +18,7 @@ const SHOTS: Array<{ id: string; title: string; text: string; phoneImage?: boole
   { id: 'income', title: 'הוספת הכנסה', text: 'רישום ההכנסות מכל מקור, בצורה מסודרת.' },
   { id: 'budget', title: 'תקציב', text: 'קובעים תקציב לכל קטגוריה ורואים בזמן אמת כמה נוצל ממנו.' },
   { id: 'summary', title: 'סיכומים והשוואות', text: 'סיכום החודש והשנה והשוואה לתקופות קודמות, כדי להבין לאן הולך הכסף.' },
-  { id: 'comparison', title: 'השוואה בין חודשים', text: 'השוואת הוצאות והכנסות בין חודשים לפי קטגוריה.', phoneImage: true },
+  { id: 'comparison', title: 'השוואה בין חודשים', text: 'השוואת הוצאות והכנסות בין חודשים לפי קטגוריה.' },
   { id: 'tithes', title: 'מעשרות', text: 'חישוב מעשרות אוטומטי לפי ההכנסות, עם מעקב אחרי מה ששולם ומה שנשאר.' },
   { id: 'debts', title: 'חובות', text: 'רישום חובות ומעקב אחר פירעון.' },
   { id: 'standing', title: 'הוראות הקבע שלי', text: 'הוצאות והכנסות שחוזרות כל חודש נרשמות מעצמן, והמערכת מציעה לזהות פעולות קבועות שעוד לא סומנו.' },
@@ -89,7 +89,7 @@ function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
     >
       <div className="slides-track" ref={track} tabIndex={0}>
         {SHOTS.map((s, i) => {
-          const imageSet = s.phoneImage ? 'phone' : set;
+          const imageSet = set;
           return (
             <figure key={s.id} className="slide" aria-roledescription="slide" aria-label={`${i + 1} / ${n}`}>
               <div className="slide-box">
@@ -146,7 +146,7 @@ export function LandingScreen() {
       <div className="landing-body">
         <section className="landing-side" aria-label="כניסה והתקנה">
           <header className="landing-intro">
-            <h1>הכסף שלכם.<br /><span>השקט שלכם.</span></h1>
+            <h1>הכסף שלכם.<br /><span>השליטה שלכם.</span></h1>
           </header>
           <p className="landing-about">{ABOUT}</p>
           <div className="landing-actions">

@@ -83,6 +83,9 @@ with sync_playwright() as p:
             expect(page.locator(".slides-track .slide")).to_have_count(0)
             page.get_by_role("button", name="Preview the app", exact=True).click()
             expect(page.get_by_role("dialog", name="Preview the app")).to_be_visible()
+        image_set = "phone" if compact else "desktop"
+        comparison = page.locator("img[src*='/comparison.webp']")
+        expect(comparison).to_have_attribute("src", re.compile(rf"/landing/{image_set}/comparison\.webp"))
         expect(page.locator(".slides-track .slide")).to_have_count(20)
         expect(page.locator(".slides-count")).to_have_text("1 / 20")
         page.get_by_role("button", name="Next", exact=True).click()
