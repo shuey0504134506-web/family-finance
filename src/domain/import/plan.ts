@@ -19,6 +19,7 @@ export interface PlannedRow {
 
 export interface RowChoice {
   selected: boolean;
+  approvedMatch?: string;
   categoryId: string;
   /** מפתח אמצעי תשלום (choiceKey) */
   paymentKey: string;
@@ -60,6 +61,20 @@ export function defaultChoice(p: PlannedRow): RowChoice {
   };
 }
 
+/** Approval applies only to the specific edited row and candidate the user reviewed. */
+export function matchKey(p: PlannedRow): string | undefined {
+  if (p.match.level === 'none' || p.match.level === 'exact') return undefined;
+  return JSON.stringify([p.row.date, p.row.name, p.match.level, p.match.existing?.id]);
+}
+
+export function reviewChoice(p: PlannedRow, saved?: Partial<RowChoice>) {
+  const choice = { ...defaultChoice(p), ...saved };
+  const key = matchKey(p);
+  const pending = choice.selected && key !== undefined && key !== choice.approvedMatch;
+  if (pending || p.match.level === 'exact' || p.row.currency === null) choice.selected = false;
+  return { choice, pending };
+}
+
 /** למה שורה מסומנת אינה מוכנה לשמירה, או null אם היא מוכנה. */
 export function rowProblem(p: PlannedRow, choice: RowChoice, categoryIds: ReadonlySet<string>): string | null {
   if (p.match.level === 'exact') return 'כבר יובאה';
@@ -87,7 +102,7 @@ export function buildImportTransactions(
   const out: Transaction[] = [];
   for (const { planned, choice } of items) {
     const { row } = planned;
-    if (!choice.selected || row.currency === null || rowProblem(planned, choice, categoryIds)) continue;
+    if (!reviewChoice(planned, choice).choice.selected || row.currency === null || rowProblem(planned, choice, categoryIds)) continue;
     const payment: PaymentChoice = parseChoiceKey(choice.paymentKey);
     const shekels = Math.floor(row.amountAgorot / 100);
     const agorot = String(row.amountAgorot % 100).padStart(2, '0');

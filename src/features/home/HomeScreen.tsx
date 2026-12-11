@@ -183,7 +183,7 @@ export function HomeScreen() {
 
   const wide = useIsWide();
   const today = month.today;
-  // שלוש הפעולות האחרונות של המרחב (במסך רחב יותר, והכרטיס חותך לפי הגובה שנכנס) והחודש שמוצגים, במטבע המקורי
+  // שלוש הפעולות האחרונות של המרחב (עד 12 במסך רחב) והחודש שמוצגים, במטבע המקורי
   const recent = useMemo(() => {
     const list = isBusiness
       ? business.all.filter((t) => businessIdOf(t) === space.businessId)
