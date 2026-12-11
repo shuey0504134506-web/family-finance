@@ -13,7 +13,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(**({'executable_path': args.chromium} if args.chromium else {}),args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1200,'height':850},locale='he-IL')
  page.set_default_timeout(8000)
- page.add_init_script("""() => {
+ page.add_init_script("""(() => {
    const setInterval = window.setInterval;
    const clearInterval = window.clearInterval;
    const scheduled = new Map();
@@ -30,7 +30,7 @@ with sync_playwright() as p:
      if (!scheduled.size) throw new Error('Weekly backup timer is missing');
      for (const callback of scheduled.values()) callback();
    };
- }""")
+ })()""")
  def serve(r):
   u=urlparse(r.request.url)
   if u.hostname!='localhost': return r.abort()
@@ -262,6 +262,7 @@ with sync_playwright() as p:
  warning.wait_for(timeout=12000)
  page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).wait_for()
  assert download_latest()==previous
+ print("PASS failed rotation kept prior ciphertext byte-for-byte and displayed prior password warning",flush=True)
  # Test the still-open application's scheduled retry, not a reconnect or reload.
  page.evaluate("window.testScheduledBackup()")
  warning.wait_for(state='hidden',timeout=12000)
@@ -289,6 +290,7 @@ with sync_playwright() as p:
    } finally { db.close(); }
  }""", timeout=15000)
  assert download_latest()!=replacement_file
+ print("PASS scheduled retry and seven-day backup without reload",flush=True)
  assert not page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).is_visible()
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
