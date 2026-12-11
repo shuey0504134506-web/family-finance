@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { autoDetectLang, changeLang } from '../i18n/lang';
 import { useLang } from '../i18n/useLang';
 
@@ -7,7 +7,7 @@ import { useLang } from '../i18n/useLang';
  * מצד ההתחלה הסימבל עם "ניהול כספים", ובצד הסוף כפתור החלפת שפה אחד.
  * הסימבל והשם מופיעים רק כאן, ולכן המסכים עצמם לא מציגים לוגו משלהם.
  */
-export function AuthBar({ heading = false }: { heading?: boolean }) {
+export function AuthBar({ heading = false, controls }: { heading?: boolean; controls?: ReactNode }) {
   const lang = useLang();
   useEffect(() => {
     autoDetectLang();
@@ -19,9 +19,12 @@ export function AuthBar({ heading = false }: { heading?: boolean }) {
         <img src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={40} height={40} draggable={false} />
         <Name className="landing-brand-name">ניהול כספים</Name>
       </div>
-      <div className="landing-lang-options" role="group" aria-label="שפת הממשק">
-        <button type="button" className="landing-lang" lang="he" aria-pressed={lang === 'he'} onClick={() => changeLang('he')}>עברית</button>
-        <button type="button" className="landing-lang" lang="en" aria-pressed={lang === 'en'} onClick={() => changeLang('en')}>English</button>
+      <div className="landing-bar-actions">
+        {controls}
+        <div className="landing-lang-options" role="group" aria-label="שפת הממשק">
+          <button type="button" className="landing-lang" lang="he" aria-pressed={lang === 'he'} onClick={() => changeLang('he')}>עברית</button>
+          <button type="button" className="landing-lang" lang="en" aria-pressed={lang === 'en'} onClick={() => changeLang('en')}>English</button>
+        </div>
       </div>
     </header>
   );

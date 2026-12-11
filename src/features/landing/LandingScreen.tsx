@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { AuthBar } from '../../components/AuthBar';
+import { Modal } from '../../components/Modal';
 import { ChevronLeft, ChevronRight } from '../../components/icons';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { detectDevice, isMobileKind } from '../../domain/device';
@@ -134,11 +135,14 @@ export function LandingScreen() {
   const { state } = useLocation();
   const privacyLabel = usePrivacyLabel();
   const wide = useIsWide();
+  const compact = !useIsWide('(min-width: 481px)');
+  const [tour, setTour] = useState(false);
+  useEffect(() => { if (!compact) setTour(false); }, [compact]);
   const set = isMobileKind(detectDevice(navigator)) || !wide ? 'phone' : 'desktop';
 
   return (
     <main className="landing">
-      <AuthBar />
+      <AuthBar controls={<InstallOfferButton landing />} />
       <div className="landing-body">
         <section className="landing-side" aria-label="כניסה והתקנה">
           <header className="landing-intro">
@@ -150,16 +154,26 @@ export function LandingScreen() {
               <button type="button" className="btn btn-primary" onClick={() => navigate('/signup', { state })}>יצירת חשבון</button>
               <button type="button" className="btn btn-secondary" onClick={() => navigate('/login', { state })}>כניסה</button>
             </div>
-            <InstallOfferButton landing />
+            {compact && <button type="button" className="btn btn-secondary landing-tour-link" aria-haspopup="dialog" onClick={() => setTour(true)}>
+              <span aria-hidden="true">▶</span><span>הצצה לאפליקציה</span>
+            </button>}
           </div>
         </section>
-        <div className="landing-stage">
+        {!compact && <div className="landing-stage">
           <Slides key={set} set={set} base={import.meta.env.BASE_URL} />
-        </div>
+        </div>}
       </div>
       <p className="auth-footer-link landing-footer">
         <Link to="/privacy">{privacyLabel}</Link> · <Link to="/accessibility">הצהרת נגישות</Link>
       </p>
+      {compact && tour && <div className="landing-compact-tour">
+        <Modal title="הצצה לאפליקציה" onClose={() => setTour(false)}>
+          <div className="landing-stage">
+            <Slides set="phone" base={import.meta.env.BASE_URL} />
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={() => setTour(false)}>סגירה</button>
+        </Modal>
+      </div>}
     </main>
   );
 }

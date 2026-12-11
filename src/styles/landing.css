@@ -292,3 +292,25 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
   border-radius: 999px; padding: 2px 7px; color: #174538;
   background: #e5f2df; font-size: .76rem; font-weight: 700;
 }
+
+.landing-bar-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: clamp(8px, 2vw, 22px);
+  flex-shrink: 0;
+}
+.landing-bar .landing-download {
+  min-height: 34px; padding: 3px 0; border: 0; border-radius: 0; gap: 5px;
+  font-size: .9rem; text-decoration: underline; text-underline-offset: 4px;
+}
+.landing-bar .landing-download:hover { background: transparent; color: #0c463a; }
+.landing-bar .landing-download:focus-visible { outline: 2px solid #155d4d; outline-offset: 2px; }
+.landing .landing-tour-link { width: auto; max-width: 100%; color: #143e33; background: transparent; border-color: #38695c; }
+.landing .landing-tour-link:hover { background: #155d4d14; }
+.landing-compact-tour .modal { display: grid; gap: 10px; padding: 12px; }
+.landing-compact-tour .landing-stage { height: clamp(260px, 70dvh, 640px); }
+.landing-compact-tour .btn { min-height: 38px; background: transparent; border-color: #38695c; }
+@media (max-width: 480px) {
+  .landing-bar .landing-download { min-width: 30px; min-height: 34px; }
+  .landing-bar .landing-download span { display: none; }
+  .landing-bar-actions { gap: 8px; }
+  .landing-body { justify-content: center; }
+}
