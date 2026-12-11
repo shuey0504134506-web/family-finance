@@ -78,11 +78,19 @@ with sync_playwright() as p:
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE) else route.abort())
         page = context.new_page()
         page.goto(BASE + "#/start")
+        compact = device["viewport"]["width"] <= 480
+        if compact:
+            expect(page.locator(".slides-track .slide")).to_have_count(0)
+            page.get_by_role("button", name="Preview the app", exact=True).click()
+            expect(page.get_by_role("dialog", name="Preview the app")).to_be_visible()
         expect(page.locator(".slides-track .slide")).to_have_count(20)
         expect(page.locator(".slides-count")).to_have_text("1 / 20")
         page.get_by_role("button", name="Next", exact=True).click()
         expect(page.locator(".slides-count")).to_have_text("2 / 20")
-        page.get_by_role("button", name="Download and install", exact=True).click()
+        if compact:
+            page.get_by_role("dialog", name="Preview the app").get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator(".slides-track .slide")).to_have_count(0)
+        page.locator(".landing-bar").get_by_role("button", name="Download and install", exact=True).click()
         dialog = page.get_by_role("dialog", name="Download and install")
         expect(dialog.get_by_role("button", name=re.compile("Install the web app"))).to_be_visible()
         expect(dialog.get_by_text("Recommended", exact=True)).to_be_visible()

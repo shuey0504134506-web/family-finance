@@ -531,6 +531,7 @@ export const EN: Record<string, string> = {
   "מאזן החודש במבט אחד: כמה נכנס, כמה יצא וכמה נשאר, בלי חישובים. מכאן מוסיפים הכנסה או הוצאה בלחיצה.": "The month's balance at a glance: how much came in, how much went out and what is left, with no calculations. From here you add an income or expense in one tap.",
   "מסך הבית": "Home screen",
   "כניסה והתקנה": "Sign in and install",
+  "הצצה לאפליקציה": "Preview the app",
   "הצצה לתוכנה": "A look at the app",
   "ניהול העסק": "Business management",
   "חשבון עסקי עם הכנסות, הוצאות ורווח נטו בנפרד מהבית.": "Manage business income, expenses, and net profit separately from household finances.",
