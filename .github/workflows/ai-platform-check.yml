@@ -39,6 +39,7 @@ jobs:
       - name: Isolated round 3 offline renderer smoke test
         run: |
           python3 -m playwright install --with-deps chromium
+          VITE_TARGET=phone npm --prefix desktop run build:renderer
           python3 tools/reliability/smoke.py
       - run: node --check functions/index.js
       - run: node --test functions/security.test.cjs

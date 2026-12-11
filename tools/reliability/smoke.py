@@ -97,10 +97,10 @@ with sync_playwright() as p:
  page.get_by_role('button',name='הוצאה מהייבוא').click()
  assert not page.get_by_text('יש לבדוק חשד לכפילות לאחר עריכה').is_visible()
  print('PASS hidden suspect blocked until explicit decision',flush=True)
- def measure_home(expected_rows, currency):
-  page.goto(home_url)
+ def measure_home(page, target_url, expected_rows, currency, widths):
+  page.goto(target_url)
   page.locator('.recent-card').wait_for()
-  for width in [240, 390, 1366]:
+  for width in widths:
    page.set_viewport_size({'width':width,'height':850})
    page.wait_for_timeout(300)
    details=page.evaluate('''() => {
@@ -120,6 +120,8 @@ with sync_playwright() as p:
    }''')
    print('HOME GEOMETRY',width,details,flush=True)
    assert details['currency']==currency
+   assert min(details['recent']['left'],details['spend']['left'])>=-1
+   assert max(details['recent']['right'],details['spend']['right'])<=width+1
    assert details['rows']==min(expected_rows,12 if width==1366 else 3)
    assert details['visibleRows']==details['rows']
    assert not details['clipped']
@@ -127,10 +129,9 @@ with sync_playwright() as p:
    if width==1366:
     assert abs(details['recent']['top']-details['spend']['top'])<=1
     assert abs(details['recent']['bottom']-details['spend']['bottom'])<=1
-  page.set_viewport_size({'width':1200,'height':850})
- measure_home(1,False)
+ measure_home(page,home_url,1,False,[1366])
  page.get_by_role('link',name='ייבוא נתונים').click()
- rows=['תאריך,חובה,הערות,מטבע חיוב']+[f'05/12/2026,{100+i*11},Layout sample {i},{"USD" if i==0 else "ILS"}' for i in range(12)]
+ rows=['תאריך,סכום חיוב,שם בית העסק,מטבע חיוב']+[f'05/12/2026,{100+i*11},Layout sample {i},{"USD" if i==0 else "ILS"}' for i in range(12)]
  page.locator('input[type=file]').set_input_files({'name':'layout.csv','mimeType':'text/csv','buffer':'\n'.join(rows).encode()})
  page.locator('.imp-row').nth(11).wait_for()
  for i,r in enumerate(page.locator('.imp-row').all()):
@@ -139,7 +140,8 @@ with sync_playwright() as p:
   r.locator('input[type=checkbox]').check()
  page.get_by_role('button',name='ייבוא 12 פעולות').click()
  page.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
- measure_home(13,True)
+ measure_home(page,home_url,13,True,[1366])
+ page.set_viewport_size({'width':1200,'height':850})
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  page.get_by_role('group',name='סוג פעולה').get_by_role('button',name='הוצאות').click()
@@ -343,4 +345,46 @@ with sync_playwright() as p:
   assert clean.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
   clean.close()
   print('PASS clean profile and repeat restore:',label,flush=True)
+ # Android's offline renderer has a dedicated phone shell and IndexedDB vault.
+ # Use a fresh synthetic browser context; this is still not a native Android test.
+ phone_root=root.parent/'dist-phone'
+ def serve_phone(r):
+  u=urlparse(r.request.url)
+  if u.hostname!='localhost': return r.abort()
+  file=phone_root/(u.path.lstrip('/') or 'index.html')
+  if not file.is_file(): return r.fulfill(status=404,body='missing')
+  return r.fulfill(status=200,body=file.read_bytes(),content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream')
+ phone=b.new_page(viewport={'width':390,'height':850},locale='he-IL',is_mobile=True,has_touch=True)
+ phone.set_default_timeout(8000)
+ phone.route('**/*',serve_phone)
+ phone.goto('http://localhost/')
+ phone.get_by_role('button',name='יצירת חשבון לא מקוון').click()
+ phone.get_by_label('שם פרטי').fill('Phone')
+ phone.get_by_label('שם משפחה').fill('Synthetic')
+ phone.locator('input[type=password]').nth(0).fill('phone-test-password')
+ phone.locator('input[type=password]').nth(1).fill('phone-test-password')
+ phone.get_by_role('button',name='המשך לשאלות שחזור').click()
+ for i in range(3): phone.get_by_label('התשובה').nth(i).fill('phone-answer-'+str(i))
+ phone.get_by_role('button',name='יצירת החשבון').click()
+ phone.locator('.home-clean').wait_for()
+ phone_home=phone.url
+ phone.goto('http://localhost/#/household/import')
+ phone.locator('input[type=file]').set_input_files({'name':'one.csv','mimeType':'text/csv','buffer':'תאריך,חובה,שם בית העסק\n04/12/2026,20,Phone sample'.encode()})
+ phone.locator('.imp-row').first.get_by_label('קטגוריה').select_option('household-expense-food')
+ phone.locator('.imp-row').first.locator('input[type=checkbox]').check()
+ phone.get_by_role('button',name='ייבוא 1 פעולות').click()
+ phone.get_by_text('נשמרו 1 פעולות',exact=True).wait_for()
+ measure_home(phone,phone_home,1,False,[240,390])
+ phone.goto('http://localhost/#/household/import')
+ phone.locator('input[type=file]').set_input_files({'name':'layout.csv','mimeType':'text/csv','buffer':'\n'.join(rows).encode()})
+ phone.locator('.imp-row').nth(11).wait_for()
+ for i,r in enumerate(phone.locator('.imp-row').all()):
+  r.get_by_label('שם העסק').fill(f'Layout sample {i}')
+  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  r.locator('input[type=checkbox]').check()
+ phone.get_by_role('button',name='ייבוא 12 פעולות').click()
+ phone.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
+ measure_home(phone,phone_home,13,True,[240,390])
+ print('PASS dedicated Android offline renderer geometry',flush=True)
+ phone.close()
  b.close()
