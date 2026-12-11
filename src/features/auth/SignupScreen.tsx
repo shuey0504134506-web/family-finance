@@ -8,7 +8,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Field } from '../../components/Field';
 import { describeErrorWithCode } from '../../services/authErrors';
 import { useAuth } from './AuthContext';
-import { BusinessesFields } from './BusinessesFields';
+import { AdditionalBusinessesFields, HouseholdNameField } from './BusinessesFields';
 import { normalizePhone, validateSignup, type SignupValues } from './validation';
 import { Icon } from '../../components/Icon';
 import { DEFAULT_BUSINESS_ID } from '../../domain/spaces';
@@ -184,6 +184,7 @@ export function SignupScreen() {
           <details className="signup-spaces" open={showSpaces} onToggle={event => setShowSpaces(event.currentTarget.open)}>
             <summary>עריכת שם העסק והבית</summary>
             <div className="signup-spaces-fields">
+              <div className="signup-grid">
                 <Field
                   label="שם העסק (לא חובה)"
                   autoComplete="organization"
@@ -192,13 +193,10 @@ export function SignupScreen() {
                   error={errors.businessName}
                   maxLength={60}
                 />
-                <LogoControl data={logo} onChange={setLogo} />
-                <BusinessesFields
-                  householdName={householdName}
-                  onHouseholdName={setHouseholdName}
-                  extras={extraBusinesses}
-                  onExtras={setExtraBusinesses}
-                />
+                <HouseholdNameField value={householdName} onChange={setHouseholdName} />
+              </div>
+              <AdditionalBusinessesFields extras={extraBusinesses} onExtras={setExtraBusinesses} />
+              <LogoControl data={logo} onChange={setLogo} />
             </div>
           </details>
 
