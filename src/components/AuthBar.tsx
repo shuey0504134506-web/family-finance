@@ -19,15 +19,10 @@ export function AuthBar({ heading = false }: { heading?: boolean }) {
         <img src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={40} height={40} draggable={false} />
         <Name className="landing-brand-name">ניהול כספים</Name>
       </div>
-      <button
-        type="button"
-        className="landing-lang"
-        lang={lang === 'he' ? 'en' : 'he'}
-        aria-label={lang === 'he' ? 'English' : 'עברית'}
-        onClick={() => changeLang(lang === 'he' ? 'en' : 'he')}
-      >
-        {lang === 'he' ? 'English' : 'עברית'}
-      </button>
+      <div className="landing-lang-options" role="group" aria-label="שפת הממשק">
+        <button type="button" className="landing-lang" lang="he" aria-pressed={lang === 'he'} onClick={() => changeLang('he')}>עברית</button>
+        <button type="button" className="landing-lang" lang="en" aria-pressed={lang === 'en'} onClick={() => changeLang('en')}>English</button>
+      </div>
     </header>
   );
 }

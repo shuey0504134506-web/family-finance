@@ -1,18 +1,11 @@
 import { Field } from '../../components/Field';
 import { MAX_SPACE_NAME } from '../../domain/spaces';
 
-/**
- * שדות להרשמה: שם משק הבית (לא חובה) ועסקים נוספים (לא חובה).
- * העסק הראשון והשדות האישיים נמצאים בטופס עצמו.
- */
-export function BusinessesFields({
-  householdName,
-  onHouseholdName,
+/** עסקים נוספים, לפי בחירה. שמות העסק הראשון ומשק הבית מופיעים יחד בטופס. */
+export function AdditionalBusinessesFields({
   extras,
   onExtras,
 }: {
-  householdName: string;
-  onHouseholdName: (value: string) => void;
   extras: string[];
   onExtras: (value: string[]) => void;
 }) {
@@ -38,14 +31,36 @@ export function BusinessesFields({
           הוספת עסק נוסף
         </button>
       )}
-      <Field
-        label="שם משק הבית (לא חובה)"
-        value={householdName}
-        maxLength={MAX_SPACE_NAME}
-        onChange={(e) => onHouseholdName(e.target.value)}
-        autoComplete="off"
-        hint='למשל "משפחת כהן" או "הבית שלי". אפשר לשנות בהגדרות.'
-      />
     </>
   );
+}
+
+export function HouseholdNameField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <Field
+      label="שם משק הבית (לא חובה)"
+      value={value}
+      maxLength={MAX_SPACE_NAME}
+      onChange={event => onChange(event.target.value)}
+      autoComplete="off"
+      hint='למשל "משפחת כהן" או "הבית שלי". אפשר לשנות בהגדרות.'
+    />
+  );
+}
+
+export function BusinessesFields({
+  householdName,
+  onHouseholdName,
+  extras,
+  onExtras,
+}: {
+  householdName: string;
+  onHouseholdName: (value: string) => void;
+  extras: string[];
+  onExtras: (value: string[]) => void;
+}) {
+  return <>
+    <AdditionalBusinessesFields extras={extras} onExtras={onExtras} />
+    <HouseholdNameField value={householdName} onChange={onHouseholdName} />
+  </>;
 }
