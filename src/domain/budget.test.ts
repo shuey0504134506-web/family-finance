@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   budgetStatus,
   budgetUsage,
-  buildBudgetRows,
+  buildBudgetRowsFromMap,
   effectiveMonthly,
   overallBudgetId,
   splitBudgets,
-  summarizeBudget,
 } from './budget';
 
 describe('budgetUsage (דוגמת התקציב מהמסמך)', () => {
@@ -71,7 +70,7 @@ describe('budgetStatus - ספים', () => {
   });
 });
 
-describe('buildBudgetRows', () => {
+describe('buildBudgetRowsFromMap', () => {
   const category = (id: string, name: string, active = true, type: 'income' | 'expense' = 'expense') => ({
     id,
     scope: 'household' as const,
@@ -83,19 +82,10 @@ describe('buildBudgetRows', () => {
     createdAt: 0,
     updatedAt: 0,
   });
-  const budget = (categoryId: string, amountAgorot: number) => ({
-    id: categoryId,
-    scope: 'household' as const,
-    categoryId,
-    amountAgorot,
-    createdAt: 0,
-    updatedAt: 0,
-  });
-
   it('מציג רק קטגוריות הוצאה, וממיין קודם חריגות ואז קטגוריות בלי תקציב', () => {
-    const rows = buildBudgetRows(
+    const rows = buildBudgetRowsFromMap(
       [category('a', 'אחת'), category('b', 'שתיים'), category('c', 'שלוש'), category('i', 'הכנסה', true, 'income')],
-      [budget('a', 100_000), budget('b', 100_000)],
+      new Map([['a', 100_000], ['b', 100_000]]),
       new Map([
         ['a', 50_000],
         ['b', 120_000],
@@ -109,9 +99,9 @@ describe('buildBudgetRows', () => {
   });
 
   it('קטגוריה מושבתת מוצגת רק אם יש בה הוצאות או תקציב', () => {
-    const rows = buildBudgetRows(
+    const rows = buildBudgetRowsFromMap(
       [category('a', 'אחת', false), category('b', 'שתיים', false), category('c', 'שלוש', false)],
-      [budget('a', 100)],
+      new Map([['a', 100]]),
       new Map([['b', 5]]),
     );
     expect(rows.map((r) => r.categoryId).sort()).toEqual(['a', 'b']);
@@ -159,39 +149,6 @@ describe('תקציב כללי ופרטני', () => {
     const second = splitBudgets(budgets, 'business', 'b2');
     expect(second.overallAgorot).toBe(200);
     expect([...second.byCategory.keys()]).toEqual(['rent']);
-  });
-
-  it('בלי שום תקציב: none', () => {
-    expect(summarizeBudget(splitBudgets([], 'household'), new Map([['a', 5]]))).toEqual({ kind: 'none' });
-  });
-
-  it('תקציב כללי בלי קטגוריות פרטניות: משווה את כל ההוצאות', () => {
-    const split = splitBudgets([doc(overallBudgetId('household'), 'household', 1_000_000)], 'household');
-    const summary = summarizeBudget(split, new Map([['a', 300_000], ['b', 200_000]]));
-    expect(summary).toMatchObject({ kind: 'set', basis: 'overall', budgetAgorot: 1_000_000, usedAgorot: 500_000, overAgorot: 0, status: 'ok' });
-  });
-
-  it('חריגה מהתקציב הכללי מחזירה את סכום החריגה', () => {
-    const split = splitBudgets([doc(overallBudgetId('household'), 'household', 400_000)], 'household');
-    const summary = summarizeBudget(split, new Map([['a', 300_000], ['b', 200_000]]));
-    expect(summary).toMatchObject({ kind: 'set', usedAgorot: 500_000, overAgorot: 100_000, status: 'over' });
-  });
-
-  it('רק תקציבים פרטניים: משווה רק הוצאות בקטגוריות שיש להן תקציב', () => {
-    const split = splitBudgets([doc('food', 'household', 300_000)], 'household');
-    const summary = summarizeBudget(split, new Map([['food', 100_000], ['other', 900_000]]));
-    expect(summary).toMatchObject({ kind: 'set', basis: 'categories', budgetAgorot: 300_000, usedAgorot: 100_000 });
-  });
-
-  it('התקציב הכללי גובר גם כשיש פרטניים', () => {
-    const split = splitBudgets(
-      [doc(overallBudgetId('household'), 'household', 1_000_000), doc('food', 'household', 300_000)],
-      'household',
-    );
-    expect(summarizeBudget(split, new Map([['food', 100_000], ['x', 100_000]]))).toMatchObject({
-      basis: 'overall',
-      usedAgorot: 200_000,
-    });
   });
 });
 

@@ -22,10 +22,6 @@ export function captureInstallPrompt(): void {
   });
 }
 
-export function canPromptInstall(): boolean {
-  return deferred !== null;
-}
-
 export function onInstallPromptChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);

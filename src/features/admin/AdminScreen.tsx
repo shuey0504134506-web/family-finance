@@ -21,19 +21,18 @@ import {
   setPaymentRequest,
   type AdminOverview,
   type AdminUserRow,
-  type ApprovalStatus,
   type PaymentRequest,
-  type UsageLevel,
 } from '../../services/adminService';
 import { saveFile } from '../../native/saveFile';
 import {
   accountsCsv,
   FILTER_LABEL,
   logLine,
-  matchesFilter,
   platformLabel,
   REPLY_TEMPLATES,
-  sortAccounts,
+  selectAccounts,
+  statusLabel,
+  USAGE_LABEL,
   SORT_LABEL,
   type AccountFilter,
   type AccountSort,
@@ -44,24 +43,7 @@ import { AiActionsAdminSection } from './AiActionsAdminSection';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useAdminMessages } from './useAdminMessages';
 
-const USAGE_LABEL: Record<UsageLevel, string> = {
-  high: 'שימוש גבוה',
-  medium: 'שימוש בינוני',
-  low: 'שימוש נמוך',
-  idle: 'לא פעיל',
-};
 
-const STATUS_LABEL: Record<ApprovalStatus, string> = {
-  approved: 'מאושר',
-  pending: 'ממתין לאישור',
-  blocked: 'חסום',
-  none: 'בלי החלטה',
-};
-
-/** כשדרישת האישור כבויה, חשבון "ממתין" בפועל נכנס רגיל, ולכן לא מציגים אותו כממתין. */
-function statusLabel(status: ApprovalStatus, required: boolean | null): string {
-  return status === 'pending' && required === false ? 'פעיל (בלי אישור)' : STATUS_LABEL[status];
-}
 
 function dateOnly(ms: number): string {
   const d = new Date(ms);
@@ -519,12 +501,7 @@ function AdminContent() {
   }, [openId]);
 
   const emailOf = new Map((data?.users ?? []).map((u) => [u.uid, u.email] as const));
-  const aq = accountSearch.trim().toLowerCase();
-  // חשבון המנהל תמיד ראשון
-  const filteredUsers = sortAccounts(data?.users ?? [], sort)
-    .filter((u) => matchesFilter(u, filter, data?.generatedAt ?? 0))
-    .filter((u) => !aq || `${u.email} ${statusLabel(u.status, approvalRequired)} ${USAGE_LABEL[u.usage]} ${isAdminEmail(u.email) ? 'חשבון מנהל' : ''}`.toLowerCase().includes(aq))
-    .sort((a, b) => Number(isAdminEmail(b.email)) - Number(isAdminEmail(a.email)));
+  const filteredUsers = selectAccounts(data?.users ?? [], sort, filter, data?.generatedAt ?? 0, accountSearch, approvalRequired);
 
   return (
     <div className="app-shell">

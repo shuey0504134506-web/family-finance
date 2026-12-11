@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryBreakdown, merchantBreakdown, monthsOfYear, paymentBreakdown, periodTotals } from './periods';
+import { categoryBreakdown, merchantBreakdown, paymentBreakdown, periodTotals } from './periods';
 
 const tx = (yearMonth: string, type: 'income' | 'expense', amountAgorot: number, categoryId = 'c') => ({
   yearMonth,
@@ -58,15 +58,6 @@ describe('categoryBreakdown', () => {
       { categoryId: 'a', amountAgorot: 400, percent: 80 },
       { categoryId: 'b', amountAgorot: 100, percent: 20 },
     ]);
-  });
-});
-
-describe('monthsOfYear', () => {
-  it('12 חודשים לפי הסדר', () => {
-    const months = monthsOfYear(2026);
-    expect(months).toHaveLength(12);
-    expect(months[0]).toBe('2026-01');
-    expect(months[11]).toBe('2026-12');
   });
 });
 

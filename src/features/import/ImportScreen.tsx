@@ -84,11 +84,16 @@ export function ImportScreen() {
   );
   const sourceRows = useMemo(() => analyzed.flatMap((a) => a.rows), [analyzed]);
   const rows = useMemo(() => sourceRows.map(row => ({ ...row, ...edits[importedTransactionId(space.key, row.key)] })), [sourceRows, edits, space.key]);
-  const rejected = analyzed.flatMap(a => a.rejected);
+  const rejected = useMemo(() => analyzed.flatMap(a => a.rejected), [analyzed]);
   const range = useMemo(() => {
     if (sourceRows.length === 0) return null;
-    const dates = sourceRows.map((r) => r.date).sort();
-    return { min: dates[0]!, max: dates[dates.length - 1]! };
+    let min = sourceRows[0]!.date;
+    let max = min;
+    for (const { date } of sourceRows) {
+      if (date < min) min = date;
+      if (date > max) max = date;
+    }
+    return { min, max };
   }, [sourceRows]);
 
   // הפעולות הקיימות: להשוואת כפילויות וללמידת קטגוריות

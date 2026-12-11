@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildTitheInputs,
   computeTitheBalance,
-  householdTitheLiableIncome,
   titheByMonth,
-  tithePaid,
   type TitheMonthInput,
 } from './tithe';
 
@@ -43,32 +41,20 @@ describe('computeTitheBalance', () => {
   });
 });
 
-describe('householdTitheLiableIncome', () => {
-  it('סופר הכנסות חייבות בלבד, ומדלג על הכנסה פטורה ועל הוצאות', () => {
-    const liable = householdTitheLiableIncome([
-      { type: 'income', amountAgorot: 200_000, titheStatus: 'liable' },
-      { type: 'income', amountAgorot: 500_000, titheStatus: 'exempt' },
-      { type: 'expense', amountAgorot: 999_999, titheStatus: 'liable' },
-    ]);
-    expect(liable).toBe(200_000);
+describe('active tithe input calculation', () => {
+  const ym = '2026-10';
+  const options = { lastYearMonth: ym, countBusinessTithePayments: false, transferMode: 'allow-negative' as const };
+  const tx = (type: 'income' | 'expense', amountAgorot: number, titheStatus: 'liable' | 'exempt', isTithePayment = false) =>
+    ({ type, amountAgorot, titheStatus, isTithePayment, yearMonth: ym });
+  it('counts liable household income only', () => {
+    expect(buildTitheInputs([tx('income', 200_000, 'liable'), tx('income', 500_000, 'exempt'), tx('expense', 999_999, 'liable')], [], options)[0].householdLiableIncomeAgorot).toBe(200_000);
   });
-});
-
-describe('tithePaid', () => {
-  const household = [
-    { type: 'expense' as const, amountAgorot: 80_000, isTithePayment: true },
-    { type: 'expense' as const, amountAgorot: 500_000, isTithePayment: false },
-    { type: 'income' as const, amountAgorot: 70_000, isTithePayment: true },
-  ];
-  const business = [{ type: 'expense' as const, amountAgorot: 20_000, isTithePayment: true }];
-
-  it('סופר רק הוצאות שסומנו כמעשר', () => {
-    expect(tithePaid(household, [], false)).toBe(80_000);
-  });
-
-  it('סופר גם הוצאות עסק מסומנות כשההגדרה פעילה', () => {
-    expect(tithePaid(household, business, true)).toBe(100_000);
-    expect(tithePaid(household, business, false)).toBe(80_000);
+  it('counts marked expenses and optionally includes business payments', () => {
+    const household = [tx('expense', 80_000, 'liable', true), tx('expense', 500_000, 'liable'), tx('income', 70_000, 'liable', true)];
+    const business = [tx('expense', 20_000, 'liable', true)];
+    expect(buildTitheInputs(household, [], options)[0].paidAgorot).toBe(80_000);
+    expect(buildTitheInputs(household, business, options)[0].paidAgorot).toBe(80_000);
+    expect(buildTitheInputs(household, business, { ...options, countBusinessTithePayments: true })[0].paidAgorot).toBe(100_000);
   });
 });
 

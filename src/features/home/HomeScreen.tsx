@@ -233,17 +233,15 @@ export function HomeScreen() {
       };
     }
     const counted = new Set(countedIds);
-    const transfer = transferFromBusinesses(
-      allBusiness.items.filter((t) => counted.has(businessIdOf(t))),
-      settings.businessTransferMode,
-    );
+    const countedBusinessItems = allBusiness.items.filter((t) => counted.has(businessIdOf(t)));
+    const transfer = transferFromBusinesses(countedBusinessItems, settings.businessTransferMode);
     if (allHousehold.items.length === 0 && transfer === 0) return null;
     return {
       balanceAgorot: householdTotals(allHousehold.items, transfer)
         .balanceAgorot,
       since: earliestDate([
         ...allHousehold.items,
-        ...allBusiness.items.filter((t) => counted.has(businessIdOf(t))),
+        ...countedBusinessItems,
       ]),
     };
   }, [

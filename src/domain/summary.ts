@@ -22,11 +22,6 @@ export function totalsOf(transactions: readonly AmountOnly[]): Totals {
   return { incomeAgorot, expenseAgorot, balanceAgorot: incomeAgorot - expenseAgorot };
 }
 
-/** נטו העסק = הכנסות העסק פחות הוצאות העסק. */
-export function businessNet(businessTotals: Totals): Agorot {
-  return businessTotals.balanceAgorot;
-}
-
 /**
  * הסכום שעובר מהעסק למשק הבית כהכנסה.
  * רק הנטו עובר, לעולם לא ההכנסות הגולמיות של העסק. זה מה שמונע ספירה כפולה.
