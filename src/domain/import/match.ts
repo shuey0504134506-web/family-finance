@@ -62,9 +62,15 @@ export function nameSimilarity(a: string, b: string): number {
   return Math.max(jaccard, 0.9 * containment, dice);
 }
 
+const MAX_MATCH_DAY_DISTANCE = 10;
+
+function utcDay(date: string): number {
+  // Match the previous Date.UTC normalization exactly, including legacy dates.
+  return Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86400000;
+}
+
 function dayDiff(a: string, b: string): number {
-  const ms = Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10));
-  return Math.abs(Math.round(ms / 86400000));
+  return Math.abs(Math.round(utcDay(a) - utcDay(b)));
 }
 
 function dateScore(days: number): number {
@@ -72,7 +78,7 @@ function dateScore(days: number): number {
   if (days === 1) return 0.9;
   if (days === 2) return 0.8;
   if (days <= 4) return 0.6;
-  if (days <= 10) return 0.3;
+  if (days <= MAX_MATCH_DAY_DISTANCE) return 0.3;
   return 0;
 }
 
@@ -134,16 +140,37 @@ export function findMatches(rows: readonly (Pick<ImportRow, 'type' | 'amountAgor
     }
   });
 
-  const candidates: { i: number; e: ExistingTx; score: number }[] = [];
+  // matchScore always rejects a different type or a date more than 10 days
+  // away. Index these conditions once rather than scanning all history for
+  // every imported row. Keep original input position for equal-score ties.
+  type Indexed = { e: ExistingTx; index: number };
+  const byTypeAndDay = new Map<string, Indexed[]>();
+  existing.forEach((e, index) => {
+    if (taken.has(e.id)) return;
+    const day = utcDay(e.date);
+    if (!Number.isFinite(day)) return;
+    const key = `${e.type}|${day}`;
+    const bucket = byTypeAndDay.get(key);
+    if (bucket) bucket.push({ e, index });
+    else byTypeAndDay.set(key, [{ e, index }]);
+  });
+
+  const candidates: (Indexed & { i: number; score: number })[] = [];
   rows.forEach((row, i) => {
     if (result[i]!.level === 'exact') return;
-    for (const e of existing) {
-      if (taken.has(e.id)) continue;
-      const score = matchScore(row, e);
-      if (score >= POSSIBLE_THRESHOLD) candidates.push({ i, e, score });
+    const day = utcDay(row.date);
+    if (!Number.isFinite(day)) return;
+    for (let offset = -MAX_MATCH_DAY_DISTANCE; offset <= MAX_MATCH_DAY_DISTANCE; offset++) {
+      const bucket = byTypeAndDay.get(`${row.type}|${day + offset}`);
+      if (!bucket) continue;
+      for (const { e, index } of bucket) {
+        const score = matchScore(row, e);
+        if (score >= POSSIBLE_THRESHOLD) candidates.push({ i, e, index, score });
+      }
     }
   });
-  candidates.sort((a, b) => b.score - a.score);
+  // The previous stable sort implicitly broke ties by row and existing order.
+  candidates.sort((a, b) => b.score - a.score || a.i - b.i || a.index - b.index);
   const rowDone = new Set<number>();
   for (const c of candidates) {
     if (rowDone.has(c.i) || taken.has(c.e.id)) continue;
