@@ -206,11 +206,14 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
 
 /* Public welcome and account screens share the bilingual language control. */
 .landing-lang-options {
-  display: flex; flex-shrink: 0; direction: ltr; gap: 2px; padding: 2px;
-  border: 1px solid #a8c6bb; border-radius: 999px; background: #fffdfaf2;
+  display: flex; flex-shrink: 0; direction: ltr; gap: 10px; padding-inline: 2px;
 }
-.landing-lang-options .landing-lang { min-height: 30px; height: auto; padding: 2px 10px; border: 0; }
-.landing-lang-options .landing-lang[aria-pressed='true'] { background: #155d4d; color: #fff; font-weight: 700; }
+.landing-lang-options .landing-lang {
+  min-height: 34px; height: auto; padding: 2px 2px; border: 0;
+  border-radius: 0; background: transparent; text-underline-offset: 5px;
+}
+.landing-lang-options .landing-lang[aria-pressed='true'] { color: #155d4d; text-decoration: underline; font-weight: 700; }
+.landing-lang-options .landing-lang:hover { background: transparent; text-decoration: underline; }
 .landing-lang-options .landing-lang:focus-visible, .slides-arrow:focus-visible, .slides-track:focus-visible {
   outline: 2px solid #155d4d; outline-offset: 2px;
 }
@@ -220,17 +223,17 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
   --land-text: #3c574e;
 }
 .landing::before {
-  background: linear-gradient(to bottom, #fffbf2e8, #fdf8ed9c 52%, #eef4e338),
+  background: linear-gradient(to bottom, #fffbf2e8, #fdf8ed9c 52%, #eef4e3b8),
     #f8f2e6 url('../assets/mountains-welcome.jpg') center bottom / cover no-repeat;
 }
 @media (min-aspect-ratio: 1/1) {
   .landing::before {
-    background: linear-gradient(to bottom, #fffbf2e8, #fdf8ed9c 52%, #eef4e338),
+    background: linear-gradient(to bottom, #fffbf2e8, #fdf8ed9c 52%, #eef4e3b8),
       #f8f2e6 url('../assets/mountains-wide.jpg') center bottom / cover no-repeat;
   }
 }
-.landing-body { flex: 1 0 auto; min-height: 0; align-items: center; gap: clamp(18px, 4vw, 64px); }
-.landing-side { flex: 0 0 clamp(265px, 35vw, 460px); width: auto; align-self: center; gap: clamp(16px, 3vh, 28px); }
+.landing-body { flex: 1 0 auto; min-height: 0; align-items: center; gap: clamp(18px, 2.5vw, 38px); }
+.landing-side { flex: 0 0 clamp(260px, 29vw, 420px); width: auto; align-self: center; gap: clamp(16px, 3vh, 28px); }
 .landing-intro, .landing-about { text-align: start; text-align-last: auto; }
 .landing-intro h1 { font-size: clamp(2rem, 4.4vw, 4.35rem); }
 .landing-about { display: block; color: var(--land-navy); max-width: 37ch; text-wrap: pretty; font-weight: 600; }
@@ -239,16 +242,34 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
 .landing .btn { border-radius: 12px; border-color: #acbeb2; font-weight: 600; min-height: 42px; }
 .landing .btn-primary { color: #fff; background: #155d4d; border-color: #155d4d; }
 .landing .btn-primary:hover { background: #0e4c3e; }
-.landing .landing-download { width: auto; max-width: 100%; color: #155d4d; background: #eff6ec; border-color: #adc7b7; }
-.landing .landing-download:hover { background: #dfede2; }
-.landing-stage { height: clamp(385px, 76vh, 750px); min-height: 0; }
-.landing .slide-frame { border: 2px solid #fffcf4; }
-.landing .slide figcaption, .slides-count { background: #fffdf8f2; border: 1px solid #b9c9bf; border-radius: 12px; padding: 4px 10px; }
-.landing .slide figcaption { margin-bottom: 2px; }
-.slides-count { min-inline-size: 67px; text-align: center; color: #155d4d; font-variant-numeric: tabular-nums; }
-.landing .slides-arrow { background: #fffdf8; border-color: #b9c9bf; }
+.landing .landing-account-actions .btn-secondary,
+.landing .landing-download { color: #143e33; background: transparent; border-color: #38695c; }
+.landing .landing-download { width: auto; max-width: 100%; }
+.landing .landing-account-actions .btn-secondary:hover,
+.landing .landing-download:hover { background: #155d4d14; }
+.landing-stage { height: clamp(460px, 84vh, 880px); min-height: 0; }
+.landing .slide-frame {
+  --snapshot-edge: clamp(5px, .85vw, 12px);
+  background: transparent; border: 0; box-shadow: none;
+}
+.landing .slide-frame img {
+  /* Feather the image edges only; the screenshot content stays sharp. */
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, #000 var(--snapshot-edge), #000 calc(100% - var(--snapshot-edge)), transparent),
+    linear-gradient(to bottom, transparent, #000 var(--snapshot-edge), #000 calc(100% - var(--snapshot-edge)), transparent);
+  mask-image:
+    linear-gradient(to right, transparent, #000 var(--snapshot-edge), #000 calc(100% - var(--snapshot-edge)), transparent),
+    linear-gradient(to bottom, transparent, #000 var(--snapshot-edge), #000 calc(100% - var(--snapshot-edge)), transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.landing .slide figcaption { color: var(--land-navy); padding-inline: 4px; }
+.landing .slide figcaption span { color: #203c34; }
+.slides-count { min-inline-size: 58px; text-align: center; color: #173c30; font-weight: 600; font-variant-numeric: tabular-nums; }
+.landing .slides-arrow { background: transparent; color: #173c30; border-color: transparent; }
+.landing .slides-arrow:hover { background: #155d4d14; }
 .landing-footer { margin: 0; padding: 4px 10px max(10px, var(--safe-bottom)); }
-.landing-footer a { color: #173c30; background: #fffdf8ed; border-radius: 12px; padding: 3px 8px; }
+.landing-footer a { color: #173c30; padding: 3px 7px; text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 999px) {
   .landing-body { flex-direction: column; align-items: stretch; }
@@ -256,7 +277,7 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
   .landing-intro, .landing-about { text-align: center; }
   .landing-intro h1 { font-size: clamp(1.8rem, 8vw, 3.6rem); }
   .landing-actions { width: 100%; align-items: center; }
-  .landing-stage { flex: none; height: clamp(390px, 62vh, 570px); }
+  .landing-stage { flex: none; height: clamp(480px, 77vh, 670px); }
 }
 @media (max-width: 300px) {
   .landing-lang-options .landing-lang { font-size: .78rem; padding-inline: 5px; }
