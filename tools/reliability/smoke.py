@@ -85,9 +85,11 @@ with sync_playwright() as p:
  page.get_by_role('button',name='ייבוא קובץ נוסף').click()
  page.locator('input[type=file]').set_input_files({'name':'suspect.csv','mimeType':'text/csv','buffer':'תאריך,חובה,הערות\n20/12/2026,20,Synthetic Merchant'.encode()})
  suspect=page.locator('.imp-row').first
+ suspect.get_by_label('שם העסק').fill('Synthetic Merchant')
  suspect.get_by_label('קטגוריה').select_option('household-expense-food')
  suspect.locator('input[type=checkbox]').check()
  page.get_by_role('tab',name='חדשות',exact=True).click()
+ assert page.locator('.imp-row').count()==1, page.locator('body').inner_text()
  suspect.locator('input[type=date]').fill('2026-12-04')
  page.get_by_text('יש לבדוק חשד לכפילות לאחר עריכה').wait_for()
  assert page.locator('.imp-row').count()==0
@@ -106,10 +108,11 @@ with sync_playwright() as p:
      const rect=e=>{const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height}};
      const recent=document.querySelector('.recent-card');
      const spend=document.querySelector('.spend-card');
-     const cards=[...main.children].filter(e=>e.matches('.card, .home-comparison')).map(e=>({name:e.className,...rect(e)}));
+     const cards=[...main.children].filter(e=>e.matches('.card, .home-comparison')).map(e=>({name:e.className,index:[...main.children].indexOf(e),...rect(e)}));
      const gaps=[];
      for(let i=1;i<cards.length;i++){
        const a=cards[i-1],b=cards[i];
+       if(b.index!==a.index+1) continue;
        if(Math.abs(a.top-b.top)<1) gaps.push(Math.max(a.left-b.right,b.left-a.right));
        else if(b.top>=a.bottom) gaps.push(b.top-a.bottom);
      }
@@ -119,6 +122,7 @@ with sync_playwright() as p:
    assert details['currency']==currency
    assert details['rows']==min(expected_rows,12 if width==1366 else 3)
    assert not details['clipped']
+   assert all(abs(g-details['gap'])<=1 for g in details['gaps']),details
    if width==1366:
     assert abs(details['recent']['top']-details['spend']['top'])<=1
     assert abs(details['recent']['bottom']-details['spend']['bottom'])<=1
@@ -128,7 +132,8 @@ with sync_playwright() as p:
  rows=['תאריך,חובה,הערות,מטבע חיוב']+[f'05/12/2026,{100+i*11},Layout sample {i},{"USD" if i==0 else "ILS"}' for i in range(12)]
  page.locator('input[type=file]').set_input_files({'name':'layout.csv','mimeType':'text/csv','buffer':'\n'.join(rows).encode()})
  page.locator('.imp-row').nth(11).wait_for()
- for r in page.locator('.imp-row').all():
+ for i,r in enumerate(page.locator('.imp-row').all()):
+  r.get_by_label('שם העסק').fill(f'Layout sample {i}')
   r.get_by_label('קטגוריה').select_option('household-expense-food')
   r.locator('input[type=checkbox]').check()
  page.get_by_role('button',name='ייבוא 12 פעולות').click()

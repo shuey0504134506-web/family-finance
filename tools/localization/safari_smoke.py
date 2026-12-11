@@ -84,6 +84,13 @@ with sync_playwright() as p:
             page.get_by_role("button", name="Preview the app", exact=True).click()
             expect(page.get_by_role("dialog", name="Preview the app")).to_be_visible()
         image_set = "phone" if compact else "desktop"
+        home = page.locator("img[src*='/home.webp']")
+        home_revision = "welcome-13" if image_set == "phone" else "welcome-14-home"
+        expect(home).to_have_attribute("src", re.compile(rf"/landing/{image_set}/home\.webp\?v={home_revision}$"))
+        expect(home).to_be_visible()
+        home.evaluate("(img) => img.decode()")
+        if image_set == "desktop":
+            assert home.evaluate("(img) => [img.naturalWidth, img.naturalHeight]") == [1536, 1055]
         comparison = page.locator("img[src*='/comparison.webp']")
         expect(comparison).to_have_attribute("src", re.compile(rf"/landing/{image_set}/comparison\.webp"))
         expect(page.locator(".slides-track .slide")).to_have_count(20)
