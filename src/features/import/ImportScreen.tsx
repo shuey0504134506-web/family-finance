@@ -8,7 +8,7 @@ import { importedTransactionId } from '../../domain/import/ids';
 import { normalizeName } from '../../domain/import/match';
 import { detectLayout, ROLE_LABELS, withColumn, type ColumnRole, type Layout } from '../../domain/import/layout';
 import { parseSheet, type ImportRow, type RejectedImportRow } from '../../domain/import/parse';
-import { buildImportTransactions, defaultChoice, planRows, rowProblem, type PlannedRow, type RowChoice } from '../../domain/import/plan';
+import { buildImportTransactions, matchKey, reviewChoice, planRows, rowProblem, type PlannedRow, type RowChoice } from '../../domain/import/plan';
 import type { Sheet } from '../../domain/import/text';
 import { choiceKey, choiceText, choicesFor } from '../../domain/payment';
 import { inSpace } from '../../domain/spaces';
@@ -120,27 +120,29 @@ export function ImportScreen() {
     () => (existing ? planRows(rows, space.key, existing, catOptions) : []),
     [rows, existing, space.key, catOptions],
   );
-  const choiceOf = (p: PlannedRow): RowChoice => ({ ...defaultChoice(p), ...choices[p.id] });
+  const choiceOf = (p: PlannedRow): RowChoice => reviewChoice(p, choices[p.id]).choice;
 
   const stats = useMemo(() => {
+    const pending: PlannedRow[] = [];
     let selected = 0;
     let ready = 0;
     let missing = 0;
     let dups = 0;
     for (const p of planned) {
-      const c = { ...defaultChoice(p), ...choices[p.id] };
+      const { choice: c, pending: needsDecision } = reviewChoice(p, choices[p.id]);
+      if (needsDecision) pending.push(p);
       if (p.match.level !== 'none') dups++;
       if (!c.selected) continue;
       selected++;
       if (rowProblem(p, c, categoryIds)) missing++;
       else ready++;
     }
-    return { selected, ready, missing, dups };
+    return { pending, selected, ready, missing, dups };
   }, [planned, choices, categoryIds]);
 
   const visible = useMemo(() => {
     return planned.filter((p) => {
-      const c = { ...defaultChoice(p), ...choices[p.id] };
+      const c = reviewChoice(p, choices[p.id]).choice;
       if (filter === 'new') return p.match.level === 'none' && !rowProblem(p, c, categoryIds);
       if (filter === 'rejected') return !!rowProblem(p, c, categoryIds);
       if (filter === 'dups') return p.match.level === 'exact' || p.match.level === 'likely' || p.match.level === 'possible';
@@ -189,7 +191,10 @@ export function ImportScreen() {
   const bulk = (fn: (p: PlannedRow, c: RowChoice) => boolean) => {
     setChoices((prev) => {
       const next = { ...prev };
-      for (const p of planned) next[p.id] = { ...next[p.id], selected: fn(p, { ...defaultChoice(p), ...prev[p.id] }) };
+      for (const p of planned) {
+        const { choice, pending } = reviewChoice(p, prev[p.id]);
+        if (!pending) next[p.id] = { ...next[p.id], selected: fn(p, choice) };
+      }
       return next;
     });
   };
@@ -199,7 +204,7 @@ export function ImportScreen() {
     setChoices((prev) => {
       const next = { ...prev };
       for (const p of planned) {
-        const c = { ...defaultChoice(p), ...prev[p.id] };
+        const c = reviewChoice(p, prev[p.id]).choice;
         if (p.row.type === type && !c.categoryId) next[p.id] = { ...next[p.id], categoryId };
       }
       return next;
@@ -207,7 +212,7 @@ export function ImportScreen() {
   };
 
   const onImport = async () => {
-    if (existingFailed || stats.missing > 0) return;
+    if (existingFailed || stats.pending.length > 0 || stats.missing > 0) return;
     const items = planned.map((p) => ({ planned: p, choice: choiceOf(p) })).filter(({ planned: p, choice }) => choice.selected && !rowProblem(p, choice, categoryIds));
     const transactions = buildImportTransactions(items, { categories: catOptions, now: Date.now(), businessId: space.scope === 'business' ? space.businessId : undefined });
     if (transactions.length === 0) return;
@@ -375,12 +380,12 @@ export function ImportScreen() {
                   categories={categories.filter((c) => c.type === p.row.type)}
                   methods={choicesFor(p.row.type, custom[p.row.type], { method: p.row.payment })}
                   problem={rowProblem(p, choiceOf(p), categoryIds)}
-                  onSelect={(selected) => patch(p.id, { selected })}
+                  onSelect={(selected) => patch(p.id, { selected, approvedMatch: selected ? matchKey(p) : undefined })}
                   onCategory={(id) => setCategory(p, id)}
                   onPayment={(paymentKey) => patch(p.id, { paymentKey })}
                   onEdit={(change) => {
                     setEdits(prev => ({ ...prev, [p.id]: { ...prev[p.id], ...change } }));
-                    patch(p.id, { selected: choiceOf(p).selected });
+                    patch(p.id, { selected: reviewChoice(p, choices[p.id]).pending || choiceOf(p).selected, approvedMatch: undefined });
                   }}
                 />
               ))}
@@ -393,9 +398,18 @@ export function ImportScreen() {
             {visible.length === 0 ? <div className="card notice-card">אין שורות להצגה בסינון הזה.</div> : null}
 
             <div className="imp-footer">
+              {stats.pending.length > 0 && <div className="imp-warn imp-decisions" role="alert">
+                <button type="button" className="link-btn" onClick={() => { setFilter('dups'); setShown(PAGE); }}>יש לבדוק חשד לכפילות לאחר עריכה</button>
+                {stats.pending.map(p => <div className="imp-decision" key={p.id}>
+                  <span translate="no">{p.row.name} · {formatDisplayDate(p.row.date)} </span>
+                  <Amount agorot={p.row.amountAgorot} currency={p.row.currency ?? undefined} />
+                  <button type="button" className="link-btn" onClick={() => patch(p.id, { selected: true, approvedMatch: matchKey(p) })}>אישור ייבוא השורה</button>
+                  <button type="button" className="link-btn" onClick={() => patch(p.id, { selected: false })}>הוצאה מהייבוא</button>
+                </div>)}
+              </div>}
               {stats.missing > 0 ? <div className="imp-warn" role="status">{`${stats.missing} שורות מסומנות דורשות תיקון לפני הייבוא`}</div> : null}
               {error ? <div className="field-error" role="alert">{error}</div> : null}
-              <button type="button" className="btn btn-primary" disabled={busy || existingFailed || stats.missing > 0 || stats.ready === 0} onClick={() => void onImport()}>
+              <button type="button" className="btn btn-primary" disabled={busy || existingFailed || stats.pending.length > 0 || stats.missing > 0 || stats.ready === 0} onClick={() => void onImport()}>
                 {busy ? 'שומר…' : `ייבוא ${stats.ready} פעולות`}
               </button>
             </div>

@@ -144,7 +144,7 @@ export async function exportAllData(uid: string, options: { withAttachments?: bo
     read<object>('settings'),
     read<object>('debts'),
     read<object>('standingOrders', true),
-    // תמונות מצורפות כבדות, ולכן נכללות רק כשמבקשים (גיבוי אוטומטי אינו כולל אותן)
+    // תמונות מצורפות כבדות, ולכן נכללות רק כשמבקשים (כולל בגיבוי אוטומטי)
     options.withAttachments ? read<object>('attachments') : Promise.resolve([] as object[]),
   ]);
 

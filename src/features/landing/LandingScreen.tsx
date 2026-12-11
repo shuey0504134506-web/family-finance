@@ -90,16 +90,17 @@ function Slides({ set, base }: { set: 'phone' | 'desktop'; base: string }) {
       <div className="slides-track" ref={track} tabIndex={0}>
         {SHOTS.map((s, i) => {
           const imageSet = set;
+          const updatedHome = imageSet === 'desktop' && s.id === 'home';
           return (
             <figure key={s.id} className="slide" aria-roledescription="slide" aria-label={`${i + 1} / ${n}`}>
               <div className="slide-box">
                 <div className={`slide-frame slide-frame-${imageSet}`}>
                   <img
-                    src={`${base}landing/${imageSet}/${s.id}.webp?v=${SHOT_REVISION}`}
+                    src={`${base}landing/${imageSet}/${s.id}.webp?v=${updatedHome ? 'welcome-14-home' : SHOT_REVISION}`}
                     alt={s.title}
                     loading={i === 0 ? 'eager' : 'lazy'}
-                    width={imageSet === 'phone' ? 300 : 1363}
-                    height={imageSet === 'phone' ? 650 : 936}
+                    width={imageSet === 'phone' ? 300 : updatedHome ? 1536 : 1363}
+                    height={imageSet === 'phone' ? 650 : updatedHome ? 1055 : 936}
                     draggable={false}
                   />
                 </div>

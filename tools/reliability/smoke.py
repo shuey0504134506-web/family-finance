@@ -5,14 +5,32 @@ import mimetypes
 import json
 import argparse
 parser=argparse.ArgumentParser(description="Offline synthetic Chromium smoke test (desktop renderer, not native Electron).")
-parser.add_argument("--chromium", required=True)
+parser.add_argument("--chromium", help="Optional path; otherwise use Playwright's installed Chromium")
 parser.add_argument("--home-screenshot", type=Path)
 args=parser.parse_args()
 root=Path(__file__).resolve().parents[2] / 'desktop/dist'
 with sync_playwright() as p:
- b=p.chromium.launch(executable_path=args.chromium,args=['--no-sandbox','--disable-dev-shm-usage'])
+ b=p.chromium.launch(**({'executable_path': args.chromium} if args.chromium else {}),args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1200,'height':850},locale='he-IL')
- page.set_default_timeout(3500)
+ page.set_default_timeout(8000)
+ page.add_init_script("""(() => {
+   const setInterval = window.setInterval;
+   const clearInterval = window.clearInterval;
+   const scheduled = new Map();
+   window.setInterval = function(fn, delay, ...args) {
+     const id = setInterval(fn, delay, ...args);
+     if (delay === 15 * 60 * 1000) scheduled.set(id, () => fn(...args));
+     return id;
+   };
+   window.clearInterval = function(id) {
+     scheduled.delete(id);
+     return clearInterval(id);
+   };
+   window.testScheduledBackup = () => {
+     if (!scheduled.size) throw new Error('Weekly backup timer is missing');
+     for (const callback of scheduled.values()) callback();
+   };
+ })()""")
  def serve(r):
   u=urlparse(r.request.url)
   if u.hostname!='localhost': return r.abort()
@@ -40,6 +58,7 @@ with sync_playwright() as p:
  page.get_by_role('button',name='יצירת החשבון').click()
  page.wait_for_timeout(1400)
  print('HOME',page.locator('body').inner_text()[:2400],flush=True)
+ home_url=page.url
  if args.home_screenshot: page.screenshot(path=args.home_screenshot)
  print('LINKS',page.get_by_role('link').all_text_contents(),flush=True)
  page.get_by_role('link',name='ייבוא נתונים').click()
@@ -63,6 +82,66 @@ with sync_playwright() as p:
  page.get_by_role('button',name='ייבוא 1 פעולות').click()
  page.wait_for_timeout(500)
  print('IMPORT DONE',page.locator('body').inner_text()[-600:],flush=True)
+ page.get_by_role('button',name='ייבוא קובץ נוסף').click()
+ page.locator('input[type=file]').set_input_files({'name':'suspect.csv','mimeType':'text/csv','buffer':'תאריך,חובה,הערות\n20/12/2026,20,Synthetic Merchant'.encode()})
+ suspect=page.locator('.imp-row').first
+ suspect.get_by_label('שם העסק').fill('Synthetic Merchant')
+ suspect.get_by_label('קטגוריה').select_option('household-expense-food')
+ suspect.locator('input[type=checkbox]').check()
+ page.get_by_role('tab',name='חדשות',exact=True).click()
+ assert page.locator('.imp-row').count()==1, page.locator('body').inner_text()
+ suspect.locator('input[type=date]').fill('2026-12-04')
+ page.get_by_text('יש לבדוק חשד לכפילות לאחר עריכה').wait_for()
+ assert page.locator('.imp-row').count()==0
+ assert not page.get_by_role('button',name='ייבוא 0 פעולות').is_enabled()
+ page.get_by_role('button',name='הוצאה מהייבוא').click()
+ assert not page.get_by_text('יש לבדוק חשד לכפילות לאחר עריכה').is_visible()
+ print('PASS hidden suspect blocked until explicit decision',flush=True)
+ def measure_home(page, target_url, expected_rows, currency, widths):
+  page.goto(target_url)
+  page.locator('.recent-card').wait_for()
+  for width in widths:
+   page.set_viewport_size({'width':width,'height':850})
+   page.wait_for_timeout(300)
+   details=page.evaluate('''() => {
+     const main=document.querySelector('.home-clean .content');
+     const rect=e=>{const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height}};
+     const recent=document.querySelector('.recent-card');
+     const spend=document.querySelector('.spend-card');
+     const cards=[...main.children].filter(e=>e.matches('.card, .home-comparison')).map(e=>({name:e.className,index:[...main.children].indexOf(e),...rect(e)}));
+     const gaps=[];
+     for(let i=1;i<cards.length;i++){
+       const a=cards[i-1],b=cards[i];
+       if(b.index!==a.index+1) continue;
+       if(Math.abs(a.top-b.top)<1) gaps.push(Math.max(a.left-b.right,b.left-a.right));
+       else if(b.top>=a.bottom) gaps.push(b.top-a.bottom);
+     }
+     return {gap:parseFloat(getComputedStyle(main).rowGap),gaps,recent:rect(recent),spend:rect(spend),rows:recent.querySelectorAll('.recent-row').length,visibleRows:[...recent.querySelectorAll('.recent-row')].filter(row=>row.getClientRects().length).length,clipped:recent.scrollHeight>recent.clientHeight+1,currency:!!document.querySelector('.multi-currency')};
+   }''')
+   print('HOME GEOMETRY',width,details,flush=True)
+   assert details['currency']==currency
+   assert min(details['recent']['left'],details['spend']['left'])>=-1
+   assert max(details['recent']['right'],details['spend']['right'])<=width+1
+   assert details['rows']==min(expected_rows,12 if width==1366 else 3)
+   assert details['visibleRows']==details['rows']
+   assert not details['clipped']
+   assert all(abs(g-details['gap'])<=1 for g in details['gaps']),details
+   if width==1366:
+    assert abs(details['recent']['top']-details['spend']['top'])<=1
+    assert abs(details['recent']['bottom']-details['spend']['bottom'])<=1
+ measure_home(page,home_url,1,False,[1366])
+ page.get_by_role('link',name='ייבוא נתונים').click()
+ rows=['תאריך,סכום חיוב,שם בית העסק,מטבע חיוב']+[f'05/12/2026,{100+i*11},Layout sample {i},{"USD" if i==0 else "ILS"}' for i in range(12)]
+ page.locator('input[type=file]').set_input_files({'name':'layout.csv','mimeType':'text/csv','buffer':'\n'.join(rows).encode()})
+ page.locator('.imp-row').nth(11).wait_for()
+ for i,r in enumerate(page.locator('.imp-row').all()):
+  r.get_by_label('שם העסק').fill(f'Layout sample {i}')
+  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  r.locator('input[type=checkbox]').check()
+ page.get_by_role('button',name='ייבוא 12 פעולות').click()
+ page.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
+ measure_home(page,home_url,13,True,[1366])
+ page.set_viewport_size({'width':1200,'height':850})
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  page.get_by_role('group',name='סוג פעולה').get_by_role('button',name='הוצאות').click()
@@ -83,6 +162,7 @@ with sync_playwright() as p:
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  page.locator('ul[aria-label="תוצאות חיפוש"] button').first.click()
+ page.locator(".txc.is-highlight").wait_for(state="visible")
  page.locator('.txc.is-highlight').wait_for(state="hidden", timeout=6500)
  print('HIGHLIGHT AFTER',page.locator('.txc.is-highlight').count(),flush=True)
  assert page.locator('.txc.is-highlight').count()==0
@@ -157,7 +237,61 @@ with sync_playwright() as p:
  page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(recovery)
  page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(recovery)
  page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
- page.get_by_role('button',name='הורדת הגיבוי האחרון').wait_for(timeout=12000)
+ latest=page.get_by_role('button',name='הורדת הגיבוי האחרון')
+ latest.wait_for(timeout=12000)
+ def download_latest():
+  with page.expect_download() as download:
+   latest.click()
+  return Path(download.value.path()).read_bytes()
+ previous=download_latest()
+ page.get_by_role('button',name='הפסקת גיבוי אוטומטי').click()
+ # Abort the first managed write only. Settings and prior ciphertext must survive.
+ page.evaluate('''() => {
+   const add = IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add = function(...args) {
+     if (this.name !== 'backups') return add.apply(this, args);
+     IDBObjectStore.prototype.add = add;
+     this.transaction.abort();
+   };
+ }''')
+ replacement='replacement-test-password'
+ page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(replacement)
+ page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(replacement)
+ page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
+ warning=page.get_by_text('הגיבוי האחרון נפתח בסיסמת השחזור הקודמת',exact=False)
+ warning.wait_for(timeout=12000)
+ page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).wait_for()
+ assert download_latest()==previous
+ print("PASS failed rotation kept prior ciphertext byte-for-byte and displayed prior password warning",flush=True)
+ # Test the still-open application's scheduled retry, not a reconnect or reload.
+ page.evaluate("window.testScheduledBackup()")
+ warning.wait_for(state='hidden',timeout=12000)
+ replacement_file=download_latest()
+ assert replacement_file!=previous
+ # Move only the test clock forward one week, leaving the mounted app in place.
+ page.evaluate("""() => {
+   const now = Date.now;
+   Date.now = () => now() + 7 * 24 * 60 * 60 * 1000 + 1000;
+   window.testScheduledBackup();
+ }""")
+ page.wait_for_function("""async () => {
+   const db = await new Promise((resolve, reject) => {
+     const r = indexedDB.open('ff.encrypted-backups', 1);
+     r.onsuccess = () => resolve(r.result);
+     r.onerror = () => reject(r.error);
+   });
+   try {
+     const count = await new Promise((resolve, reject) => {
+       const r = db.transaction('backups').objectStore('backups').count();
+       r.onsuccess = () => resolve(r.result);
+       r.onerror = () => reject(r.error);
+     });
+     return count === 3;
+   } finally { db.close(); }
+ }""", timeout=15000)
+ assert download_latest()!=replacement_file
+ print("PASS scheduled retry and seven-day backup without reload",flush=True)
+ assert not page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).is_visible()
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
@@ -180,4 +314,79 @@ with sync_playwright() as p:
  page.locator('#help-search').fill('budget')
  assert 'budget' in page.locator('main').inner_text().lower()
  print('PASS IMPORT, SEARCH BACK, FILTER, EDIT BACK, HIGHLIGHT, DEBT CANCEL/DELETE, BACKUP/RESTORE, HELP, REOPEN, ENGLISH HELP',flush=True)
+ # Restore each managed envelope into a separate clean profile, then repeat it.
+ for label, data, password in [('old', previous, recovery), ('new', replacement_file, replacement)]:
+  clean=b.new_page(viewport={'width':1200,'height':850},locale='he-IL')
+  clean.set_default_timeout(8000)
+  clean.route('**/*',serve)
+  clean.goto('http://localhost/')
+  clean.get_by_role('button',name='יצירת חשבון מנותק (ללא סנכרון)').click()
+  clean.get_by_label('שם פרטי').fill('Restore')
+  clean.get_by_label('שם משפחה').fill(label)
+  clean.locator('input[type=password]').nth(0).fill('restore-test-password')
+  clean.locator('input[type=password]').nth(1).fill('restore-test-password')
+  clean.get_by_role('button',name='המשך לשאלות שחזור').click()
+  for i in range(3): clean.get_by_label('התשובה').nth(i).fill('restore-answer-'+str(i))
+  clean.get_by_role('button',name='יצירת החשבון').click()
+  clean.get_by_role('link',name='הגדרות',exact=True).click()
+  clean.get_by_role('button',name='ניהול האפליקציה').click()
+  restore_picker=clean.locator('input[type=file][accept*="json"]')
+  for attempt in range(2):
+   restore_picker.set_input_files({'name':label+'.json','mimeType':'application/json','buffer':data})
+   clean.get_by_label('סיסמת שחזור לפתיחת הגיבוי').fill(password)
+   clean.get_by_role('button',name='פתיחת גיבוי מוצפן').click()
+   restore=clean.get_by_role('button',name='שחזור',exact=True)
+   restore.wait_for()
+   if attempt==0:
+    restore.click()
+    clean.get_by_text('השחזור הושלם',exact=False).wait_for()
+   else:
+    assert not restore.is_enabled()
+  clean.get_by_role('link',name='חיפוש',exact=True).click()
+  clean.locator('#search-text').fill('Synthetic Merchant')
+  assert clean.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
+  clean.close()
+  print('PASS clean profile and repeat restore:',label,flush=True)
+ # Android's offline renderer has a dedicated phone shell and IndexedDB vault.
+ # Use a fresh synthetic browser context; this is still not a native Android test.
+ phone_root=root.parent/'dist-phone'
+ def serve_phone(r):
+  u=urlparse(r.request.url)
+  if u.hostname!='localhost': return r.abort()
+  file=phone_root/(u.path.lstrip('/') or 'index.html')
+  if not file.is_file(): return r.fulfill(status=404,body='missing')
+  return r.fulfill(status=200,body=file.read_bytes(),content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream')
+ phone=b.new_page(viewport={'width':390,'height':850},locale='he-IL',is_mobile=True,has_touch=True)
+ phone.set_default_timeout(8000)
+ phone.route('**/*',serve_phone)
+ phone.goto('http://localhost/')
+ phone.get_by_role('button',name='יצירת חשבון לא מקוון').click()
+ phone.get_by_label('שם פרטי').fill('Phone')
+ phone.get_by_label('שם משפחה').fill('Synthetic')
+ phone.locator('input[type=password]').nth(0).fill('phone-test-password')
+ phone.locator('input[type=password]').nth(1).fill('phone-test-password')
+ phone.get_by_role('button',name='המשך לשאלות שחזור').click()
+ for i in range(3): phone.get_by_label('התשובה').nth(i).fill('phone-answer-'+str(i))
+ phone.get_by_role('button',name='יצירת החשבון').click()
+ phone.locator('.home-clean').wait_for()
+ phone_home=phone.url
+ phone.goto('http://localhost/#/household/import')
+ phone.locator('input[type=file]').set_input_files({'name':'one.csv','mimeType':'text/csv','buffer':'תאריך,חובה,שם בית העסק\n04/12/2026,20,Phone sample'.encode()})
+ phone.locator('.imp-row').first.get_by_label('קטגוריה').select_option('household-expense-food')
+ phone.locator('.imp-row').first.locator('input[type=checkbox]').check()
+ phone.get_by_role('button',name='ייבוא 1 פעולות').click()
+ phone.get_by_text('נשמרו 1 פעולות',exact=True).wait_for()
+ measure_home(phone,phone_home,1,False,[240,390])
+ phone.goto('http://localhost/#/household/import')
+ phone.locator('input[type=file]').set_input_files({'name':'layout.csv','mimeType':'text/csv','buffer':'\n'.join(rows).encode()})
+ phone.locator('.imp-row').nth(11).wait_for()
+ for i,r in enumerate(phone.locator('.imp-row').all()):
+  r.get_by_label('שם העסק').fill(f'Layout sample {i}')
+  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  r.locator('input[type=checkbox]').check()
+ phone.get_by_role('button',name='ייבוא 12 פעולות').click()
+ phone.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
+ measure_home(phone,phone_home,13,True,[240,390])
+ print('PASS dedicated Android offline renderer geometry',flush=True)
+ phone.close()
  b.close()

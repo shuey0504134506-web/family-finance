@@ -10,11 +10,19 @@ describe('active automatic backup configuration', () => {
     vi.stubGlobal('window', { dispatchEvent: vi.fn() });
   });
   afterEach(() => vi.unstubAllGlobals());
-  it('defaults to disabled for missing, broken, or legacy configuration', () => {
-    for (const contents of [null, '{{', '{"enabled":true,"lastAt":5}', '{"enabled":"yes"}']) {
+  it('defaults to disabled for missing or broken configuration', () => {
+    for (const contents of [null, '{{', '{"enabled":"yes"}']) {
       if (contents !== null) storage.set('ff.autoBackup.v2.demo', contents);
       expect(readAutoBackup('demo')).toEqual({ enabled: false, lastAt: null });
     }
+  });
+  it('requests setup for previously enabled legacy accounts without a recipient', () => {
+    storage.set('ff.autoBackup.v1.demo', '{"enabled":true,"lastAt":5}');
+    expect(readAutoBackup('demo')).toEqual({ enabled: false, lastAt: null, needsSetup: true });
+    storage.set('ff.autoBackup.v2.demo', '{"enabled":true,"lastAt":5}');
+    expect(readAutoBackup('demo').needsSetup).toBe(true);
+    writeAutoBackup('demo', null);
+    expect(readAutoBackup('demo')).toEqual({ enabled: false, lastAt: null });
   });
   it('stores and clears an encrypted recipient only for the selected account', () => {
     writeAutoBackup('demo', recipient);
