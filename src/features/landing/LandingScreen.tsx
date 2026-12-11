@@ -146,7 +146,7 @@ export function LandingScreen() {
       <div className="landing-body">
         <section className="landing-side" aria-label="כניסה והתקנה">
           <header className="landing-intro">
-            <h1>הכסף שלכם.<br /><span>השקט שלכם.</span></h1>
+            <h1>הכסף שלכם.<br /><span>השליטה שלכם.</span></h1>
           </header>
           <p className="landing-about">{ABOUT}</p>
           <div className="landing-actions">

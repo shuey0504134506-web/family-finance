@@ -38,6 +38,7 @@ export const EN: Record<string, string> = {
   "פותחים ממסך הבית או משולחן העבודה, בלי להוריד קובץ התקנה.": "Open it from your home screen or desktop without downloading an installer.",
   "ההורדה מיועדת למי שרוצה לנהל חשבון לא מקוון שנשמר רק במכשיר.": "Choose this download for an offline account stored only on this device.",
   "השקט שלכם.": "Your peace of mind.",
+  "השליטה שלכם.": "You’re in control.",
   "פשוט לשימוש": "Easy to use",
   "חוסך זמן וחישובים": "Saves time and calculations",
   "שליטה בכל רגע": "Stay in control",
