@@ -30,14 +30,15 @@ function useOptions() {
   return { kind, web: !native && !installed, installer: native ? null : installerFor(kind) };
 }
 
-export function InstallOfferButton({ header = false }: { header?: boolean }) {
+export function InstallOfferButton({ header = false, landing = false }: { header?: boolean; landing?: boolean }) {
   const options = useOptions();
   const wide = useIsWide();
   const [open, setOpen] = useState(false);
   if ((!options.web && !options.installer) || (header && !wide)) return null;
   return <>
-    <button type="button" className={header ? 'icon-btn' : 'btn btn-secondary'} aria-label="הורדה והתקנה" onClick={() => setOpen(true)}>
-      {header ? <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg> : 'הורדה והתקנה'}
+    <button type="button" className={header ? 'icon-btn' : landing ? 'btn btn-secondary landing-download' : 'btn btn-secondary'} aria-label="הורדה והתקנה" onClick={() => setOpen(true)}>
+      {(header || landing) && <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg>}
+      {!header && 'הורדה והתקנה'}
     </button>
     {open && <InstallDialog options={options} onClose={() => setOpen(false)} />}
   </>;
@@ -72,15 +73,24 @@ function InstallDialog({ options, onClose, reminder }: { options: ReturnType<typ
 
   return createPortal(<Modal title="הורדה והתקנה" onClose={onClose}>
     <div className="stack">
-      {web && options.web && <button type="button" className="btn btn-secondary" onClick={() => void installWeb()}>התקנת אפליקציית הווב</button>}
+      {web && options.web && <div className="install-option">
+        <button type="button" className="btn btn-primary" onClick={() => void installWeb()}>
+          <span>התקנת אפליקציית הווב</span>
+          <span className="install-recommended">מומלץ</span>
+        </button>
+        <p className="muted">פותחים ממסך הבית או משולחן העבודה, בלי להוריד קובץ התקנה.</p>
+      </div>}
       {showHow && <p role="status">{kind === 'ios'
         ? 'ב־Safari פותחים את תפריט השיתוף ובוחרים „הוספה למסך הבית”.'
         : kind === 'mac'
           ? 'ב־Safari בוחרים „קובץ” ואז „הוספה ל־Dock”. ב־Chrome לוחצים על סמל ההתקנה בשורת הכתובת.'
           : 'בתפריט הדפדפן בוחרים „התקנת אפליקציה” או „הוספה למסך הבית”.'}</p>}
-      {installer && <a className="btn btn-secondary" href={href} onClick={onClose}>
-        {installer === 'windows' ? 'הורדת התוכנה ל־Windows' : 'הורדת האפליקציה ל־Android'}
-      </a>}
+      {installer && <div className="install-option">
+        <a className="btn btn-secondary" href={href} onClick={onClose}>
+          {installer === 'windows' ? 'הורדת התוכנה ל־Windows' : 'הורדת האפליקציה ל־Android'}
+        </a>
+        <p className="muted">ההורדה מיועדת למי שרוצה לנהל חשבון לא מקוון שנשמר רק במכשיר.</p>
+      </div>}
       {reminder ? <>
         <button type="button" className="btn btn-secondary" onClick={onClose}>הזכר לי מאוחר יותר</button>
         <button type="button" className="btn btn-secondary" onClick={reminder}>אל תציג שוב</button>

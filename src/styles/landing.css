@@ -203,3 +203,71 @@ html[dir='ltr'] .slides-arrow svg { transform: scaleX(-1); }
   .landing-body { padding-block: 8px; }
   .landing-side { gap: 7px; }
 }
+
+/* Public welcome and account screens share the bilingual language control. */
+.landing-lang-options {
+  display: flex; flex-shrink: 0; direction: ltr; gap: 2px; padding: 2px;
+  border: 1px solid #a8c6bb; border-radius: 999px; background: #fffdfaf2;
+}
+.landing-lang-options .landing-lang { min-height: 30px; height: auto; padding: 2px 10px; border: 0; }
+.landing-lang-options .landing-lang[aria-pressed='true'] { background: #155d4d; color: #fff; font-weight: 700; }
+.landing-lang-options .landing-lang:focus-visible, .slides-arrow:focus-visible, .slides-track:focus-visible {
+  outline: 2px solid #155d4d; outline-offset: 2px;
+}
+.landing {
+  --land-navy: #16332e;
+  --land-teal: #155d4d;
+  --land-text: #3c574e;
+}
+.landing::before {
+  background: linear-gradient(to bottom, #fffbf2e8, #fdf8ed9c 52%, #eef4e338),
+    #f8f2e6 url('../assets/mountains-welcome.jpg') center bottom / cover no-repeat;
+}
+@media (min-aspect-ratio: 1/1) {
+  .landing::before {
+    background: linear-gradient(to bottom, #fffbf2e8, #fdf8ed9c 52%, #eef4e338),
+      #f8f2e6 url('../assets/mountains-wide.jpg') center bottom / cover no-repeat;
+  }
+}
+.landing-body { flex: 1 0 auto; min-height: 0; align-items: center; gap: clamp(18px, 4vw, 64px); }
+.landing-side { flex: 0 0 clamp(265px, 35vw, 460px); width: auto; align-self: center; gap: clamp(16px, 3vh, 28px); }
+.landing-intro, .landing-about { text-align: start; text-align-last: auto; }
+.landing-intro h1 { font-size: clamp(2rem, 4.4vw, 4.35rem); }
+.landing-about { display: block; color: var(--land-navy); max-width: 37ch; text-wrap: pretty; font-weight: 600; }
+.landing-actions { align-items: flex-start; gap: 10px; }
+.landing-account-actions { display: flex; width: min(100%, 360px); gap: 10px; }
+.landing .btn { border-radius: 12px; border-color: #acbeb2; font-weight: 600; min-height: 42px; }
+.landing .btn-primary { color: #fff; background: #155d4d; border-color: #155d4d; }
+.landing .btn-primary:hover { background: #0e4c3e; }
+.landing .landing-download { width: auto; max-width: 100%; color: #155d4d; background: #eff6ec; border-color: #adc7b7; }
+.landing .landing-download:hover { background: #dfede2; }
+.landing-stage { height: clamp(385px, 76vh, 750px); min-height: 0; }
+.landing .slide-frame { border: 2px solid #fffcf4; }
+.landing .slide figcaption, .slides-count { background: #fffdf8f2; border: 1px solid #b9c9bf; border-radius: 12px; padding: 4px 10px; }
+.landing .slide figcaption { margin-bottom: 2px; }
+.slides-count { min-inline-size: 67px; text-align: center; color: #155d4d; font-variant-numeric: tabular-nums; }
+.landing .slides-arrow { background: #fffdf8; border-color: #b9c9bf; }
+.landing-footer { margin: 0; padding: 4px 10px max(10px, var(--safe-bottom)); }
+.landing-footer a { color: #173c30; background: #fffdf8ed; border-radius: 12px; padding: 3px 8px; }
+
+@media (max-width: 999px) {
+  .landing-body { flex-direction: column; align-items: stretch; }
+  .landing-side { flex: 0 0 auto; width: 100%; max-width: 560px; padding-top: 10px; align-items: center; }
+  .landing-intro, .landing-about { text-align: center; }
+  .landing-intro h1 { font-size: clamp(1.8rem, 8vw, 3.6rem); }
+  .landing-actions { width: 100%; align-items: center; }
+  .landing-stage { flex: none; height: clamp(390px, 62vh, 570px); }
+}
+@media (max-width: 300px) {
+  .landing-lang-options .landing-lang { font-size: .78rem; padding-inline: 5px; }
+  .landing-account-actions { gap: 6px; }
+  .landing-account-actions .btn { min-width: 0; font-size: .87rem; }
+  .landing .slides-nav { gap: 8px; }
+}
+.install-option { display: grid; gap: 6px; min-width: 0; }
+.install-option .btn { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.install-option p { margin: 0; font-size: .87rem; }
+.install-recommended {
+  border-radius: 999px; padding: 2px 7px; color: #174538;
+  background: #e5f2df; font-size: .76rem; font-weight: 700;
+}
