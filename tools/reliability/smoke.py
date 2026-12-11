@@ -116,11 +116,12 @@ with sync_playwright() as p:
        if(Math.abs(a.top-b.top)<1) gaps.push(Math.max(a.left-b.right,b.left-a.right));
        else if(b.top>=a.bottom) gaps.push(b.top-a.bottom);
      }
-     return {gap:parseFloat(getComputedStyle(main).rowGap),gaps,recent:rect(recent),spend:rect(spend),rows:recent.querySelectorAll('.recent-row').length,clipped:recent.scrollHeight>recent.clientHeight+1,currency:!!document.querySelector('.multi-currency')};
+     return {gap:parseFloat(getComputedStyle(main).rowGap),gaps,recent:rect(recent),spend:rect(spend),rows:recent.querySelectorAll('.recent-row').length,visibleRows:[...recent.querySelectorAll('.recent-row')].filter(row=>row.getClientRects().length).length,clipped:recent.scrollHeight>recent.clientHeight+1,currency:!!document.querySelector('.multi-currency')};
    }''')
    print('HOME GEOMETRY',width,details,flush=True)
    assert details['currency']==currency
    assert details['rows']==min(expected_rows,12 if width==1366 else 3)
+   assert details['visibleRows']==details['rows']
    assert not details['clipped']
    assert all(abs(g-details['gap'])<=1 for g in details['gaps']),details
    if width==1366:
