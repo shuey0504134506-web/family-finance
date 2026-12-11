@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { convertAgorot, currencyOf, foreignTotals, isPrimaryCurrency, setCurrency, type Rates } from './currency';
+import { convertAgorot, currencyOf, foreignTotals, setCurrency, type Rates } from './currency';
 import { formatShekels } from './money';
 import { buildTransaction, draftFromTransaction, type TransactionDraft } from './transactionInput';
 import { parseRatesResponse } from '../services/exchangeRates';
@@ -11,8 +11,7 @@ describe('מטבע לכל פעולה', () => {
 
   it('פעולה בלי שדה מטבע היא במטבע הראשי', () => {
     expect(currencyOf({})).toBe('ILS');
-    expect(isPrimaryCurrency({})).toBe(true);
-    expect(isPrimaryCurrency({ currency: 'USD' })).toBe(false);
+    expect(currencyOf({ currency: 'USD' })).toBe('USD');
   });
 
   it('סיכום מטבעות זרים בלבד, לפי סדר קבוע', () => {

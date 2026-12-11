@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { householdTotals, totalsByCategory, totalsOf, transferFromBusinesses } from '../domain/summary';
 import { spendingBreakdown } from '../features/home/spending';
-import { parseWorkbook } from '../domain/import/parse';
+import { parseWorkbook } from './parseTestSupport';
 import type { Sheet } from '../domain/import/text';
 
 /**

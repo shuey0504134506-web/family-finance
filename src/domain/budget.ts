@@ -56,23 +56,7 @@ export interface BudgetRow {
   usedAgorot: Agorot;
 }
 
-/**
- * שורות מסך התקציב: כל קטגוריות ההוצאה הפעילות של התחום, עם התקציב (אם הוגדר) והניצול.
- * קטגוריה שהושבתה מופיעה רק אם יש בה הוצאות או תקציב. קודם קטגוריות עם תקציב, לפי חומרת הסטטוס.
- */
-export function buildBudgetRows(
-  categories: readonly Category[],
-  budgets: readonly Budget[],
-  usedByCategory: ReadonlyMap<string, Agorot>,
-): BudgetRow[] {
-  return buildBudgetRowsFromMap(
-    categories,
-    new Map(budgets.map((b) => [b.categoryId, b.amountAgorot])),
-    usedByCategory,
-  );
-}
-
-/** כמו buildBudgetRows, כשהתקציבים כבר מחושבים כמפה: מזהה קטגוריה -> סכום. */
+/** שורות מסך התקציב, לפי תקציב מחושב במפה: מזהה קטגוריה -> סכום. */
 export function buildBudgetRowsFromMap(
   categories: readonly Category[],
   budgetByCategory: ReadonlyMap<string, Agorot>,
@@ -249,53 +233,5 @@ export function effectiveMonthly(
     savingsGoalAgorot: month.savingsGoalAgorot ?? general.savingsGoalAgorot,
     overallOverridden: month.overallAgorot !== null,
     overriddenCategories: new Set(month.byCategory.keys()),
-  };
-}
-
-export type BudgetSummary =
-  | { kind: 'none' }
-  | {
-      kind: 'set';
-      /** על מה מבוסס החישוב: התקציב הכללי, או סכום התקציבים הפרטניים */
-      basis: 'overall' | 'categories';
-      budgetAgorot: Agorot;
-      usedAgorot: Agorot;
-      /** סכום החריגה (0 אם לא חרגו) */
-      overAgorot: Agorot;
-      status: BudgetStatus;
-    };
-
-/**
- * תקציר לכפתור במסך הבית.
- * יש תקציב כללי: משווים אליו את כל הוצאות החודש.
- * אין כללי אבל יש פרטניים: משווים את ההוצאות בקטגוריות שיש להן תקציב לסכום התקציבים.
- */
-export function summarizeBudget(
-  split: SplitBudgets,
-  expenseByCategory: ReadonlyMap<string, Agorot>,
-): BudgetSummary {
-  let basis: 'overall' | 'categories';
-  let budget: Agorot;
-  let used: Agorot;
-  if (split.overallAgorot !== null) {
-    basis = 'overall';
-    budget = split.overallAgorot;
-    used = 0;
-    for (const amount of expenseByCategory.values()) used += amount;
-  } else if (split.byCategory.size > 0) {
-    basis = 'categories';
-    budget = split.categoriesTotalAgorot;
-    used = 0;
-    for (const id of split.byCategory.keys()) used += expenseByCategory.get(id) ?? 0;
-  } else {
-    return { kind: 'none' };
-  }
-  return {
-    kind: 'set',
-    basis,
-    budgetAgorot: budget,
-    usedAgorot: used,
-    overAgorot: Math.max(0, used - budget),
-    status: budgetStatus(budget, used),
   };
 }

@@ -1,4 +1,4 @@
-import { applyBasisPoints, sumAgorot, type Agorot } from './money';
+import { applyBasisPoints, type Agorot } from './money';
 import { businessIdOf } from './spaces';
 import type { Transaction } from './types';
 
@@ -37,44 +37,6 @@ export function computeTitheBalance(
     remainingAgorot: Math.max(0, difference),
     surplusAgorot: Math.max(0, -difference),
   };
-}
-
-type TitheIncomeTx = Pick<Transaction, 'type' | 'amountAgorot' | 'titheStatus'>;
-type TithePaymentTx = Pick<Transaction, 'type' | 'amountAgorot' | 'isTithePayment'>;
-
-/**
- * הכנסות משק הבית החייבות במעשר בחודש: הכנסות שלא סומנו "פטורה".
- * נטו העסק אינו כלול כאן, והוא נכנס לחישוב בנפרד (ראו titheByMonth).
- */
-export function householdTitheLiableIncome(householdTransactions: readonly TitheIncomeTx[]): Agorot {
-  return sumAgorot(
-    householdTransactions
-      .filter((t) => t.type === 'income' && t.titheStatus === 'liable')
-      .map((t) => t.amountAgorot),
-  );
-}
-
-/**
- * מעשר ששולם בחודש: הוצאות משק הבית שסומנו "מעשר שנתתי",
- * ואופציונלית גם הוצאות עסק שסומנו כך (נקודת החלטה, ראו הגדרות).
- */
-export function tithePaid(
-  householdTransactions: readonly TithePaymentTx[],
-  businessTransactions: readonly TithePaymentTx[],
-  countBusinessPayments: boolean,
-): Agorot {
-  const fromHousehold = sumAgorot(
-    householdTransactions
-      .filter((t) => t.type === 'expense' && t.isTithePayment)
-      .map((t) => t.amountAgorot),
-  );
-  if (!countBusinessPayments) return fromHousehold;
-  const fromBusiness = sumAgorot(
-    businessTransactions
-      .filter((t) => t.type === 'expense' && t.isTithePayment)
-      .map((t) => t.amountAgorot),
-  );
-  return fromHousehold + fromBusiness;
 }
 
 export interface TitheMonthInput {
