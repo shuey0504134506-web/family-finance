@@ -96,7 +96,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
     setLocalFlags(updated);
     try { privateStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
-    if (id.startsWith('update-') || id.startsWith('system-') || id === 'bank-demo-pending') return;
+    if (id.startsWith('update-') || id.startsWith('system-') || (id === 'bank-demo-pending' || id.startsWith('bank-pilot-'))) return;
     void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
       .catch((error: { code?: string }) => {
         if (error.code !== 'permission-denied') reportFailure('לא ניתן לשמור את מצב ההתראה.');
@@ -152,7 +152,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }] : [];
   const pendingBankRows = bankReview.enabled ? bankReview.rows.filter(row => row.decision === 'waiting') : [];
   const bankItems: Notice[] = pendingBankRows.length ? [{
-    id: 'bank-demo-pending', title: 'פעולות חדשות מהבנק (הדגמה)',
+    id: bankReview.pilot ? 'bank-pilot-'+Math.max(...pendingBankRows.map(row=>row.receivedAt)) : 'bank-demo-pending', title: bankReview.pilot ? 'פעולות חדשות מהבנק' : 'פעולות חדשות מהבנק (הדגמה)',
     body: 'פעולות ממתינות לבדיקה ולאישור.', date: Math.max(...pendingBankRows.map(row=>row.receivedAt)),
     to: '/bank-review', popup: true, bankReview: true,
   }] : [];

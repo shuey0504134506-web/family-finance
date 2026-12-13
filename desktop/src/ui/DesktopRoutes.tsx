@@ -1,6 +1,8 @@
 import { BankReviewProvider } from '../../../src/features/banking/BankReviewContext';
 import { BankReviewScreen } from '../../../src/features/banking/BankReviewScreen';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
+import { activeCaspionStore } from './caspionPilotStore';
+import { useController } from './useController';
 import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
 import { useLang } from '../../../src/i18n/useLang';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
@@ -54,6 +56,10 @@ const Loading = () => <FullScreenMessage title="טוען…" />;
 function RequireAccount({ phone }: { phone: boolean }) {
   const { state, signOutUser } = useAuth();
   const lang = useLang();
+  const controller=useController();
+  const uid=state.status==='ready'?state.user.uid:'';
+  const pilot=useMemo(()=>!phone&&uid.startsWith('local-')&&import.meta.env.VITE_CASPION_PILOT==='true'
+    ?activeCaspionStore(uid,()=>controller.getState().me?.uid===uid&&controller.getState().me?.kind==='offline',()=>controller.flushNow()):undefined,[uid,phone,controller]);
   switch (state.status) {
     case 'loading':
     case 'signedOut':
@@ -80,7 +86,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
                       <RemindersHost />
-                      <BankReviewProvider key={state.user.uid}>
+                      <BankReviewProvider key={state.user.uid} pilot={pilot} file={window.desktopCaspion}>
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />
                         {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}

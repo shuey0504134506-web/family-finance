@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell } from 'electron';
 import { accessSync, createWriteStream, promises as fs } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readCaspionFile } from './caspionFile';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -81,6 +82,32 @@ ipcMain.handle('files:pick', async (e, accept: unknown, multiple: unknown, langu
     out.push({ name: path.basename(file), data: new Uint8Array(await fs.readFile(file)) });
   }
   return out;
+});
+
+// Session-only permission. No renderer-provided path, shell execution, config or credentials.
+const caspionGrants=new Map<number,{token:string;file:string}>();
+ipcMain.handle('caspion:choose',async(e,lang:unknown)=>{
+  const win=BrowserWindow.fromWebContents(e.sender);
+  if(!win||e.senderFrame!==e.sender.mainFrame) throw new Error('invalid-sender');
+  const result=await dialog.showOpenDialog(win,{title:lang==='en'?'Select Caspion JSON export':'בחירת קובץ ייצוא כספיון',properties:['openFile'],filters:[{name:'JSON',extensions:['json']}]});
+  if(result.canceled||result.filePaths.length!==1||e.sender.isDestroyed()) return null;
+  const file=result.filePaths[0];
+  await readCaspionFile(file);
+  if(e.sender.isDestroyed()) return null;
+  const token=randomUUID(),sender=e.sender.id;
+  caspionGrants.set(sender,{token,file});
+  e.sender.once('destroyed',()=>caspionGrants.delete(sender));
+  return token;
+});
+ipcMain.handle('caspion:read',async(e,token:unknown)=>{
+  const grant=caspionGrants.get(e.sender.id);
+  if(e.senderFrame!==e.sender.mainFrame||!grant||grant.token!==token) throw new Error('invalid-grant');
+  const content=await readCaspionFile(grant.file);
+  if(caspionGrants.get(e.sender.id)!==grant) throw new Error('invalid-grant');
+  return content;
+});
+ipcMain.handle('caspion:revoke',(e,token:unknown)=>{
+  if(e.senderFrame===e.sender.mainFrame&&caspionGrants.get(e.sender.id)?.token===token) caspionGrants.delete(e.sender.id);
 });
 
 /**

@@ -1,3 +1,4 @@
+import { MAX_CASPION_BYTES } from '../../domain/caspionImport';
 import { tr } from '../../i18n/translate';
 import { useState, useRef } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
@@ -8,7 +9,7 @@ import { formatDisplayDate } from '../../domain/dates';
 import { parseShekelsToAgorot } from '../../domain/money';
 import { choicesFor, choiceKey, choiceText, parseChoiceKey } from '../../domain/payment';
 import { inSpace } from '../../domain/spaces';
-import { approveBankSelection, canApproveBankRow, editBankRow, requiresReconciliation, type BankReviewRow } from '../../domain/bankReview';
+import { approveBankSelection, canApproveBankRow, editBankRow, bankRowBlocked, type BankReviewRow } from '../../domain/bankReview';
 import type { TransactionDraft } from '../../domain/transactionInput';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useCategories } from '../../hooks/useCategories';
@@ -23,13 +24,14 @@ export function BankReviewScreen() {
 
 function BankReviewContent() {
   const { user } = useReadyAuth();
-  const { rows, change, error } = useBankReview();
+  const { rows, change, error, pilot, approvePilot, flush } = useBankReview();
   const { spaces, nameOf, ready } = useSpaces();
   const { categories, loading } = useCategories(user.uid);
   const methods = useCustomMethods(user.uid);
   const navigate = useNavigate();
   const [edited, setEdited] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [busy,setBusy]=useState(false);
   const lock = useRef(false);
   const waiting = rows.filter(row => row.decision === 'waiting');
   const selected = waiting.filter(row => row.selected);
@@ -45,30 +47,37 @@ function BankReviewContent() {
     change(current=>current.map(r=>r.id!==row.id||r.decision!=='waiting'?r:
       decision==='dismissed'? {...r,decision,selected:false}: {...r,selected:!r.selected}));
   }
-  function approve() {
+  async function approve() {
     if (lock.current) return;
-    lock.current=true;
+    lock.current=true;setBusy(true);setMessage('');
     try {
+      if(pilot&&approvePilot){
+        await approvePilot(selected,spaces,categories);
+        setMessage('הפעולות אושרו ונשמרו בחשבון המקומי.');
+        setEdited(null);
+        return;
+      }
       const success = change(current=>{
         const next=approveBankSelection(current,valid);
         if (!next) throw new Error('Invalid selection');
         return next;
       });
       if (success) { setMessage('הפעולות אושרו בהדגמה בלבד. לא נרשמו הכנסות או הוצאות.'); setEdited(null); }
-    } finally { lock.current=false; }
+    } catch(e) {setMessage(e instanceof Error&&e.message==='possible-duplicate'?'נמצאה פעולה דומה במאזנים. יש לבדוק את הכפילות לפני האישור.':'לא ניתן לאשר את הפעולות. בדקו את מצב השמירה.');}
+    finally { lock.current=false;setBusy(false); }
   }
-  const later = () => navigate('/notifications', { replace: true });
+  const later = async () => {if(lock.current)return;try{await flush?.();navigate('/notifications',{replace:true});}catch{setMessage('לא ניתן לאשר את הפעולות. בדקו את מצב השמירה.');}};
   return <div className="app-shell">
-    <ScreenHeader title="פעולות מהבנק ומחברות האשראי" onBack={later}/>
+    <ScreenHeader title="פעולות מהבנק ומחברות האשראי" onBack={()=>void later()}/>
     <main className="content stack ai-action-entry">
-      <p className="muted small">מצב הדגמה בלבד — לא מחובר לבנק ולא משנה את המאזנים.</p>
-      {error && <p role="alert" className="field-error">לא ניתן לשמור או לקרוא את טיוטות ההדגמה במכשיר.</p>}
+      <p className="muted small">{pilot?'חיבור מקומי לכספיון — פעולות נשמרות רק אחרי אישור.':'מצב הדגמה בלבד — לא מחובר לבנק ולא משנה את המאזנים.'}</p>
+      {error && <p role="alert" className="field-error">{pilot?'לא ניתן לקרוא את קובץ כספיון או לשמור את הפעולות.':'לא ניתן לשמור או לקרוא את טיוטות ההדגמה במכשיר.'}</p>}
       {message && <p role="status">{message}</p>}
       {!waiting.length && <p className="muted">אין פעולות שממתינות לאישור.</p>}
       <ol className="tx-list ai-action-review" aria-label="פעולות שממתינות לאישור">
         {waiting.map((row,i) => {
           const draft=row.draft;
-          const blocked=row.sourceChanged||requiresReconciliation(row.source);
+          const blocked=bankRowBlocked(row);
           const amount=parseShekelsToAgorot(draft.amountText);
           const payment=choicesFor(draft.type,methods[draft.type]);
           const category=available(row).find(c=>c.id===draft.categoryId && c.type===draft.type);
@@ -88,13 +97,17 @@ function BankReviewContent() {
               </span>
               {amount!==null&&isCurrencyCode(draft.currency)&&<Amount agorot={amount} currency={draft.currency} className={draft.type==='income'?'tone-income':'tone-expense'}/>}
             </div>
+            {pilot&&row.source.kind==='unknown'&&row.source.status==='booked'&&!row.sourceChanged&&<label className="check-row">
+              <input type="checkbox" disabled={busy||error} checked={row.manualClassification===true} onChange={e=>{const checked=e.target.checked;change(current=>current.map(r=>r.id===row.id&&r.decision==='waiting'?{...r,manualClassification:checked,selected:checked}:r));}}/>
+              בדקתי שזו הכנסה או הוצאה ולא העברה או חיוב שכבר נרשם.
+            </label>}
             {blocked ? <p className="field-error">התנועה דורשת התאמה לפני רישום כדי למנוע ספירה כפולה.</p> : !valid(row)&&<p className="field-error">יש להשלים את השדות החסרים לפני השמירה.</p>}
             <div className="ai-action-row-controls">
-              <label className="check-row"><input type="checkbox" checked={row.selected} disabled={blocked||error} onChange={()=>decide(row,'select')}/> אישור הפעולה</label>
+              <label className="check-row"><input type="checkbox" checked={row.selected} disabled={blocked||error||busy} onChange={()=>decide(row,'select')}/> אישור הפעולה</label>
               <button type="button" className="btn btn-secondary" aria-expanded={edited===row.id} aria-label={'עריכת פעולה '+(i+1)} onClick={()=>setEdited(edited===row.id?null:row.id)}>{edited===row.id?'סיום עריכה':'עריכת פעולה'}</button>
-              <button type="button" className="btn btn-secondary" disabled={error} onClick={()=>decide(row,'dismissed')}>דחיית פעולה</button>
+              <button type="button" className="btn btn-secondary" disabled={error||busy} onClick={()=>decide(row,'dismissed')}>דחיית פעולה</button>
             </div>
-            {edited===row.id&&<fieldset className="stack ai-action-fields" disabled={error}>
+            {edited===row.id&&<fieldset className="stack ai-action-fields" disabled={error||busy}>
               <label>תחום<select className="input" value={row.spaceKey} onChange={e=>update(row,{},e.target.value)}><option value="">בחר תחום</option>{spaces.map(s=><option key={s.key} value={s.key}>{nameOf(s)}</option>)}</select></label>
               <label>סוג פעולה<select className="input" value={draft.type} onChange={e=>update(row,{type:e.target.value as TransactionDraft['type'], paymentMethod:'transfer',paymentLabel:'',isTithePayment:false})}><option value="expense">הוצאה</option><option value="income">הכנסה</option></select></label>
               <label>סכום<input className="input" inputMode="decimal" value={draft.amountText} onChange={e=>update(row,{amountText:e.target.value})}/></label>
@@ -111,17 +124,30 @@ function BankReviewContent() {
         })}
       </ol>
       <div className="ai-action-footer-content">
-        <button className="btn btn-primary" type="button" disabled={error||!selected.length||!selected.every(valid)} onClick={approve}>{tr(`אישור הפעולות שנבחרו (${selected.length})`)}</button>
-        <button className="btn btn-secondary" type="button" onClick={later}>אחר כך</button>
+        <button className="btn btn-primary" type="button" disabled={error||busy||!selected.length||!selected.every(valid)} onClick={()=>void approve()}>{tr(`אישור הפעולות שנבחרו (${selected.length})`)}</button>
+        <button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void later()}>אחר כך</button>
       </div>
     </main>
   </div>;
 }
 
 export function BankDemoSettings() {
-  const { enabled,rows,loadDemo,error } = useBankReview();
+  const { enabled,rows,loadDemo,error,pilot,importFile,chooseFile,stopWatch,watching,importStatus } = useBankReview();
   const navigate=useNavigate();
   if (!enabled) return null;
+  if(pilot)return <div className="stack">
+    <p>כספיון מושך את התנועות במחשב. בחרו את קובץ ה-JSON שכספיון יצר.</p>
+    <p className="muted small">עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לבחור שוב את הקובץ.</p>
+    {chooseFile&&<button type="button" className="btn btn-primary" onClick={()=>void chooseFile()}>חיבור לקובץ כספיון</button>}
+    {watching&&<button type="button" className="btn btn-secondary" onClick={stopWatch}>הפסקת הסנכרון</button>}
+    <label className="field-label">ייבוא חד-פעמי מקובץ כספיון<input type="file" className="input" accept=".json,application/json" onChange={async e=>{
+      const file=e.target.files?.[0];e.target.value='';
+      if(file){if(file.size>MAX_CASPION_BYTES){await importFile?.('');return;}await importFile?.(await file.text().catch(()=>''));}
+    }}/></label>
+    {importStatus&&<p role="status">{tr(`פעולות חדשות: ${importStatus.count}, שורות שלא נקלטו: ${importStatus.skipped}`)}</p>}
+    {error&&<p className="field-error" role="alert">לא ניתן לקרוא את קובץ כספיון או לשמור את הפעולות.</p>}
+    {!!rows.filter(r=>r.decision==='waiting').length&&<button type="button" className="btn btn-secondary" onClick={()=>navigate('/notifications')}>התראות והודעות</button>}
+  </div>;
   return <div className="stack">
     <p>מצב הדגמה בלבד — לא מחובר לבנק ולא משנה את המאזנים.</p>
     <button type="button" className="btn btn-primary" onClick={loadDemo} disabled={error}>קבלת תנועות לדוגמה</button>

@@ -5,7 +5,7 @@ import { validateDraft, type TransactionDraft } from './transactionInput';
 import type { Category, PaymentMethod, TransactionType } from './types';
 
 export type BankSource = 'demo' | 'caspion' | 'openFinance';
-export type BankMovementKind = 'purchase' | 'income' | 'withdrawal' | 'cardSettlement' | 'transfer' | 'unknown';
+export type BankMovementKind = 'purchase' | 'income' | 'withdrawal' | 'cardSettlement' | 'transfer' | 'installment' | 'unknown';
 
 /** Normalized read-only provider data. No credentials or full bank/card numbers. */
 export interface BankMovement {
@@ -20,6 +20,8 @@ export interface BankMovement {
   paymentMethod: PaymentMethod;
   kind: BankMovementKind;
   status: 'pending' | 'booked';
+  /** Pseudonymous reference for changed exports; never the raw bank reference. */
+  sourceReference?: string;
 }
 
 export interface BankReviewRow {
@@ -31,6 +33,7 @@ export interface BankReviewRow {
   decision: 'waiting' | 'approved' | 'dismissed';
   receivedAt: number;
   sourceChanged: boolean;
+  manualClassification?: boolean;
 }
 
 export const bankMovementId = (source: BankMovement) =>
@@ -44,7 +47,7 @@ export function validBankMovement(source: BankMovement): boolean {
     && Number.isSafeInteger(source.signedAgorot) && source.signedAgorot !== 0 && Math.abs(source.signedAgorot) <= MAX_TRANSACTION_AGOROT
     && isCurrencyCode(source.currency)
     && ['cash', 'credit', 'direct', 'check', 'transfer', 'other'].includes(source.paymentMethod)
-    && ['purchase', 'income', 'withdrawal', 'cardSettlement', 'transfer', 'unknown'].includes(source.kind)
+    && ['purchase', 'income', 'withdrawal', 'cardSettlement', 'transfer', 'installment', 'unknown'].includes(source.kind)
     && ['pending', 'booked'].includes(source.status);
 }
 
@@ -79,17 +82,31 @@ export function ingestBankMovements(rows: readonly BankReviewRow[], incoming: re
       },
     });
   }
+  // Caspion's hash changes when amount/date/description changes. An equal provider
+  // reference with another hash is ambiguous: block both until reconciled.
+  const refs = new Map<string, BankReviewRow[]>();
+  for (const row of byId.values()) {
+    if (!row.source.sourceReference) continue;
+    const key = JSON.stringify([row.source.provider,row.source.connectionId,row.source.accountId,row.source.sourceReference]);
+    const list=refs.get(key)??[]; list.push(row); refs.set(key,list);
+  }
+  for (const list of refs.values()) if (list.length>1) for (const row of list)
+    byId.set(row.id,{...row,sourceChanged:true,selected:false});
   return [...byId.values()];
 }
 
 export function editBankRow(row: BankReviewRow, patch: Partial<TransactionDraft>, spaceKey = row.spaceKey): BankReviewRow {
   if (row.decision !== 'waiting') return row;
   const spaceOrTypeChanged = spaceKey !== row.spaceKey || (patch.type !== undefined && patch.type !== row.draft.type);
-  return { ...row, spaceKey, draft: { ...row.draft, ...patch, ...(spaceOrTypeChanged ? { categoryId: '' } : {}) } };
+  return { ...row, spaceKey, ...(row.manualClassification ? {manualClassification:false,selected:false} : {}), draft: { ...row.draft, ...patch, ...(spaceOrTypeChanged ? { categoryId: '' } : {}) } };
 }
 
+export function bankRowBlocked(row:BankReviewRow):boolean {
+  return row.sourceChanged || (requiresReconciliation(row.source)
+    && !(row.manualClassification===true&&row.source.kind==='unknown'&&row.source.status==='booked'));
+}
 export function canApproveBankRow(row: BankReviewRow, categories: readonly Category[], validSpace: boolean): boolean {
-  return row.decision === 'waiting' && validSpace && !row.sourceChanged && !requiresReconciliation(row.source)
+  return row.decision === 'waiting' && validSpace && !bankRowBlocked(row)
     && Object.keys(validateDraft(row.draft, categories.filter(c => c.active && c.type === row.draft.type).map(c => c.id))).length === 0;
 }
 

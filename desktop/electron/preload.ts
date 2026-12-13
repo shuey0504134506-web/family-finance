@@ -23,3 +23,9 @@ contextBridge.exposeInMainWorld('desktopUpdate', {
   version: (): Promise<string> => ipcRenderer.invoke('update:version'),
   install: (url: string): Promise<void> => ipcRenderer.invoke('update:install', url),
 });
+
+contextBridge.exposeInMainWorld('desktopCaspion', {
+  choose: (language: 'he'|'en'):Promise<string|null> => ipcRenderer.invoke('caspion:choose',language),
+  read: (token:string):Promise<string> => ipcRenderer.invoke('caspion:read',token),
+  revoke: (token:string):Promise<void> => ipcRenderer.invoke('caspion:revoke',token),
+});

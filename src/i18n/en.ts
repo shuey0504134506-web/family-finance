@@ -1,5 +1,18 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "בדקתי שזו הכנסה או הוצאה ולא העברה או חיוב שכבר נרשם.": "I verified this is income or an expense, not a transfer or an already recorded charge.",
+  "חיבור מקומי לכספיון — פעולות נשמרות רק אחרי אישור.": "Local Caspion connection — transactions are saved only after approval.",
+  "לא ניתן לקרוא את קובץ כספיון או לשמור את הפעולות.": "Could not read the Caspion file or save transactions.",
+  "הפעולות אושרו ונשמרו בחשבון המקומי.": "Transactions approved and saved in the local account.",
+  "נמצאה פעולה דומה במאזנים. יש לבדוק את הכפילות לפני האישור.": "A similar transaction exists. Check for duplicates before approving.",
+  "לא ניתן לאשר את הפעולות. בדקו את מצב השמירה.": "Could not approve transactions. Check save status.",
+  "כספיון מושך את התנועות במחשב. בחרו את קובץ ה-JSON שכספיון יצר.": "Caspion fetches transactions on the computer. Select its JSON export.",
+  "עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לבחור שוב את הקובץ.": "Automatic checks every minute while the app is open; select the file again after restarting.",
+  "חיבור לקובץ כספיון": "Connect Caspion file",
+  "הפסקת הסנכרון": "Stop syncing",
+  "ייבוא חד-פעמי מקובץ כספיון": "One-time Caspion file import",
+  "פעולות חדשות: {0}, שורות שלא נקלטו: {1}": "New transactions: {0}, skipped rows: {1}",
+  "פעולות חדשות מהבנק": "New bank transactions",
   "חנות לדוגמה": "Sample shop",
   "משכורת לדוגמה": "Sample salary",
   "תחבורה לדוגמה": "Sample transport",

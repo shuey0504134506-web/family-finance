@@ -1,6 +1,7 @@
 export {};
 declare global {
   interface Window {
+    desktopCaspion?: import('../../src/features/banking/BankPilotStore').BankPilotFile;
     desktopStore?: {
       read(name: string): Promise<string | null>;
       write(name: string, text: string): Promise<void>;

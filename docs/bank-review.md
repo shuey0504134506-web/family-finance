@@ -47,3 +47,44 @@ multi-tab writes. Only synthetic records are used; never import actual financial
   Keep waiting items until explicit decision, regardless of notification read status.
 - Test sandbox on web, installed Windows and Android 12+ and verify offline/retry/revocation.
   Production rollout needs explicit approval and no real user data in testing.
+
+## Phase 2: local Windows Caspion pilot (not production)
+
+Source contract verified from Caspion commit `d4fa768`:
+`packages/main/src/backend/export/outputVendors/json/json.ts`, `commonTypes.ts`, and
+`transactions/transactions.ts`. The exporter writes one cumulative array of enriched
+transactions. The supplied "hash" is concatenated plaintext, not cryptographic.
+The importer creates SHA-256 pseudonymous IDs scoped by local account; never saves raw
+account numbers, source hashes, identifiers, raw records or memos. Descriptions with
+long digit sequences are masked. Missing/unknown charge currencies are reported as
+skipped rather than guessed. ISO timestamps are converted to the Israeli calendar day.
+
+Use a **disposable local-only account**, build the Windows renderer with
+`VITE_CASPION_PILOT=true npm --prefix desktop run build:renderer`, and build the Electron
+main/preload with `npm --prefix desktop run build:electron`. In Settings → Connect banks
+and credit cards, import a synthetic JSON file. In Electron, select the Caspion export
+via the native file dialog. The app reads only that file every 60 seconds during the
+current unlocked session, with a revocable opaque grant. No path is accepted from the
+renderer, no bank credentials are collected, no program is executed and nothing is
+uploaded. Choose the file again after restart or account switch. Configure export
+and periodic scraping separately in Caspion; upstream supports periodic scraping
+and a CLI. Its output file itself is plaintext; keep it in an appropriately protected
+local folder. It is not an encrypted bank connection. Never scrape from Firebase.
+
+The queue is stored in the existing **encrypted local vault** and does not participate
+in cloud sync. Explicitly approved eligible rows and their decisions are written
+together using a local database batch; stable ledger IDs stop exact replay. Similar
+existing transactions (same amount/currency/type within four days, across both scopes),
+including source values before edit, block approval conservatively. No override for
+potential duplicates yet. Unknown booked movements require explicit user classification.
+Transfers, withdrawals, card settlement, pending items, installments and changed
+references remain held for further reconciliation, not forced into ledger expense/income.
+A rejected/failed poll preserves prior rows, and never implicitly deletes ledger records.
+
+Limits: Caspion's source hash can change and can collapse identical transactions upstream.
+The optional provider reference is used to hold detected corrections, not guaranteed unique.
+The local vault preserves the inbox on normal reopen, but the app's portable financial
+backup currently does not include review decisions; restore/re-import needs reconciliation.
+No native/background banking refresh while the Windows app is closed; no Android/web pilot,
+no live banking test, no public release. Complete the provider-specific reconciliation,
+backup semantics, native UI tests, review licensing/terms and explicit consent before rollout.
