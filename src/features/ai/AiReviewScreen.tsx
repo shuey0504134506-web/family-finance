@@ -219,7 +219,6 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
       <div className="ai-chat-layout">
       <main className="content ai-chat-page" aria-busy={busy}>
         <div className="ai-chat-top"><button type="button" className="btn btn-secondary btn-small" aria-controls="ai-chat-history" aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg>היסטוריה</button></div>
-        {consent && <button type="button" className="btn btn-secondary btn-small" onClick={() => updateConsent(false)}>ביטול הסכמה לסקירת AI</button>}
         <div ref={scrollRef} className="ai-chat-scroll">
         {!consent && (
           <section className="card ai-consent" aria-label="לפני שמתחילים">
@@ -310,7 +309,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
           {(!data.ready || exhausted || data.error) && <p className="muted small" role="status">{data.error ? "טעינת הנתונים נכשלה" : exhausted ? "המכסה היומית נגמרה" : "טוען נתונים…"}</p>}
         </form>
       </main>
-      <AiChatHistory chats={saved} active={chatId} open={historyOpen} onClose={() => setHistoryOpen(false)} busy={busy} onNew={newConversation} onOpen={chat => { openChat(user.uid, chat); setDraft(""); }} onPin={chat => { void toggleAiChatPin(user.uid, chat).catch(() => reportFailure('לא הצלחנו לעדכן את השיחה.')); }} onDelete={async chat => { try { await deleteAiChat(user.uid, chat.id); if (chat.id === chatId) newConversation(); } catch { reportFailure('לא הצלחנו למחוק את השיחה.'); } }} />
+      <AiChatHistory onRevoke={consent ? () => updateConsent(false) : undefined} chats={saved} active={chatId} open={historyOpen} onClose={() => setHistoryOpen(false)} busy={busy} onNew={newConversation} onOpen={chat => { openChat(user.uid, chat); setDraft(""); }} onPin={chat => { void toggleAiChatPin(user.uid, chat).catch(() => reportFailure('לא הצלחנו לעדכן את השיחה.')); }} onDelete={async chat => { try { await deleteAiChat(user.uid, chat.id); if (chat.id === chatId) newConversation(); } catch { reportFailure('לא הצלחנו למחוק את השיחה.'); } }} />
       </div>
     </div>
   );

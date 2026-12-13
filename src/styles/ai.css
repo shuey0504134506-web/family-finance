@@ -228,7 +228,8 @@
 .ai-history-heading h2 { font-size: 1.15rem; color: var(--navy); }
 .ai-history-icon { display: grid; place-items: center; min-height: 44px; min-width: 36px; flex: none; border: 0; background: transparent; color: var(--text-muted); font-size: 1.35rem; padding: 0; }
 .ai-history-new { background: var(--navy); border: 0; border-radius: 12px; color: white; font-weight: 600; min-height: 44px; padding: 9px 8px; }
-.ai-history-group { display: flex; flex-direction: column; gap: 2px; }
+.ai-history-revoke { margin-top: auto; flex: none; width: 100%; white-space: normal; }
+.ai-history-group { flex: none; display: flex; flex-direction: column; gap: 2px; }
 .ai-history-group h3 { font-size: .85rem; font-weight: 500; color: var(--text-muted); padding: 10px 7px 4px; }
 .ai-history-group > p { padding: 5px 7px; }
 .ai-history-row { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; border-radius: 10px; border-bottom: 1px solid #ded9cf; }

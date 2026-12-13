@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildImportTransactions, defaultChoice, defaultSelected, planRows, rowProblem } from './plan';
+import { buildImportTransactions, defaultChoice, defaultSelected, matchKey, reviewChoice, planRows, rowProblem } from './plan';
 import type { ImportRow } from './parse';
 
 const cats = [
@@ -82,4 +82,23 @@ describe('safe review', () => {
     const [existing] = planRows([row()], 'household', [{ ...history[0]!, id: p!.id }], cats);
     expect(buildImportTransactions([{ planned: existing!, choice }], { categories: cats, now: 1 })).toEqual([]);
   });
+});
+
+it('requires a decision when a selected 42 ILS row moves from the 17th to the 3rd', () => {
+  const manual = { ...history[0]!, counterparty: 'חנות דמה', date: '2026-12-03', amountAgorot: 4200 };
+  const edited = (day: string, name = manual.counterparty) =>
+    planRows([row({ name, amountAgorot: 4200, date: '2026-12-' + day })], 'household', [manual], cats)[0]!;
+  const original = defaultChoice(edited('17'));
+  expect(original.selected).toBe(true);
+  expect(reviewChoice(edited('18', 'חנות דמה חדשה'), original).choice.selected).toBe(true);
+  const planned = edited('03');
+  expect(reviewChoice(planned, original)).toMatchObject({ pending: true, choice: { selected: false } });
+  const save = (choice: typeof original) => buildImportTransactions([{ planned, choice }], { categories: cats, now: 1 });
+  expect(save(original)).toHaveLength(0);
+  const approved = { ...original, approvedMatch: matchKey(planned) };
+  expect(save(approved)).toHaveLength(1);
+  expect(reviewChoice(edited('04'), approved).pending).toBe(true);
+  for (const p of [planned, edited('17')]) {
+    expect(reviewChoice(p, { selected: false })).toMatchObject({ pending: false, choice: { selected: false } });
+  }
 });

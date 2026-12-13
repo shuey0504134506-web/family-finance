@@ -11,7 +11,7 @@ import { createManagedBackup, latestManagedBackup } from './managedBackup';
 export function AutoBackupControl() {
   const { user } = useReadyAuth();
   const [state, setState] = useState(() => readAutoBackup(user.uid));
-  const [last, setLast] = useState<number | null>(null);
+  const [last, setLast] = useState<Awaited<ReturnType<typeof latestManagedBackup>>>(null);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [busy, setBusy] = useState(false);
@@ -19,12 +19,17 @@ export function AutoBackupControl() {
 
   useEffect(() => {
     let current = true;
+    let revision = 0;
     const sync = () => {
-      setState(readAutoBackup(user.uid));
+      const request = ++revision;
+      const next = readAutoBackup(user.uid);
+      setState(next);
       void latestManagedBackup(user.uid, false).then(value => {
-        if (current) setLast(value?.at ?? null);
+        if (!current || request !== revision) return;
+        setLast(value);
+        if (value && next.recipient && value.recipientSalt === next.recipient.privateKey.salt) setError('');
       }).catch(() => {
-        if (current) setLast(null);
+        if (current && request === revision) setLast(null);
       });
     };
     sync();
@@ -53,6 +58,7 @@ export function AutoBackupControl() {
   return <div className="stack">
     <h4 className="subhead">גיבוי אוטומטי שבועי</h4>
     <p className="muted small">שלושת הגיבויים המוצפנים האחרונים נשמרים באפליקציה במכשיר. לשחזור במכשיר אחר יש להוריד עותק ולשמור את סיסמת השחזור בנפרד.</p>
+    {state.needsSetup && <p role="status">להמשך הגיבוי השבועי יש להגדיר פעם אחת סיסמת שחזור חדשה בהגדרות הגיבוי.</p>}
     {state.enabled && state.recipient ? <>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => {
         if (state.recipient && !await createManagedBackup(user.uid, state.recipient, false)) setError('כבר מתבצע גיבוי לחשבון. אפשר לנסות שוב לאחר שיסתיים.');
@@ -67,10 +73,12 @@ export function AutoBackupControl() {
         writeAutoBackup(user.uid, recipient);
         setPassword('');
         setRepeat('');
-        await createManagedBackup(user.uid, recipient, false);
+        if (!await createManagedBackup(user.uid, recipient, false)) setError('כבר מתבצע גיבוי לחשבון. אפשר לנסות שוב לאחר שיסתיים.');
       })}>הפעלת גיבוי אוטומטי מוצפן</button>
     </>}
-    <p className="muted small">{last === null ? 'אין גיבוי מוצפן שנשמר במכשיר.' : `${new Date(last).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' })}`}</p>
+    <p className="muted small">{last === null ? 'אין גיבוי מוצפן שנשמר במכשיר.' : `${new Date(last.at).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' })}`}</p>
+    {last && state.recipient && last.recipientSalt !== state.recipient.privateKey.salt &&
+      <p role="alert">הגיבוי האחרון נפתח בסיסמת השחזור הקודמת. עדיין לא נשמר גיבוי עם הסיסמה החדשה. אפשר לנסות שוב בלחיצה על גיבוי עכשיו.</p>}
     {last !== null && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => {
       const latest = await latestManagedBackup(user.uid, true);
       if (!latest?.encrypted || auth.currentUser?.uid !== user.uid) return;

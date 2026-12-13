@@ -47,7 +47,7 @@
 
 /* מסך הבית: פריסה דו-טורית במקום עמודה אחת */
 .desktop-content .home-clean .content {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px 24px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: var(--content-gap);
 }
 .desktop-content .home-clean .content > * { grid-column: 1 / -1; }
 .desktop-content .home-clean .content > .home-comparison,
@@ -73,18 +73,6 @@
   .side-space { padding-block: 7px; }
   .side-bottom { gap: 8px; padding-top: 10px; }
 }
-
-/* פעולות אחרונות: בגובה הכרטיס "לאן הלך הכסף החודש" שלידו; הרשימה נחתכת לפי השורות שנכנסות */
-.desktop-content .home-clean .content { align-items: stretch; }
-.desktop-content .home-clean .content > .recent-card {
-  display: flex; flex-direction: column; contain: size; min-height: 300px; overflow: hidden;
-}
-.desktop-content .home-clean .content > .recent-card .recent-list { flex: 1; min-height: 0; overflow: hidden; }
-@media (max-width: 1100px) {
-  .desktop-content .home-clean .content > .recent-card { contain: none; }
-  .desktop-content .home-clean .content > .recent-card .recent-row:nth-child(n+7) { display: none; }
-}
-
 
 /* סרגל הצד: הכותרת עם הלוגו נשארת קבועה בגלילה, וסרגל הגלילה בצד ימין */
 .side { direction: ltr; padding-top: 0; scrollbar-width: thin; }

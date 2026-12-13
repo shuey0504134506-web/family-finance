@@ -1,9 +1,15 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "ביטול ההרשאה": "Revoke AI review consent",
   "במכשיר משותף החיבור נשמר להפעלה בלבד. יש להמתין לסנכרון לפני סגירה.": "On a shared device, sign-in lasts for the session. Wait for sync before closing.",
   "זהו מכשיר משותף": "This is a shared device",
   "לא ניתן לשנות את מצב המכשיר. יש לבדוק שהדפדפן מאפשר אחסון להפעלה.": "Could not change device mode. Check that the browser allows session storage.",
   "לא ניתן לשמור את הרשאות ה-AI במכשיר.": "AI permissions could not be saved on this device.",
+  "להמשך הגיבוי השבועי יש להגדיר פעם אחת סיסמת שחזור חדשה בהגדרות הגיבוי.": "To resume weekly backups, set a new recovery password once in backup settings.",
+  "הגיבוי האחרון נפתח בסיסמת השחזור הקודמת. עדיין לא נשמר גיבוי עם הסיסמה החדשה. אפשר לנסות שוב בלחיצה על גיבוי עכשיו.": "The latest backup requires your previous recovery password. No backup has been saved with the new password yet. Select Back up now to retry.",
+  "יש לבדוק חשד לכפילות לאחר עריכה": "Review possible duplicates after editing",
+  "אישור ייבוא השורה": "Import this row",
+  "הוצאה מהייבוא": "Exclude from import",
   "ביטול הסכמה לסקירת AI": "Revoke AI review consent",
   "בוטלה ההסכמה לסקירת AI.": "AI review consent was revoked.",
   "לא הצלחנו להשלים את הגיבוי. יש לבדוק את החיבור ואת המקום הפנוי. גיבוי קודם לא הוחלף.": "Backup could not finish. Check your connection and available space. The previous backup was kept.",

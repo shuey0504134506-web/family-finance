@@ -196,3 +196,18 @@
   color: var(--expense);
   font-size: 0.9rem;
 }
+
+.imp-decisions {
+  max-height: 35vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.imp-decision {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-block: 6px;
+  border-top: 1px solid var(--border);
+}
