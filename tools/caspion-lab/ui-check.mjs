@@ -13,6 +13,27 @@ try {
     await page.setRequestInterception(true);
     page.on('request',r=>new URL(r.url()).origin===base||r.url().startsWith('data:')?r.continue():r.abort());
     await page.evaluateOnNewDocument(()=>localStorage.setItem('ff.lang.v1','he'));
+    // Separate test double for the native return value, not an Android OS test.
+    if (folder==='dist-phone') await page.evaluateOnNewDocument(()=>{
+      window.androidBridge = {};
+      window.fixtureRequests = 0;
+      window.Capacitor = {
+        PluginHeaders:[{name:'App',methods:[{name:'addListener',rtype:'callback'}, {name:'removeListener',rtype:'promise'}, {name:'getLaunchUrl',rtype:'promise'}, {name:'getInfo',rtype:'promise'}]},{name:'BankLab', methods:[{name:'test',rtype:'promise'},{name:'cancel',rtype:'promise'}]}],
+        nativeCallback(plugin,method) {
+          if(plugin==='App'&&method==='addListener')return 'fixture-app-handler';
+          throw Error('unexpected callback');
+        },
+        async nativePromise(plugin,method,options) {
+          if(plugin==='App'&&['removeListener','getLaunchUrl','getInfo'].includes(method))return {};
+          if(plugin!=='BankLab')throw Error('out-of-scope');
+          if(method==='cancel')return;
+          if(method!=='test'||options?.confirmed!==true)throw Error('missing-consent');
+          window.fixtureRequests++;
+          if (window.fixtureRequests===1) return {amountAgorot:1};
+          return {amountAgorot:8590};
+        },
+      };
+    });
     await page.setViewport({width,height});
     const click=async text=>{
       await page.waitForFunction(t=>[...document.querySelectorAll('button,a')].some(e=>e.innerText.trim()===t&&!e.disabled),{},text);
@@ -51,7 +72,15 @@ try {
       await count(2);
       await openLab();
       await page.click('main .check-row input');
-      await click(card);
+      if(folder==='dist-phone'){
+        const alertButton='בדיקת התראת עסקה באנדרואיד';
+        assert.equal(await page.evaluate(()=>window.fixtureRequests),0);
+        await click(alertButton);
+        await page.waitForFunction(()=>document.body.innerText.includes('לא ניתן לקרוא את נתוני הדוגמה.'));
+        await page.click('main .check-row input');
+        await click(alertButton);
+        assert.equal(await page.evaluate(()=>window.fixtureRequests),2);
+      }else await click(card);
       await click('פתיחה');
       await count(3);
       await openLab();

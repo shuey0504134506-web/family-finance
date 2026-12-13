@@ -12,11 +12,13 @@ import { todayIso } from '../../domain/dates';
 import { bankMovementId, ingestBankMovements, type BankMovement, type BankReviewRow } from '../../domain/bankReview';
 
 type LabSource = 'bank' | 'card';
+type NotificationProbe = {read(day:string):Promise<BankMovement[]>; cancel():void};
 type LabRead = (source:LabSource, day:string)=>Promise<BankMovement[]>;
 const Context = createContext<{
   enabled: boolean;
   pilot?: boolean;
-  runLab?: (source:LabSource, confirmed:boolean)=>Promise<void>;
+  nativeLab?: boolean;
+  runLab?: (source:LabSource|'notification', confirmed:boolean)=>Promise<void>;
   labBusy?: boolean;
   importFile?: (read:()=>Promise<string>,confirmed:boolean)=>Promise<void>;
   chooseFile?: (confirmed:boolean)=>Promise<void>;
@@ -38,13 +40,13 @@ export function bankDemoEnabled(user: { uid: string }): boolean {
   return import.meta.env.VITE_BANK_REVIEW_DEMO === 'true' && isLocalAccount(user);
 }
 
-export function BankReviewProvider({ children, pilot, file, embedded }: { children: ReactNode; embedded?: LabRead; pilot?: BankPilotStore; file?: BankPilotFile }) {
+export function BankReviewProvider({ children, pilot, file, embedded, notification }: { children: ReactNode; notification?:NotificationProbe; embedded?: LabRead; pilot?: BankPilotStore; file?: BankPilotFile }) {
   const { user } = useReadyAuth();
   if(pilot&&import.meta.env.VITE_CASPION_PILOT==='true'&&isLocalAccount(user)) return <CaspionProvider store={pilot} file={file} uid={user.uid}>{children}</CaspionProvider>;
-  return <DemoProvider embedded={isLocalAccount(user) ? embedded : undefined}>{children}</DemoProvider>;
+  return <DemoProvider notification={isLocalAccount(user) ? notification : undefined} embedded={isLocalAccount(user) ? embedded : undefined}>{children}</DemoProvider>;
 }
 
-function DemoProvider({ children, embedded }: { children: ReactNode; embedded?:LabRead }) {
+function DemoProvider({ children, embedded, notification }: { children: ReactNode; notification?:NotificationProbe; embedded?:LabRead }) {
   const { user } = useReadyAuth();
   const enabled = bankDemoEnabled(user) || !!embedded;
   const labConsent = useRef(new CaspionConsent());
@@ -53,8 +55,8 @@ function DemoProvider({ children, embedded }: { children: ReactNode; embedded?:L
   const labRows = useRef<BankReviewRow[]>([]);
   useEffect(()=>{
     const gate=labConsent.current;
-    return ()=>gate.revoke();
-  },[embedded,user.uid]);
+    return ()=>{gate.revoke();notification?.cancel();};
+  },[embedded,notification,user.uid]);
   const key = 'ff.bankReview.demo.v1.' + user.uid;
   function read(): BankReviewRow[] {
     if(embedded) return labRows.current;
@@ -95,15 +97,18 @@ function DemoProvider({ children, embedded }: { children: ReactNode; embedded?:L
   }
   function cancelLab() {
     labConsent.current.revoke();
+    notification?.cancel();
     setLabBusy(false);
   }
-  async function runLab(source:LabSource,confirmed:boolean) {
-    if(!embedded||!confirmed||labBusy)return;
+  async function runLab(source:LabSource|'notification',confirmed:boolean) {
+    if(!embedded||!confirmed||labBusy||(source==='notification'&&!notification))return;
     const gate=labConsent.current;
     const revision=gate.begin(confirmed);
     setLabBusy(true);setLabStatus(null);
     try{
-      const movements=await embedded(source,todayIso());
+      const movements=source==='notification'
+        ? await notification!.read(todayIso())
+        : await embedded(source,todayIso());
       if(!gate.permits(revision))return;
       if(movements.some(m=>m.provider!=='demo'))throw Error('not-a-fixture');
       const previous=read();
@@ -123,7 +128,7 @@ function DemoProvider({ children, embedded }: { children: ReactNode; embedded?:L
     ];
     change(existing => ingestBankMovements(existing, movements.filter(m => !existing.some(r => r.id === bankMovementId(m))), Date.now()));
   }
-  return <Context.Provider value={{ enabled, rows, change, loadDemo, error, runLab:embedded?runLab:undefined, labBusy, stopWatch:cancelLab, importStatus:labStatus }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ enabled, rows, change, loadDemo, error, runLab:embedded?runLab:undefined, nativeLab:!!notification, labBusy, stopWatch:cancelLab, importStatus:labStatus }}>{children}</Context.Provider>;
 }
 
 function CaspionProvider({store,file,uid,children}:{store:BankPilotStore;file?:BankPilotFile;uid:string;children:ReactNode}){

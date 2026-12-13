@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdaterPlugin.class);
         // שמירת גיבויים וייצוא ישר לתיקיית ההורדות
         registerPlugin(FileSaverPlugin.class);
+        BankLabRegistration.register(this);
         super.onCreate(savedInstanceState);
     }
 }

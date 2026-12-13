@@ -34,11 +34,13 @@ function bankLab(): Plugin {
     enforce: 'pre',
     resolveId(id) {
       if (id === 'ff-embedded-bank-lab') return lab ? here('../tools/caspion-lab/embedded.mjs') : '\0ff-bank-disabled';
+      if (lab && id === 'puppeteer-core') return '\0ff-no-launch';
       if (lab && id === 'events') return here('../tools/caspion-lab/node_modules/events/events.js');
       return null;
     },
     load(id) {
-      if (id === '\0ff-bank-disabled') return 'export const readExample = undefined;';
+      if (id === '\0ff-bank-disabled') return 'export const readExample = undefined, notificationProbe = undefined;';
+      if (id === '\0ff-no-launch') return 'export default {launch(){throw Error("offline-only")}};';
       return null;
     },
   };

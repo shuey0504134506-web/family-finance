@@ -133,7 +133,7 @@ function BankReviewContent() {
 }
 
 export function BankDemoSettings() {
-  const { enabled,rows,loadDemo,error,runLab,labBusy,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
+  const { enabled,rows,loadDemo,error,runLab,nativeLab,labBusy,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
   const navigate=useNavigate();
   const [consent,setConsent]=useState(false);
   if (!enabled) return null;
@@ -142,6 +142,10 @@ export function BankDemoSettings() {
     <label className="check-row"><input type="checkbox" disabled={labBusy} checked={consent} onChange={e=>setConsent(e.target.checked)}/> אישור לקריאת תנועות דוגמה פעם אחת</label>
     <button className="btn btn-primary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('bank',consent);}}>בדיקת חשבון בנק לדוגמה</button>
     <button className="btn btn-secondary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('card',consent);}}>בדיקת כרטיס אשראי לדוגמה</button>
+    {nativeLab&&<>
+      <p className="muted small">בדיקת Android 12 ומעלה במכשיר ניסוי בלבד. נדרשות הרשאות הצגה וגישה להתראות בהגדרות המערכת. הגישה רחבה, אך הבדיקה קוראת רק התראה שהיישום יוצר בעצמו. יש לבטל את הגישה בהגדרות בסיום.</p>
+      <button className="btn btn-secondary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('notification',consent);}}>בדיקת התראת עסקה באנדרואיד</button>
+    </>}
     {labBusy&&<button type="button" className="btn btn-secondary" onClick={stopWatch}>ביטול</button>}
     {importStatus&&<p role="status">{tr(`פעולות חדשות: ${importStatus.count}, שורות שלא נקלטו: ${importStatus.skipped}`)}</p>}
     {error&&<p role="alert">לא ניתן לקרוא את נתוני הדוגמה.</p>}

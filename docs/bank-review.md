@@ -173,3 +173,35 @@ cover fresh opt-in, notifications, Later/reopen, edit, partial demo approval,
 duplicate suppression and horizontal overflow. Not an Android device, Windows
 installer, background execution or real-bank verification. Do not expose browser
 debugging ports, collect bank passwords, or treat a local grant as bank consent.
+
+## Phase 5 — Android synthetic notification lab
+
+The embedded fixture now runs BaseScraperWithBrowser and pageEvalAll on a detached
+document via a minimal page adapter. Browser launch is deliberately disabled,
+not ported. No bank login, real issuer notification, unattended capture, actual
+ledger import or synchronization is implemented.
+
+Build only in a disposable checkout with no production configuration or accounts.
+After the normal web build and the **lab** phone renderer build above:
+```sh
+mkdir -p dist/offline
+cp -r desktop/dist-phone/. dist/offline/
+npx cap sync android
+(cd android && ./gradlew -PbankLab=true :app:testDebugUnitTest :app:assembleDebug)
+```
+Use a fresh build of normal web and phone assets before any ordinary packaging.
+Only this opt-in debug target includes the service and bridge. Its package suffix
+is .banklab; its manifest removes network, microphone, installer and storage
+permissions. Normal debug and release omit the listener even if the JS is present.
+Never publish the test APK. Use an isolated Android 12+ test device with no
+personal data. Notification access is broad and persists until revoked in Android
+settings; in-app cancellation does not revoke the OS grant.
+
+Test denied access first. Only on that disposable device, allow notifications and
+notification access for the lab, enter the offline account, and opt in separately
+for each test under bank settings. The plugin posts a fixed fake purchase and
+accepts only its own package, one-use tag, ID and channel before reading text.
+It returns only the known amount. Pause, cancel, disconnection or a five-second
+timeout ends the pending request. Verify rejection and duplicate suppression
+against the sample card, then revoke OS access and uninstall. The browser test
+uses a mocked bridge; Android unit tests cover the filter, not OS delivery.

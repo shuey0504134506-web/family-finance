@@ -35,7 +35,21 @@ android {
             }
         }
     }
+    // Never include the notification listener in normal debug or release builds.
+    def bankLab = project.findProperty('bankLab') == 'true'
+    sourceSets {
+        release.java.srcDir 'src/noBankLab/java'
+        debug.java.srcDir(bankLab ? 'src/bankLab/java' : 'src/noBankLab/java')
+        if (bankLab) {
+            debug.manifest.srcFile 'src/bankLab/AndroidManifest.xml'
+            debug.res.srcDir 'src/bankLab/res'
+            testDebug.java.srcDir 'src/testBankLab/java'
+        }
+    }
     buildTypes {
+        debug {
+            if (bankLab) applicationIdSuffix ".banklab"
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release

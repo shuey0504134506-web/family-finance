@@ -2166,4 +2166,6 @@ export const EN: Record<string, string> = {
   "בדיקת חשבון בנק לדוגמה": "Test a sample bank account",
   "בדיקת כרטיס אשראי לדוגמה": "Test a sample credit card",
   "לא ניתן לקרוא את נתוני הדוגמה.": "Could not read the sample data.",
+  "בדיקת Android 12 ומעלה במכשיר ניסוי בלבד. נדרשות הרשאות הצגה וגישה להתראות בהגדרות המערכת. הגישה רחבה, אך הבדיקה קוראת רק התראה שהיישום יוצר בעצמו. יש לבטל את הגישה בהגדרות בסיום.": "Android 12+ lab device only. Notification display and listener access are required in system settings. Access is broad but the test reads only its own alert. Revoke access in system settings afterwards.",
+  "בדיקת התראת עסקה באנדרואיד": "Test Android transaction alert",
 };
