@@ -1,3 +1,4 @@
+import { readExample } from 'ff-embedded-bank-lab';
 import { BankReviewProvider } from '../../../src/features/banking/BankReviewContext';
 import { BankReviewScreen } from '../../../src/features/banking/BankReviewScreen';
 import { useEffect, useMemo } from 'react';
@@ -86,7 +87,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
                       <RemindersHost />
-                      <BankReviewProvider key={state.user.uid} pilot={pilot} file={window.desktopCaspion}>
+                      <BankReviewProvider key={state.user.uid} pilot={pilot} file={window.desktopCaspion} embedded={readExample}>
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />
                         {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}

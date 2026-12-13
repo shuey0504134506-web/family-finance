@@ -11,9 +11,13 @@ import type { BankPilotFile, BankPilotStore } from './BankPilotStore';
 import { todayIso } from '../../domain/dates';
 import { bankMovementId, ingestBankMovements, type BankMovement, type BankReviewRow } from '../../domain/bankReview';
 
+type LabSource = 'bank' | 'card';
+type LabRead = (source:LabSource, day:string)=>Promise<BankMovement[]>;
 const Context = createContext<{
   enabled: boolean;
   pilot?: boolean;
+  runLab?: (source:LabSource, confirmed:boolean)=>Promise<void>;
+  labBusy?: boolean;
   importFile?: (read:()=>Promise<string>,confirmed:boolean)=>Promise<void>;
   chooseFile?: (confirmed:boolean)=>Promise<void>;
   stopWatch?: ()=>void;
@@ -34,17 +38,26 @@ export function bankDemoEnabled(user: { uid: string }): boolean {
   return import.meta.env.VITE_BANK_REVIEW_DEMO === 'true' && isLocalAccount(user);
 }
 
-export function BankReviewProvider({ children, pilot, file }: { children: ReactNode; pilot?: BankPilotStore; file?: BankPilotFile }) {
+export function BankReviewProvider({ children, pilot, file, embedded }: { children: ReactNode; embedded?: LabRead; pilot?: BankPilotStore; file?: BankPilotFile }) {
   const { user } = useReadyAuth();
   if(pilot&&import.meta.env.VITE_CASPION_PILOT==='true'&&isLocalAccount(user)) return <CaspionProvider store={pilot} file={file} uid={user.uid}>{children}</CaspionProvider>;
-  return <DemoProvider>{children}</DemoProvider>;
+  return <DemoProvider embedded={isLocalAccount(user) ? embedded : undefined}>{children}</DemoProvider>;
 }
 
-function DemoProvider({ children }: { children: ReactNode }) {
+function DemoProvider({ children, embedded }: { children: ReactNode; embedded?:LabRead }) {
   const { user } = useReadyAuth();
-  const enabled = bankDemoEnabled(user);
+  const enabled = bankDemoEnabled(user) || !!embedded;
+  const labConsent = useRef(new CaspionConsent());
+  const [labBusy,setLabBusy] = useState(false);
+  const [labStatus,setLabStatus] = useState<{count:number;skipped:number}|null>(null);
+  const labRows = useRef<BankReviewRow[]>([]);
+  useEffect(()=>{
+    const gate=labConsent.current;
+    return ()=>gate.revoke();
+  },[embedded,user.uid]);
   const key = 'ff.bankReview.demo.v1.' + user.uid;
   function read(): BankReviewRow[] {
+    if(embedded) return labRows.current;
     const raw: unknown = JSON.parse(privateStorage.getItem(key) ?? '[]');
     if (!Array.isArray(raw) || raw.some(r => r?.source?.provider !== 'demo')) throw new Error('Invalid demo data');
     return raw as BankReviewRow[];
@@ -55,7 +68,7 @@ function DemoProvider({ children }: { children: ReactNode }) {
     try { return read(); } catch { return []; }
   });
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || embedded) return;
     function refresh() {
       try {
         const raw: unknown = JSON.parse(privateStorage.getItem(key) ?? '[]');
@@ -68,18 +81,39 @@ function DemoProvider({ children }: { children: ReactNode }) {
     const onStorage = (event: StorageEvent) => { if (event.key === key) refresh(); };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [enabled, key]);
+  }, [enabled, key, embedded]);
   function change(fn: (rows: BankReviewRow[]) => BankReviewRow[]) {
     if (!enabled) return false;
     try {
       const next = fn(read());
-      privateStorage.setItem(key, JSON.stringify(next));
+      if(embedded)labRows.current=next;
+      else privateStorage.setItem(key, JSON.stringify(next));
       setRows(next);
       setError(false);
       return true;
     } catch { setError(true); return false; }
   }
+  function cancelLab() {
+    labConsent.current.revoke();
+    setLabBusy(false);
+  }
+  async function runLab(source:LabSource,confirmed:boolean) {
+    if(!embedded||!confirmed||labBusy)return;
+    const gate=labConsent.current;
+    const revision=gate.begin(confirmed);
+    setLabBusy(true);setLabStatus(null);
+    try{
+      const movements=await embedded(source,todayIso());
+      if(!gate.permits(revision))return;
+      if(movements.some(m=>m.provider!=='demo'))throw Error('not-a-fixture');
+      const previous=read();
+      const next=ingestBankMovements(previous,movements,Date.now());
+      if(change(()=>next))setLabStatus({count:next.length-previous.length,skipped:0});
+    }catch{if(gate.permits(revision))setError(true);}
+    finally{if(gate.permits(revision))cancelLab();}
+  }
   function loadDemo() {
+    if(embedded)return;
     const base = { provider: 'demo', connectionId: 'synthetic-bank', accountId: 'sample-account', date: todayIso(), currency: 'ILS', status: 'booked' } as const;
     const movements: BankMovement[] = [
       {...base, movementId:'sample-purchase', description:'חנות לדוגמה', signedAgorot:-25000, paymentMethod:'direct', kind:'purchase'},
@@ -89,7 +123,7 @@ function DemoProvider({ children }: { children: ReactNode }) {
     ];
     change(existing => ingestBankMovements(existing, movements.filter(m => !existing.some(r => r.id === bankMovementId(m))), Date.now()));
   }
-  return <Context.Provider value={{ enabled, rows, change, loadDemo, error }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ enabled, rows, change, loadDemo, error, runLab:embedded?runLab:undefined, labBusy, stopWatch:cancelLab, importStatus:labStatus }}>{children}</Context.Provider>;
 }
 
 function CaspionProvider({store,file,uid,children}:{store:BankPilotStore;file?:BankPilotFile;uid:string;children:ReactNode}){

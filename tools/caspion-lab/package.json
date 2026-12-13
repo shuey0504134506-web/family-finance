@@ -1,0 +1,10 @@
+{
+  "name": "family-finance-caspion-lab",
+  "private": true,
+  "type": "module",
+  "scripts": { "probe": "node probe.mjs" },
+  "dependencies": {
+    "events": "3.3.0",
+    "israeli-bank-scrapers-core": "6.13.0"
+  }
+}

@@ -152,7 +152,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }] : [];
   const pendingBankRows = bankReview.enabled ? bankReview.rows.filter(row => row.decision === 'waiting') : [];
   const bankItems: Notice[] = pendingBankRows.length ? [{
-    id: bankReview.pilot ? 'bank-pilot-'+Math.max(...pendingBankRows.map(row=>row.receivedAt)) : 'bank-demo-pending', title: bankReview.pilot ? 'פעולות חדשות מהבנק' : 'פעולות חדשות מהבנק (הדגמה)',
+    id: bankReview.pilot ? 'bank-pilot-'+Math.max(...pendingBankRows.map(row=>row.receivedAt)) : bankReview.runLab ? 'bank-lab-'+Math.max(...pendingBankRows.map(row=>row.receivedAt)) : 'bank-demo-pending', title: bankReview.pilot ? 'פעולות חדשות מהבנק' : 'פעולות חדשות מהבנק (הדגמה)',
     body: 'פעולות ממתינות לבדיקה ולאישור.', date: Math.max(...pendingBankRows.map(row=>row.receivedAt)),
     to: '/bank-review', popup: true, bankReview: true,
   }] : [];

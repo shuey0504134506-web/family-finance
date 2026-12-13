@@ -133,10 +133,20 @@ function BankReviewContent() {
 }
 
 export function BankDemoSettings() {
-  const { enabled,rows,loadDemo,error,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
+  const { enabled,rows,loadDemo,error,runLab,labBusy,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
   const navigate=useNavigate();
   const [consent,setConsent]=useState(false);
   if (!enabled) return null;
+  if(runLab)return <div className="stack">
+    <p>ניסוי מקומי בלבד: הפעולות מגיעות ממקור מדומה, ללא כניסה לבנק, התקנה נוספת או שינוי במאזנים. נתוני הניסוי נמחקים בסיום ההפעלה.</p>
+    <label className="check-row"><input type="checkbox" disabled={labBusy} checked={consent} onChange={e=>setConsent(e.target.checked)}/> אישור לקריאת תנועות דוגמה פעם אחת</label>
+    <button className="btn btn-primary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('bank',consent);}}>בדיקת חשבון בנק לדוגמה</button>
+    <button className="btn btn-secondary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('card',consent);}}>בדיקת כרטיס אשראי לדוגמה</button>
+    {labBusy&&<button type="button" className="btn btn-secondary" onClick={stopWatch}>ביטול</button>}
+    {importStatus&&<p role="status">{tr(`פעולות חדשות: ${importStatus.count}, שורות שלא נקלטו: ${importStatus.skipped}`)}</p>}
+    {error&&<p role="alert">לא ניתן לקרוא את נתוני הדוגמה.</p>}
+    {rows.some(r=>r.decision==='waiting')&&<button className="btn btn-secondary" type="button" onClick={()=>navigate('/notifications')}>התראות והודעות</button>}
+  </div>;
   if(pilot)return <div className="stack">
     <p>כספיון הוא יישום נפרד שמייצא תנועות מהבנק ומחברות האשראי. ניהול כספים קוראת רק את הקובץ שבחרתם, ללא גישה ישירה לחשבון הבנק.</p>
     <p className="muted small">עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לאשר ולבחור שוב את הקובץ.</p>

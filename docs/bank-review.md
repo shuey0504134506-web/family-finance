@@ -138,3 +138,38 @@ For example, Isracard's developer portal confirms that its direct API, including
 sandbox, requires an appropriate regulatory certificate, and customer consent is
 performed on its own website/app:
 https://www.isracard.co.il/developer-portal
+
+## Phase 4: optional, embedded compatibility experiment (no second desktop app)
+
+This is an isolated feasibility test, **not** a live banking connection. The lab
+uses the actual BaseScraper lifecycle of israeli-bank-scrapers-core 6.13.0 (same
+version and integrity as Caspion d4fa768's lockfile) with a synthetic DOM adapter.
+Only fixed in-memory data is available. No URL, credentials, user HTML, bank session,
+payments, file selection or network service. No Caspion installation or handoff file.
+The user selects a simulated bank or card after a one-time opt-in. Review rows are
+demo-only and in memory. As elsewhere in the app, notification flags may persist.
+The previous Windows file pilot is independent and still requires Caspion for its
+input file. Do not enable either pilot in a production release.
+
+Build from the repository root after the usual root and desktop dependencies:
+```sh
+npm ci --prefix tools/caspion-lab --ignore-scripts
+LAB_CHROME=/absolute/path/to/a/test/chrome node tools/caspion-lab/probe.mjs
+VITE_EMBEDDED_BANK_LAB=true VITE_TARGET=phone npm --prefix desktop run build:renderer
+VITE_EMBEDDED_BANK_LAB=true npm --prefix desktop run build:renderer
+# In another terminal run: python -m http.server 8137 --bind 127.0.0.1 -d desktop
+LAB_CHROME=/absolute/path/to/a/test/chrome node tools/caspion-lab/ui-check.mjs
+```
+Keep VITE_CASPION_PILOT unset. Use only a disposable offline account. Settings →
+Connect banks and credit cards. The lab package is not needed for ordinary builds.
+
+Results: the full factory bundles for Node. The browser-backed BaseScraperWithBrowser
+also read an offline Chromium fixture on a Linux test host. Shipping a compatible
+browser/runtime inside the Windows installer remains unverified. The unmodified
+factory fails browser bundling on Node-only modules, including child_process and fs.
+Puppeteer's browser entry offers connect but no launch. The portable BaseScraper
+subset works in both lab renderers. UI checks on Chromium (240 and 1280 pixels)
+cover fresh opt-in, notifications, Later/reopen, edit, partial demo approval,
+duplicate suppression and horizontal overflow. Not an Android device, Windows
+installer, background execution or real-bank verification. Do not expose browser
+debugging ports, collect bank passwords, or treat a local grant as bank consent.
