@@ -18,7 +18,7 @@ export function AutoBackupHost() {
       const state = readAutoBackup(user.uid);
       if (state.needsSetup && !setupWarned) {
         setupWarned = true;
-        reportFailure('להמשך הגיבוי השבועי יש להגדיר פעם אחת סיסמת שחזור חדשה בהגדרות הגיבוי.');
+        reportFailure('להמשך הגיבוי השבועי יש להגדיר פעם אחת סיסמת שחזור חדשה בהגדרות הגיבוי.', 'backup');
       }
       if (!state.enabled || !state.recipient) return;
       void createManagedBackup(user.uid, state.recipient, true).then(at => {
@@ -26,7 +26,7 @@ export function AutoBackupHost() {
       }).catch(() => {
         if (active && !warned) {
           warned = true;
-          reportFailure('הגיבוי האוטומטי לא נשמר. העותק התקין האחרון נשמר במכשיר.');
+          reportFailure('הגיבוי האוטומטי לא נשמר. העותק התקין האחרון נשמר במכשיר.', 'backup');
         }
       });
     }

@@ -2,17 +2,18 @@ import { privateStorage } from '../../services/devicePrivacy';
 import { todayIso } from '../../domain/dates';
 import { createContext, useCallback, useContext, useMemo, useState, useEffect, type ReactNode } from 'react';
 
-export type SystemNotice = { id: string; body: string; date: number };
-export function recordNotice(list: SystemNotice[], body: string, date: number): SystemNotice[] {
+type Kind = 'system' | 'backup' | 'standing' | 'install' | 'inbox';
+export type SystemNotice = { kind: Kind; id: string; body: string; date: number };
+export function recordNotice(list: SystemNotice[], body: string, date: number, kind: Kind = 'system'): SystemNotice[] {
   const recent = list.filter(n => date - n.date < 30 * 86400000);
-  if (recent.some(n => n.body === body && todayIso(new Date(n.date)) === todayIso(new Date(date)))) return recent;
-  return [{ id: 'system-' + crypto.randomUUID(), body, date }, ...recent].slice(0, 100);
+  if (recent.some(n => n.kind === kind && n.body === body && todayIso(new Date(n.date)) === todayIso(new Date(date)))) return recent;
+  return [{ id: 'system-' + crypto.randomUUID(), body, date, kind }, ...recent].slice(0, 100);
 }
 interface SyncNoticeValue {
   notices: SystemNotice[];
-  record: (body: string) => void;
+  record: (body: string, kind?: Kind) => void;
   /** מדווח על כישלון סנכרון. ההודעה נשארת עד שהמשתמש סוגר אותה. */
-  reportFailure: (message: string) => void;
+  reportFailure: (message: string, kind?: Kind) => void;
 }
 
 const SyncNoticeContext = createContext<SyncNoticeValue | null>(null);
@@ -33,11 +34,11 @@ export function SyncNoticeProvider({ uid, children }: { uid: string; children: R
   useEffect(() => {
     try { privateStorage.setItem(key, JSON.stringify(notices)); } catch { /* Still available in memory. */ }
   }, [key, notices]);
-  const record = useCallback((body: string) => {
+  const record = useCallback((body: string, kind?: Kind) => {
     const date = Date.now();
-    setNotices(prev => recordNotice(prev, body, date));
+    setNotices(prev => recordNotice(prev, body, date, kind));
   }, []);
-  const reportFailure = useCallback((text: string) => { record(text); setMessage(text); }, [record]);
+  const reportFailure = useCallback((text: string, kind?: Kind) => { record(text, kind); setMessage(text); }, [record]);
   const value = useMemo(() => ({ reportFailure, record, notices }), [reportFailure, record, notices]);
 
   return (

@@ -67,7 +67,7 @@ export function AutoBackupControl({ blocked }: { blocked: boolean }) {
     try {
       await action();
     } catch {
-      record('לא הצלחנו להשלים את הגיבוי. יש לבדוק את החיבור ואת המקום הפנוי. גיבוי קודם לא הוחלף.');
+      record('לא הצלחנו להשלים את הגיבוי. יש לבדוק את החיבור ואת המקום הפנוי. גיבוי קודם לא הוחלף.', 'backup');
       setError('לא הצלחנו להשלים את הגיבוי. יש לבדוק את החיבור ואת המקום הפנוי. גיבוי קודם לא הוחלף.');
     } finally {
       setBusy(false);
@@ -82,6 +82,11 @@ export function AutoBackupControl({ blocked }: { blocked: boolean }) {
     }).catch(() => { if (current) setStored(false); });
     return () => { current = false; };
   }, [state.enabled, unlocked, user.uid]);
+  useEffect(() => {
+    if (!busy && last && state.recipient && last.recipientSalt !== state.recipient.privateKey.salt) {
+      record('הגיבוי האחרון נפתח בסיסמת השחזור הקודמת. עדיין לא נשמר גיבוי עם הסיסמה החדשה. אפשר לנסות שוב בלחיצה על גיבוי עכשיו.', 'backup');
+    }
+  }, [busy, last, state.recipient, record]);
   const activate = async (secret: string) => {
     const recipient = await createBackupRecipient(secret);
     if (auth.currentUser?.uid !== user.uid) return;

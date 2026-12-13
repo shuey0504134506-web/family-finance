@@ -107,10 +107,13 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('offline', offline);
   }, [record]);
   const systemItems: Notice[] = notices.filter(n => now - n.date < 30 * DAY).map(n => {
-    const backup = n.body.includes('גיבוי');
-    const standing = /הוראת הקבע|הוראות הקבע/.test(n.body);
-    return { ...n, title: backup ? 'גיבוי אוטומטי שבועי' : standing ? 'הוראות קבע' : 'התראת מערכת',
-      to: backup ? '/settings?s=manage' : undefined };
+    switch (n.kind) {
+      case 'backup': return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage' };
+      case 'standing': return { ...n, title: 'הוראות קבע' };
+      case 'install': return { ...n, title: 'הורדה והתקנה', to: '/settings?s=about' };
+      case 'inbox': return { ...n, title: 'הודעה חדשה מחשבון', admin: true, to: '/admin?s=messages' };
+      default: return { ...n, title: 'התראת מערכת' };
+    }
   });
   const taskItems = tasks.flatMap<Notice>(task => {
     const space = spaceOfItem(task, spaces);
