@@ -1,3 +1,4 @@
+import { BankReviewProvider } from './features/banking/BankReviewContext';
 import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
@@ -67,6 +68,7 @@ function lazyScreen<K extends string>(load: () => Promise<Record<K, ComponentTyp
     }
   });
 }
+const BankReviewScreen = lazyScreen(() => import('./features/banking/BankReviewScreen'), 'BankReviewScreen');
 const AdminScreen = lazyScreen(() => import('./features/admin/AdminScreen'), 'AdminScreen');
 const AiHistoryScreen = lazyScreen(() => import('./features/ai/AiHistoryScreen'), 'AiHistoryScreen');
 const AiReviewScreen = lazyScreen(() => import('./features/ai/AiReviewScreen'), 'AiReviewScreen');
@@ -131,6 +133,7 @@ function RequireAccount() {
               <ListsProvider uid={state.user.uid}>
                 <LockGate>
                   <RemindersHost />
+                  <BankReviewProvider key={state.user.uid}>
                   <NotificationsProvider key={state.user.uid}>
                     <InstallReminder />
                     <StandingOrdersHost />
@@ -138,6 +141,7 @@ function RequireAccount() {
                   <AutoBackupHost />
                   <WebShell key={lang} />
                 </NotificationsProvider>
+                  </BankReviewProvider>
                   </LockGate>
               </ListsProvider>
             </SpacesProvider>
@@ -205,6 +209,7 @@ export function AppRoutes() {
           <Route path="/:scope/shopping" element={<ShoppingScreen />} />
         </Route>
         <Route path="/notifications" element={<NotificationsScreen />} />
+        <Route path="/bank-review" element={<BankReviewScreen />} />
         <Route path="/search" element={<SearchScreen />} />
         <Route path="/summary" element={<SummaryScreen />} />
         <Route path="/tithes" element={<TitheScreen />} />

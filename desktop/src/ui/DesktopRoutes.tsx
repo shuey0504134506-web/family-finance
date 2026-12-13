@@ -1,3 +1,5 @@
+import { BankReviewProvider } from '../../../src/features/banking/BankReviewContext';
+import { BankReviewScreen } from '../../../src/features/banking/BankReviewScreen';
 import { useLang } from '../../../src/i18n/useLang';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
 import { FullScreenMessage } from '../../../src/components/FullScreenMessage';
@@ -74,6 +76,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                 <ListsProvider uid={state.user.uid}>
                   <LockGate>
                     <RemindersHost />
+                    <BankReviewProvider key={state.user.uid}>
                     <NotificationsProvider key={state.user.uid}>
                     <StandingOrdersHost />
                     {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
@@ -86,6 +89,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                       </DesktopShell>
                     )}
                   </NotificationsProvider>
+                  </BankReviewProvider>
                   </LockGate>
                 </ListsProvider>
               </SpacesProvider>
@@ -141,6 +145,7 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           {!phone && <Route path="/:scope/ai/history" element={<ConnectedAi history />} />}
         </Route>
         <Route path="/notifications" element={<NotificationsScreen />} />
+        <Route path="/bank-review" element={<BankReviewScreen />} />
         <Route path="/search" element={<SearchScreen />} />
         <Route path="/summary" element={<SummaryScreen />} />
         <Route path="/tithes" element={<TitheScreen />} />

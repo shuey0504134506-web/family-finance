@@ -1,3 +1,4 @@
+import { useBankReview } from '../banking/BankReviewContext';
 import { privateStorage } from '../../services/devicePrivacy';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { collection, doc, setDoc } from 'firebase/firestore';
@@ -33,6 +34,7 @@ interface Notice {
   reply?: boolean;
   popup?: boolean;
   update?: UpdateInfo;
+  bankReview?: boolean;
 }
 type Flag = 'read' | 'shown' | 'hidden';
 type Flags = Partial<Record<Flag, boolean>>;
@@ -48,6 +50,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { tasks } = useLists();
   const { debts } = useDebts(uid);
   const deferredUpdate = useDeferredUpdate();
+  const bankReview = useBankReview();
   const [admin, setAdmin] = useState<Notice[]>([]);
   const [replies, setReplies] = useState<Notice[]>([]);
   const [events, setEvents] = useState<Notice[]>([]);
@@ -93,7 +96,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
     setLocalFlags(updated);
     try { privateStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
-    if (id.startsWith('update-')) return;
+    if (id.startsWith('update-') || id === 'bank-demo-pending') return;
     void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
       .catch((error: { code?: string }) => {
         if (error.code !== 'permission-denied') reportFailure('לא ניתן לשמור את מצב ההתראה.');
@@ -126,8 +129,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     date: deferredUpdate.date,
     update: deferredUpdate.info,
   }] : [];
-  const items = [...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
-    .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
+  const pendingBankRows = bankReview.enabled ? bankReview.rows.filter(row => row.decision === 'waiting') : [];
+  const bankItems: Notice[] = pendingBankRows.length ? [{
+    id: 'bank-demo-pending', title: 'פעולות חדשות מהבנק (הדגמה)',
+    body: 'פעולות ממתינות לבדיקה ולאישור.', date: Math.max(...pendingBankRows.map(row=>row.receivedAt)),
+    to: '/bank-review', popup: true, bankReview: true,
+  }] : [];
+  const items = [...bankItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
+    .filter(n => n.bankReview || !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}
     {flagsReady && <NotificationPopup uid={uid} email={email} />}
@@ -172,7 +181,7 @@ function NotificationPopup({ uid, email }: { uid: string; email: string | null }
   try { seen = privateStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
   const next = [...items].reverse().find(n => n.popup && !flags[n.id]?.shown && !closed.includes(n.id) &&
     (!n.reply || seen !== n.id.slice(6)));
-  if (!next || /\/(edit|add|new|admin|notifications)(\/|$)/.test(pathname)) return null;
+  if (!next || /\/(edit|add|new|admin|notifications|bank-review)(\/|$)/.test(pathname)) return null;
   function close() {
     if (!next) return;
     setClosed(ids => [...ids, next.id]);
@@ -215,7 +224,7 @@ export function NotificationsScreen() {
         {n.reply && <details><summary>השב</summary><NotificationReply uid={user.uid} email={user.email} notice={n} /></details>}
         <div className="form-actions">
           {!flags[n.id]?.read && <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'read')}>סימון כנקראה</button>}
-          <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'hidden')}>הסרה</button>
+          {!n.bankReview && <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'hidden')}>הסרה</button>}
         </div>
       </article>)}
     </main>
