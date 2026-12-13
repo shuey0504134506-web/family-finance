@@ -642,3 +642,15 @@ describe('סקירת AI', () => {
     await assertFails(setDoc(doc(alice(), 'users/alice/aiMeta/other'), { items: items(1), updatedAt: 1 }));
   });
 });
+
+it('isolates encrypted backup recovery records and rejects password fields', async () => {
+  const path = 'users/alice/backupSecrets/' + 'a'.repeat(22);
+  const box = { iv: 'x'.repeat(16), ciphertext: 'c'.repeat(44), createdAt: 1 };
+  await assertSucceeds(setDoc(doc(alice(), path), box));
+  await assertSucceeds(getDoc(doc(alice(), path)));
+  await assertFails(getDoc(doc(bob(), path)));
+  await assertFails(setDoc(doc(bob(), path), box));
+  await assertFails(updateDoc(doc(alice(), path), { password: 'dummy' }));
+  await assertFails(deleteDoc(doc(bob(), path)));
+  await assertSucceeds(deleteDoc(doc(alice(), path)));
+});

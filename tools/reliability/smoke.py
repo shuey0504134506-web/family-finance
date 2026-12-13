@@ -193,10 +193,21 @@ with sync_playwright() as p:
  page.locator('#help-search').fill('budget')
  page.wait_for_timeout(200)
  assert 'תקציב' in page.locator('main').inner_text()
+ page.evaluate("""() => {
+   const key = Object.keys(localStorage).find(k => k.startsWith('ff.system-notices.'));
+   if (!key) throw Error('Missing account');
+   localStorage.setItem('ff.autoBackup.v1.' + key.slice('ff.system-notices.'.length), JSON.stringify({enabled:true}));
+ }""")
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
  page.locator('button[type=submit]').click()
+ page.locator('.sync-failure').get_by_role('button',name='הבנתי').click()
+ page.goto('http://localhost/#/notifications')
+ setup=page.locator('article').filter(has_text='להמשך הגיבוי השבועי')
+ setup.get_by_role('link',name='פתיחה').click()
+ page.get_by_role('button',name='שמירת הסיסמה והפעלת גיבוי שבועי').wait_for()
+ print('PASS legacy setup notice survives dismissal and links to password setup',flush=True)
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  result=page.locator('ul[aria-label="תוצאות חיפוש"] button').first
@@ -205,6 +216,7 @@ with sync_playwright() as p:
  assert 'אסמכתא 123' in result.inner_text()
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='ניהול האפליקציה').click()
+ page.get_by_text('הורדת קובץ גיבוי עם סיסמה',exact=True).click()
  recovery='test-backup-password-123'
  page.get_by_label('סיסמת שחזור לגיבוי',exact=True).fill(recovery)
  page.get_by_label('אימות סיסמת שחזור',exact=True).first.fill(recovery)
@@ -234,9 +246,13 @@ with sync_playwright() as p:
  picker.set_input_files({'name':'legacy-backup.json','mimeType':'application/json','buffer':legacy})
  page.get_by_text('1 פריטים כבר קיימים בחשבון ולא ישונו.',exact=False).wait_for()
  assert not page.get_by_role('button',name='שחזור',exact=True).is_enabled()
+ page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill('short')
+ assert page.get_by_text('יש לבחור לפחות 12 תווים',exact=True).is_visible()
  page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(recovery)
- page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(recovery)
- page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
+ page.get_by_label('אימות סיסמת הגיבוי השבועי',exact=True).fill('different')
+ assert page.get_by_text('הסיסמאות אינן זהות',exact=True).is_visible()
+ page.get_by_label('אימות סיסמת הגיבוי השבועי',exact=True).fill(recovery)
+ page.get_by_role('button',name='שמירת הסיסמה והפעלת גיבוי שבועי').click()
  latest=page.get_by_role('button',name='הורדת הגיבוי האחרון')
  latest.wait_for(timeout=12000)
  def download_latest():
@@ -244,6 +260,20 @@ with sync_playwright() as p:
    latest.click()
   return Path(download.value.path()).read_bytes()
  previous=download_latest()
+ page.get_by_text('סיסמת השחזור נשמרה מוצפנת.',exact=True).wait_for()
+ assert recovery.encode() not in previous
+ page.get_by_role('button',name='הצגת סיסמת השחזור').click()
+ page.get_by_label('סיסמת החשבון',exact=True).fill('test-password-123')
+ page.get_by_role('button',name='אימות סיסמת החשבון').click()
+ page.get_by_text(recovery,exact=True).wait_for()
+ page.get_by_role('button',name='הסתרת סיסמת השחזור').click()
+ with page.expect_download() as fresh:
+  page.get_by_role('button',name='הורדת גיבוי מוצפן עכשיו').click()
+ previous=Path(fresh.value.path()).read_bytes()
+ picker.set_input_files({'name':'automatic.json','mimeType':'application/json','buffer':previous})
+ page.get_by_text('פריטים כבר קיימים בחשבון ולא ישונו.',exact=False).wait_for()
+ assert not page.get_by_label('סיסמת שחזור לפתיחת הגיבוי').is_visible()
+ print('PASS encrypted save, reveal, one-click download and automatic unlock',flush=True)
  page.get_by_role('button',name='הפסקת גיבוי אוטומטי').click()
  # Abort the first managed write only. Settings and prior ciphertext must survive.
  page.evaluate('''() => {
@@ -256,8 +286,8 @@ with sync_playwright() as p:
  }''')
  replacement='replacement-test-password'
  page.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(replacement)
- page.get_by_label('אימות סיסמת שחזור',exact=True).last.fill(replacement)
- page.get_by_role('button',name='הפעלת גיבוי אוטומטי מוצפן').click()
+ page.get_by_label('אימות סיסמת הגיבוי השבועי',exact=True).fill(replacement)
+ page.get_by_role('button',name='שמירת הסיסמה והפעלת גיבוי שבועי').click()
  warning=page.get_by_text('הגיבוי האחרון נפתח בסיסמת השחזור הקודמת',exact=False)
  warning.wait_for(timeout=12000)
  page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).wait_for()
@@ -298,6 +328,11 @@ with sync_playwright() as p:
  page.locator('button[type=submit]').click()
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='ניהול האפליקציה').click()
+ page.goto('http://localhost/#/notifications')
+ alert=page.locator('article').filter(has_text='לא הצלחנו להשלים את הגיבוי')
+ alert.get_by_role('button',name='סימון כנקראה').click()
+ alert.get_by_role('link',name='פתיחה').click()
+ print('PASS backup failure in notifications after reopening, mark read and open settings',flush=True)
  with page.expect_download() as managed_download:
   page.get_by_role('button',name='הורדת הגיבוי האחרון').click()
  assert json.loads(Path(managed_download.value.path()).read_text())['mode']=='recipient'

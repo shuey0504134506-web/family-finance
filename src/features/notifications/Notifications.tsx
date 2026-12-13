@@ -44,7 +44,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { user } = useReadyAuth();
   const { uid, email } = user;
   const { spaces, nameOf } = useSpaces();
-  const { reportFailure } = useSyncNotice();
+  const { reportFailure, record, notices } = useSyncNotice();
   const { tasks } = useLists();
   const { debts } = useDebts(uid);
   const deferredUpdate = useDeferredUpdate();
@@ -93,16 +93,34 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const updated = { ...localFlags, [id]: { ...localFlags[id], [flag]: true } };
     setLocalFlags(updated);
     try { privateStorage.setItem(storageKey, JSON.stringify(updated)); } catch { /* Storage unavailable. */ }
-    if (id.startsWith('update-')) return;
+    if (id.startsWith('update-') || id.startsWith('system-')) return;
     void setDoc(doc(db, 'users', uid, 'notificationState', id), { [flag]: true }, { merge: true })
       .catch((error: { code?: string }) => {
         if (error.code !== 'permission-denied') reportFailure('לא ניתן לשמור את מצב ההתראה.');
       });
   }
 
+  useEffect(() => {
+    const offline = () => record('אין חיבור לאינטרנט. אפשר להמשיך לעבוד: פעולות נשמרות במכשיר ויסונכרנו כשהחיבור יחזור.');
+    if (!navigator.onLine) offline();
+    window.addEventListener('offline', offline);
+    return () => window.removeEventListener('offline', offline);
+  }, [record]);
+  const systemItems: Notice[] = notices.filter(n => now - n.date < 30 * DAY).map(n => {
+    const backup = n.body.includes('גיבוי');
+    const standing = /הוראת הקבע|הוראות הקבע/.test(n.body);
+    return { ...n, title: backup ? 'גיבוי אוטומטי שבועי' : standing ? 'הוראות קבע' : 'התראת מערכת',
+      to: backup ? '/settings?s=manage' : undefined };
+  });
   const taskItems = tasks.flatMap<Notice>(task => {
     const space = spaceOfItem(task, spaces);
-    if (!space || task.done || task.remind !== 'date' || !task.remindDate || task.remindDate > today) return [];
+    if (!space || task.done) return [];
+    if (task.remind === 'daily' || task.remind === 'every-open') {
+      return [{ id: 'reminder-' + task.id + '-' + today, title: task.title, date: Date.parse(today),
+        body: nameOf(space) + ' · ' + tr(task.remind === 'daily' ? 'פעם ביום' : 'בכל כניסה לאפליקציה'),
+        to: `/${space.key}/tasks#task-${task.id}` }];
+    }
+    if (task.remind !== 'date' || !task.remindDate || task.remindDate > today) return [];
     return [{ id: `task-${task.id}-${task.remindDate}`, title: task.title, date: Date.parse(task.remindDate),
       body: `${nameOf(space)} · ${tr(task.remindDate < today ? 'באיחור' : 'לביצוע היום')}`,
       to: `/${space.key}/tasks#task-${task.id}` }];
@@ -126,7 +144,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     date: deferredUpdate.date,
     update: deferredUpdate.info,
   }] : [];
-  const items = [...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
+  const items = [...systemItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}
@@ -209,7 +227,8 @@ export function NotificationsScreen() {
       </select>
       {!visible.length && <p className="muted">אין התראות להצגה.</p>}
       {visible.map(n => <article className="card stack" key={n.id}>
-        <h2 className="card-title">{n.title}</h2><p className="notification-body">{n.body}</p>
+        <h2 className="card-title">{n.title}</h2>
+        <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}
         {n.to && <Link to={n.to} onClick={() => mark(n.id, 'read')}>פתיחה</Link>}
         {n.reply && <details><summary>השב</summary><NotificationReply uid={user.uid} email={user.email} notice={n} /></details>}

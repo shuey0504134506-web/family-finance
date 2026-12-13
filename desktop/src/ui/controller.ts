@@ -1,3 +1,4 @@
+import { beginRecoverySession, clearRecoverySession } from '../../../src/domain/recoverySession';
 import { assertPrivacyAccepted } from '../../../src/domain/privacyPolicy';
 import { Session, Unlocked, WrongPassword, type AccountMeta, type Storage } from '../core/session';
 import { normalizeAnswer, recomputeDerived, type RecoveryQuestion, type TxLike } from '../core/recovery';
@@ -130,6 +131,7 @@ export class Controller {
     u.onSaveError = (saveFailed) => this.set({ saveFailed });
     this.set({ saveFailed: false });
     this.password = password;
+    beginRecoverySession(u.meta.uid, password);
     setActiveDb(u.db);
     this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'offline', pending: u.db.pendingPaths().length, lastSync: u.lastSync } : { kind: 'local' } });
     if (u.meta.kind === 'online') {
@@ -209,6 +211,7 @@ export class Controller {
     await this.cloud.signIn(u.meta.email, newPassword);
     await u.changePassword(newPassword);
     this.password = newPassword;
+    beginRecoverySession(u.meta.uid, newPassword);
     this.set({ needsPasswordSync: false });
     this.connecting = this.connectCloud().catch(() => undefined);
   }
@@ -238,6 +241,7 @@ export class Controller {
     this.connecting = null;
     if (u) { await u.lock(); }
     this.cur = null;
+    clearRecoverySession();
     this.password = '';
     setActiveDb(new LocalDb());
     try { await this.cloud.signOut(); } catch { /* אין חיבור */ }
