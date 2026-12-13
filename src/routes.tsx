@@ -1,3 +1,4 @@
+import { SyncNoticeProvider } from './features/sync/SyncNotice';
 import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
@@ -130,14 +131,16 @@ function RequireAccount() {
             <SpacesProvider uid={state.user.uid} profile={state.profile}>
               <ListsProvider uid={state.user.uid}>
                 <LockGate>
-                  <RemindersHost />
-                  <NotificationsProvider key={state.user.uid}>
-                    <InstallReminder />
-                    <StandingOrdersHost />
-                  {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
-                  <AutoBackupHost />
-                  <WebShell key={lang} />
-                </NotificationsProvider>
+                  <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
+                    <RemindersHost />
+                    <NotificationsProvider key={state.user.uid}>
+                      <InstallReminder />
+                      <StandingOrdersHost />
+                      {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
+                      <AutoBackupHost />
+                      <WebShell key={lang} />
+                    </NotificationsProvider>
+                  </SyncNoticeProvider>
                   </LockGate>
               </ListsProvider>
             </SpacesProvider>

@@ -25,7 +25,7 @@ export function StandingOrdersHost() {
       if (running.current || !latest.current.some((o) => dueDatesUpTo(o, today).length > 0)) return;
       running.current = true;
       runDueOrders(user.uid, latest.current, today, Date.now())
-        .catch(() => reportFailure('לא הצלחנו ליצור את פעולות הוראות הקבע. הן ייווצרו בפתיחה הבאה.'))
+        .catch(() => reportFailure('לא הצלחנו ליצור את פעולות הוראות הקבע. הן ייווצרו בפתיחה הבאה.', 'standing'))
         .finally(() => {
           running.current = false;
         });

@@ -2,6 +2,7 @@ import { isSharedDevice } from '../../services/devicePrivacy';
 import { Field } from '../../components/Field';
 import { auth } from '../../firebase/config';
 import { decryptBackup, encryptBackup, isEncryptedBackup, MAX_ENCRYPTED_BACKUP_BYTES, MIN_RECOVERY_PASSWORD_LENGTH } from '../../domain/backupEncryption';
+import { readRecovery } from '../../services/recoveryStore';
 import { withBackupLock } from './managedBackup';
 import { saveFile } from '../../native/saveFile';
 import { suppressLock } from '../../services/lockSuppress';
@@ -80,6 +81,8 @@ export function DataSection() {
     setRestore({ plan: { ...plan, invalid: parsed.plan.invalid }, existing: alreadyExisting, fileHadSettings: parsed.plan.settings !== null });
   };
 
+  const previewRef = useRef<HTMLDivElement>(null);
+
   const onPickFile = async (file: File | undefined) => {
     if (!file || busy || preparing || restoring) return;
     setError('');
@@ -91,7 +94,20 @@ export function DataSection() {
     setPreparing(true);
     try {
       const text = await file.text();
-      if (isEncryptedBackup(text)) setLockedFile(text);
+      if (isEncryptedBackup(text)) {
+        let json: string | undefined;
+        try {
+          const box = JSON.parse(text);
+          if (box.mode === 'recipient' && !isSharedDevice()) {
+            json = await decryptBackup(text, await readRecovery(user.uid, box.privateKey.salt));
+          }
+        } catch { /* Different account, old file or unavailable session: request recovery password. */ }
+        if (auth.currentUser?.uid !== user.uid) return;
+        if (json) {
+          await previewRestore(json);
+          requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: 'start' }));
+        } else setLockedFile(text);
+      }
       else if (file.size > MAX_BACKUP_BYTES) setError('הקובץ גדול מדי.');
       else await previewRestore(text);
     } catch (caught) {
@@ -139,16 +155,22 @@ export function DataSection() {
 
   return (
     <div className="stack">
-        <label className="check-row">
-          <input type="checkbox" checked={withImages} onChange={(e) => setWithImages(e.target.checked)} />
-          <span>לכלול בגיבוי גם את תמונות הקבלות והתלושים (הקובץ יהיה גדול יותר)</span>
-        </label>
-        <Field label="סיסמת שחזור לגיבוי" type="password" autoComplete="new-password" value={backupPassword} onChange={e => setBackupPassword(e.target.value)} />
-        <Field label="אימות סיסמת שחזור" type="password" autoComplete="new-password" value={repeatPassword} onChange={e => setRepeatPassword(e.target.value)} />
-        <p className="muted small">יש לבחור סיסמת שחזור של 12 תווים לפחות ולשמור אותה בנפרד. בלעדיה הגיבוי המוצפן לא ייפתח.</p>
-        <button type="button" className="btn btn-secondary" disabled={busy !== null || backupPassword.length < MIN_RECOVERY_PASSWORD_LENGTH || backupPassword !== repeatPassword} onClick={() => void run('json')}>
-          {busy === 'json' ? 'מכין…' : 'הורדת גיבוי מוצפן (JSON)'}
-        </button>
+        {!isSharedDevice() && <AutoBackupControl blocked={busy !== null || preparing || restoring} key={user.uid} />}
+        <details>
+          <summary>הורדת קובץ גיבוי עם סיסמה</summary>
+          <div className="stack">
+            <label className="check-row">
+              <input type="checkbox" checked={withImages} onChange={(e) => setWithImages(e.target.checked)} />
+              <span>לכלול בגיבוי גם את תמונות הקבלות והתלושים (הקובץ יהיה גדול יותר)</span>
+            </label>
+            <Field label="סיסמת שחזור לגיבוי" type="password" autoComplete="new-password" error={backupPassword && backupPassword.length < MIN_RECOVERY_PASSWORD_LENGTH ? 'יש לבחור לפחות 12 תווים' : undefined} value={backupPassword} onChange={e => setBackupPassword(e.target.value)} />
+            <Field label="אימות סיסמת שחזור" type="password" autoComplete="new-password" error={repeatPassword && backupPassword !== repeatPassword ? 'הסיסמאות אינן זהות' : undefined} value={repeatPassword} onChange={e => setRepeatPassword(e.target.value)} />
+            <p className="muted small">יש לבחור סיסמת שחזור של 12 תווים לפחות ולשמור אותה בנפרד. בלעדיה הגיבוי המוצפן לא ייפתח.</p>
+            <button type="button" className="btn btn-secondary" disabled={busy !== null || backupPassword.length < MIN_RECOVERY_PASSWORD_LENGTH || backupPassword !== repeatPassword} onClick={() => void run('json')}>
+              {busy === 'json' ? 'מכין…' : 'הורדת גיבוי מוצפן (JSON)'}
+            </button>
+          </div>
+        </details>
         <button type="button" className="btn btn-secondary" disabled={busy !== null} onClick={() => void run('csv')}>
           {busy === 'csv' ? 'מכין…' : 'הורדת הפעולות לאקסל (CSV)'}
         </button>
@@ -163,9 +185,6 @@ export function DataSection() {
           </div>
         )}
         <p className="muted small">הקבצים נשמרים במכשיר בלבד. כדאי לשמור גיבוי במקום בטוח מדי פעם.</p>
-
-        <hr className="divider" />
-        {!isSharedDevice() && <AutoBackupControl />}
 
         <hr className="divider" />
         <h4 className="subhead">שחזור מקובץ גיבוי</h4>
@@ -193,7 +212,7 @@ export function DataSection() {
         </div>}
 
         {restore && (
-          <div className="card notice-card" role="status">
+          <div ref={previewRef} className="card notice-card" role="status">
             <p>
               <strong>נמצאו בקובץ {countOf(restore.plan)} פריטים חדשים לשחזור:</strong>
             </p>

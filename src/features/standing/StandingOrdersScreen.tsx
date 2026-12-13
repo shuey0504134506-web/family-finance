@@ -136,11 +136,11 @@ function OrderDetails({ uid, order, spaceKey, onDeleted }: { uid: string; order:
     };
     saveStandingOrder(uid, nextOrder)
       .then(() => setEditedCount(null))
-      .catch(() => reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.'));
+      .catch(() => reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.', 'standing'));
   };
 
   const remove = () => {
-    deleteStandingOrder(uid, order.id).catch(() => reportFailure('לא הצלחנו למחוק את הוראת הקבע. יש לנסות שוב.'));
+    deleteStandingOrder(uid, order.id).catch(() => reportFailure('לא הצלחנו למחוק את הוראת הקבע. יש לנסות שוב.', 'standing'));
     onDeleted();
   };
 
@@ -254,7 +254,7 @@ function Suggestions({ uid, orders, space }: { uid: string; orders: StandingOrde
       updatedAt: now,
     };
     linkTransactionsToOrder(uid, space.scope, s.transactions, order, now).catch(() =>
-      reportFailure('לא הצלחנו ליצור את הוראת הקבע. יש לנסות שוב.'),
+      reportFailure('לא הצלחנו ליצור את הוראת הקבע. יש לנסות שוב.', 'standing'),
     );
   };
 
