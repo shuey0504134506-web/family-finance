@@ -467,6 +467,17 @@ service cloud.firestore {
                         || request.resource.data.privacyPolicyVersion == resource.data.privacyPolicyVersion);
       allow delete: if isWriter(uid);
 
+      // Never included in exported data. One encrypted recovery password per recipient.
+      match /backupSecrets/{id} {
+        allow read, delete: if isReader(uid);
+        allow create, update: if isReader(uid) && isWriter(uid)
+          && id.matches('[A-Za-z0-9_-]{22}')
+          && request.resource.data.keys().hasOnly(['iv', 'ciphertext', 'createdAt'])
+          && request.resource.data.iv is string && request.resource.data.iv.size() == 16
+          && request.resource.data.ciphertext is string && request.resource.data.ciphertext.size() >= 40
+          && request.resource.data.ciphertext.size() <= 2752 && request.resource.data.createdAt is int;
+      }
+
       match /settings/{settingsId} {
         allow read: if isReader(uid);
         allow create, update: if isWriter(uid)

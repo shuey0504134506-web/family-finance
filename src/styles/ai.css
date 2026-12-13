@@ -284,23 +284,19 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .ai-action-screen::backdrop { background: var(--surface, white); }
-.ai-action-screen-header {
-  border-bottom: 1px solid var(--border);
-  padding-top: env(safe-area-inset-top);
-}
-.ai-action-screen :is(.ai-action-header-content, .ai-action-entry, .ai-action-footer-content) {
+.ai-action-screen > .screen-header { position: static; }
+.ai-action-screen .screen-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding-block: 6px; }
+.ai-action-screen :is(.ai-action-entry, .ai-action-footer-content) {
   width: min(100%, 760px);
   margin-inline: auto;
   padding-inline: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
 }
-.ai-action-header-content, .ai-action-footer-content, .ai-action-row-controls, .ai-action-capture-buttons {
+.ai-action-footer-content, .ai-action-row-controls, .ai-action-capture-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
-.ai-action-header-content { justify-content: space-between; padding-block: 12px; }
-.ai-action-header-content .card-title { margin: 0; }
 .ai-action-scroll { overflow-y: auto; overscroll-behavior: contain; }
 .ai-action-entry { padding-block: 16px max(16px, env(safe-area-inset-bottom)); }
 .ai-action-entry fieldset { min-width: 0; max-width: 100%; }

@@ -1,4 +1,5 @@
 import { BankReviewProvider } from './features/banking/BankReviewContext';
+import { SyncNoticeProvider } from './features/sync/SyncNotice';
 import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
@@ -132,16 +133,18 @@ function RequireAccount() {
             <SpacesProvider uid={state.user.uid} profile={state.profile}>
               <ListsProvider uid={state.user.uid}>
                 <LockGate>
-                  <RemindersHost />
-                  <BankReviewProvider key={state.user.uid}>
-                  <NotificationsProvider key={state.user.uid}>
-                    <InstallReminder />
-                    <StandingOrdersHost />
-                  {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
-                  <AutoBackupHost />
-                  <WebShell key={lang} />
-                </NotificationsProvider>
-                  </BankReviewProvider>
+                  <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
+                    <RemindersHost />
+                    <BankReviewProvider key={state.user.uid}>
+                    <NotificationsProvider key={state.user.uid}>
+                      <InstallReminder />
+                      <StandingOrdersHost />
+                      {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
+                      <AutoBackupHost />
+                      <WebShell key={lang} />
+                    </NotificationsProvider>
+                    </BankReviewProvider>
+                  </SyncNoticeProvider>
                   </LockGate>
               </ListsProvider>
             </SpacesProvider>

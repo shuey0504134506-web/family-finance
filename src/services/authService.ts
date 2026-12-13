@@ -1,3 +1,4 @@
+import { beginRecoverySession, clearRecoverySession } from '../domain/recoverySession';
 import { clearPrivateSession, isSharedDevice } from './devicePrivacy';
 import { waitForPendingWrites } from 'firebase/firestore';
 import {
@@ -32,11 +33,13 @@ export async function registerAccount(input: NewAccountInput, password: string):
     // שם התצוגה אינו קריטי. הנתונים האמיתיים נשמרים ב-Firestore.
   }
   await createUserRecords(uid, input);
+  beginRecoverySession(uid, password);
   return uid;
 }
 
 export async function loginWithEmail(email: string, password: string): Promise<string> {
   const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+  beginRecoverySession(credential.user.uid, password);
   return credential.user.uid;
 }
 
@@ -52,6 +55,7 @@ export async function logout(): Promise<void> {
       ]);
     } finally { clearTimeout(timer); }
   }
+  clearRecoverySession();
   await signOut(auth);
   clearPrivateSession();
 }

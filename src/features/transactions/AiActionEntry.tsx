@@ -1,3 +1,4 @@
+import { ScreenHeader } from '../../components/ScreenHeader';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, auth, db } from '../../firebase/config';
@@ -243,14 +244,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
 
   return <dialog ref={dialog} className="ai-action-screen" aria-labelledby="ai-action-title"
     onCancel={event=>{event.preventDefault();if(!listening)close();}}>
-    <header className="ai-action-screen-header">
-      <div className="ai-action-header-content">
-        <h2 id="ai-action-title" className="card-title" ref={stageTitle} tabIndex={-1}>
-          {showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'יצירת פעולות באמצעות AI'}
-        </h2>
-        <button type="button" className="btn btn-secondary" disabled={busy||saving||listening} onClick={close}>סגירה</button>
-      </div>
-    </header>
+    <ScreenHeader titleId="ai-action-title" titleRef={stageTitle} onBack={close} backDisabled={busy||saving||listening}
+      title={showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <div ref={scroll} className="ai-action-scroll">
     <div className="stack ai-action-entry">
     {showPermissions ? <div className="stack">

@@ -1,3 +1,4 @@
+import { useSyncNotice } from '../sync/SyncNotice';
 import { Capacitor } from '@capacitor/core';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -102,6 +103,7 @@ function InstallDialog({ options, onClose, reminder }: { options: ReturnType<typ
 export function InstallReminder() {
   const options = useOptions();
   const { pathname } = useLocation();
+  const { record } = useSyncNotice();
   const [offer, setOffer] = useState(false);
   const eligible = options.web || options.installer !== null;
   const home = /^\/(household|business(?:\.[^/]+)?)\/?$/.test(pathname);
@@ -114,6 +116,7 @@ export function InstallReminder() {
       const now = Date.now();
       if (Number(current) > now) return;
       remember(String(now + MONTH));
+      record('אפשר להתקין את האפליקציה במסך אודות.', 'install');
       setOffer(true);
     }
     const delay = window.setTimeout(check, 3000);
@@ -124,7 +127,7 @@ export function InstallReminder() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [eligible, home]);
+  }, [eligible, home, record]);
   if (!offer || !eligible || !home) return null;
   return <InstallDialog options={options} onClose={() => { remember(String(Date.now() + MONTH)); setOffer(false); }}
     reminder={() => { remember('never'); setOffer(false); }} />;

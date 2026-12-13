@@ -1,3 +1,4 @@
+import { beginRecoverySession } from '../domain/recoverySession';
 import {
   EmailAuthProvider,
   deleteUser,
@@ -93,6 +94,7 @@ export async function changePassword(user: User, currentPassword: string, newPas
   if (!isLocalAccount(user)) requireOnline();
   await reauthenticate(user, currentPassword);
   await updatePassword(auth.currentUser ?? user, newPassword);
+  beginRecoverySession(user.uid, newPassword);
 }
 
 /**
@@ -291,6 +293,7 @@ const USER_COLLECTIONS = [
   'tasks',
   'shoppingItems',
   'settings',
+  'backupSecrets',
   'businessProfile',
   'householdProfile',
 ] as const;

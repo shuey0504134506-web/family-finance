@@ -1,5 +1,6 @@
+import { useSyncNotice } from '../sync/SyncNotice';
 import { privateStorage } from '../../services/devicePrivacy';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 import { replyToMessage, type AdminMessage } from '../../services/adminService';
@@ -39,6 +40,11 @@ export function AdminMessageHost() {
     () => [...(list ?? [])].reverse().find((m) => !m.reply && !seen.includes(m.id)),
     [list, seen],
   );
+
+  const { record } = useSyncNotice();
+  useEffect(() => {
+    if (next) record('אפשר לקרוא את ההודעה ולהשיב במסך הניהול.', 'inbox');
+  }, [next, record]);
 
   if (!next || location.pathname.startsWith('/admin')) return null;
 

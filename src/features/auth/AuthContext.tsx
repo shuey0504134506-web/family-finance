@@ -1,3 +1,4 @@
+import { clearRecoverySession } from '../../domain/recoverySession';
 import { clearNewAccount, markNewAccount, markSignedIn } from '../../services/lockSuppress';
 import {
   createContext,
@@ -62,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onAuthStateChanged(auth, (user) => {
-        if (!user) clearOptimistic();
+        if (!user) { clearOptimistic(); clearRecoverySession(); }
         setAuthUser(user);
       }),
     [],

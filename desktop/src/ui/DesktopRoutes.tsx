@@ -1,5 +1,7 @@
 import { BankReviewProvider } from '../../../src/features/banking/BankReviewContext';
 import { BankReviewScreen } from '../../../src/features/banking/BankReviewScreen';
+import { useEffect } from 'react';
+import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
 import { useLang } from '../../../src/i18n/useLang';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
 import { FullScreenMessage } from '../../../src/components/FullScreenMessage';
@@ -75,21 +77,24 @@ function RequireAccount({ phone }: { phone: boolean }) {
               <SpacesProvider uid={state.user.uid} profile={state.profile}>
                 <ListsProvider uid={state.user.uid}>
                   <LockGate>
-                    <RemindersHost />
-                    <BankReviewProvider key={state.user.uid}>
-                    <NotificationsProvider key={state.user.uid}>
-                    <StandingOrdersHost />
-                    {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
-                    <AutoBackupHost />
-                    {phone ? (
-                      <Outlet key={lang} />
-                    ) : (
-                      <DesktopShell key={lang}>
-                        <Outlet />
-                      </DesktopShell>
-                    )}
-                  </NotificationsProvider>
-                  </BankReviewProvider>
+                    <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
+                      <DeviceNotices />
+                      <RemindersHost />
+                      <BankReviewProvider key={state.user.uid}>
+                      <NotificationsProvider key={state.user.uid}>
+                        <StandingOrdersHost />
+                        {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
+                        <AutoBackupHost />
+                        {phone ? (
+                          <Outlet key={lang} />
+                        ) : (
+                          <DesktopShell key={lang}>
+                            <Outlet />
+                          </DesktopShell>
+                        )}
+                      </NotificationsProvider>
+                      </BankReviewProvider>
+                    </SyncNoticeProvider>
                   </LockGate>
                 </ListsProvider>
               </SpacesProvider>
@@ -162,4 +167,15 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
 function ConnectedAdmin() {
   const ui = useUi();
   return ui.me?.kind === 'online' ? <AdminScreen /> : <Navigate to="/" replace />;
+}
+
+function DeviceNotices() {
+  const { saveFailed, needsPasswordSync, sync } = useUi();
+  const { record } = useSyncNotice();
+  useEffect(() => {
+    if (saveFailed) record('השמירה במכשיר נכשלה. אין לסגור את האפליקציה עד שהשמירה תצליח.');
+    if (needsPasswordSync) record('הסיסמה שונתה במקום אחר');
+    if (sync.kind === 'error') record('חלק מהשינויים לא סונכרנו.');
+  }, [saveFailed, needsPasswordSync, sync.kind, record]);
+  return null;
 }

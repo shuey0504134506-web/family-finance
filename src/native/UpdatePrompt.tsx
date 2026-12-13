@@ -66,6 +66,10 @@ export function UpdatePrompt() {
     };
   }, []);
 
+  useEffect(() => {
+    if (info) saveDeferredUpdate(info);
+  }, [info]);
+
   if (!info) return null;
   const windows = info.kind === 'windows';
   const downloaded = !windows && readyVersion() === info.version;
@@ -74,7 +78,6 @@ export function UpdatePrompt() {
     // בזמן הורדה לא סוגרים את החלון בטעות (לחיצה על הרקע או Back)
     if (state === 'busy') return;
     skipVersion(info.version);
-    saveDeferredUpdate(info);
     setInfo(null);
   };
 
