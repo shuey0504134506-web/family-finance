@@ -5,6 +5,7 @@ import type { Space } from '../../domain/spaces';
 /** Implemented only by the encrypted, non-syncing desktop/offline renderer. */
 export interface BankPilotStore {
   read(): BankReviewRow[];
+  assertImportSafe(): void;
   change(fn: (rows: BankReviewRow[]) => BankReviewRow[]): void;
   subscribe(listener: () => void): () => void;
   approve(rows: readonly BankReviewRow[], spaces: readonly Space[], categories: readonly Category[]): Promise<void>;

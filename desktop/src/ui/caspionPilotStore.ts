@@ -22,11 +22,19 @@ export function makeCaspionPilotStore(uid: string, db: LocalDb, current:()=>bool
     if(rows.length>20_000) throw new Error('queue-full');
     db.set(path,{rows});
   }
+  function assertImportSafe(){
+    const known = new Set(read().filter(r=>r.decision==='approved').map(ledgerIds));
+    for(const scope of ['household','business']){
+      const restored=db.list({collection:`users/${uid}/${scope}Transactions`,wheres:[],orders:[]});
+      if(restored.some(entry=>/^bank-[a-f0-9]{64}$/i.test(entry.id)&&!known.has(entry.id))) throw new Error('bank-restore-reconciliation');
+    }
+  }
   return {
-    read, subscribe: listener=>db.subscribe(listener),
+    read, assertImportSafe, subscribe: listener=>db.subscribe(listener),
     change(fn){setRows(fn(read()));},
     flush:async()=>{assertActive();await flush();assertActive();},
     async approve(expected,spaces,categories){
+      assertImportSafe();
       const saved=read();
       const selected=saved.filter(r=>r.decision==='waiting'&&r.selected);
       if(JSON.stringify(selected)!==JSON.stringify(expected)) throw new Error('changed-selection');

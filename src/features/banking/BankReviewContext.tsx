@@ -3,6 +3,7 @@ import { privateStorage } from '../../services/devicePrivacy';
 import { isLocalAccount } from '../../services/localAccount';
 import { useReadyAuth } from '../auth/AuthContext';
 import { getLang } from '../../i18n/lang';
+import { CaspionConsent } from '../../domain/caspionConsent';
 import { parseCaspionExport } from '../../domain/caspionImport';
 import type { Category } from '../../domain/types';
 import type { Space } from '../../domain/spaces';
@@ -13,10 +14,11 @@ import { bankMovementId, ingestBankMovements, type BankMovement, type BankReview
 const Context = createContext<{
   enabled: boolean;
   pilot?: boolean;
-  importFile?: (text:string)=>Promise<void>;
-  chooseFile?: ()=>Promise<void>;
+  importFile?: (read:()=>Promise<string>,confirmed:boolean)=>Promise<void>;
+  chooseFile?: (confirmed:boolean)=>Promise<void>;
   stopWatch?: ()=>void;
   watching?: boolean;
+  reconciliationRequired?: boolean;
   importStatus?: {count:number;skipped:number}|null;
   approvePilot?: (rows:readonly BankReviewRow[],spaces:readonly Space[],categories:readonly Category[])=>Promise<void>;
   flush?: ()=>Promise<void>;
@@ -94,15 +96,16 @@ function CaspionProvider({store,file,uid,children}:{store:BankPilotStore;file?:B
   const [rows,setRows]=useState<BankReviewRow[]>([]);
   const [error,setError]=useState(false);
   const [watching,setWatching]=useState(false);
+  const [reconciliationRequired,setReconciliationRequired]=useState(false);
   const [status,setStatus]=useState<{count:number;skipped:number}|null>(null);
   const token=useRef<string|null>(null);
   const mounted=useRef(false);
   const busy=useRef(false);
-  const generation=useRef(0);
+  const consent=useRef(new CaspionConsent());
   const dirty=useRef(false);
   const timer=useRef<ReturnType<typeof setInterval>>();
   function stopWatch(){
-    generation.current++;
+    consent.current.revoke();
     if(timer.current)clearInterval(timer.current);
     timer.current=undefined;
     const old=token.current;token.current=null;
@@ -111,19 +114,22 @@ function CaspionProvider({store,file,uid,children}:{store:BankPilotStore;file?:B
   }
   useEffect(()=>{
     mounted.current=true;
-    const refresh=()=>{try{setRows(store.read());}catch{setError(true);}};
+    const refresh=()=>{try{setRows(store.read());store.assertImportSafe();setReconciliationRequired(false);}catch(e){if(e instanceof Error&&e.message==='bank-restore-reconciliation'){setReconciliationRequired(true);}else setError(true);}};
     refresh();const unsub=store.subscribe(refresh);
     // The counter and grant are mutable session state, not a DOM ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    return ()=>{mounted.current=false;unsub();generation.current++;if(timer.current)clearInterval(timer.current);const old=token.current;token.current=null;if(old)void file?.revoke(old).catch(()=>{});};
+    return ()=>{mounted.current=false;unsub();consent.current.revoke();if(timer.current)clearInterval(timer.current);const old=token.current;token.current=null;if(old)void file?.revoke(old).catch(()=>{});};
   },[store,file]);
   function change(fn:(rows:BankReviewRow[])=>BankReviewRow[]){
     if(!mounted.current)return false;
     try{store.change(fn);return true;}catch{setError(true);return false;}
   }
-  async function importText(text:string,revision=generation.current){
+  async function importText(text:string,revision=consent.current.current()){
+    if(!mounted.current||!consent.current.permits(revision))return;
+    store.assertImportSafe();
     const parsed=await parseCaspionExport(text,uid);
-    if(!mounted.current||revision!==generation.current)return;
+    if(!mounted.current||!consent.current.permits(revision))return;
+    store.assertImportSafe();
     const previous=store.read();
     const next=ingestBankMovements(previous,parsed.movements,Date.now());
     if(JSON.stringify(next)!==JSON.stringify(previous)){
@@ -131,37 +137,41 @@ function CaspionProvider({store,file,uid,children}:{store:BankPilotStore;file?:B
       dirty.current=true;
     }
     if(dirty.current){await store.flush();dirty.current=false;}
-    if(mounted.current&&revision===generation.current){setStatus({count:next.length-previous.length,skipped:parsed.skipped});setError(false);}
+    if(mounted.current&&consent.current.permits(revision)){setStatus({count:next.length-previous.length,skipped:parsed.skipped});setError(false);}
   }
-  async function manual(text:string){
-    if(busy.current)return;
+  async function manual(read:()=>Promise<string>,confirmed:boolean){
+    if(busy.current||confirmed!==true)return;
+    stopWatch();
+    const revision=consent.current.begin(confirmed);
     busy.current=true;
-    try{await importText(text);}catch{if(mounted.current)setError(true);}finally{busy.current=false;}
+    try{store.assertImportSafe();const text=await read();if(mounted.current&&consent.current.permits(revision))await importText(text,revision);}
+    catch{if(mounted.current&&consent.current.permits(revision))setError(true);}
+    finally{if(consent.current.permits(revision))consent.current.revoke();busy.current=false;}
   }
   async function readWatch(){
-    if(busy.current||!token.current||!file)return;
-    const grant=token.current,revision=generation.current;
+    if(busy.current||!token.current||!file||!consent.current.permits(consent.current.current()))return;
+    const grant=token.current,revision=consent.current.current();
     busy.current=true;
-    try{const text=await file.read(grant);if(mounted.current&&token.current===grant)await importText(text,revision);}
-    catch{if(mounted.current&&revision===generation.current)setError(true);}
+    try{store.assertImportSafe();const text=await file.read(grant);if(mounted.current&&token.current===grant)await importText(text,revision);}
+    catch{if(mounted.current&&consent.current.permits(revision))setError(true);}
     finally{busy.current=false;}
   }
-  async function choose(){
-    if(!file||busy.current)return;
+  async function choose(confirmed:boolean){
+    if(!file||busy.current||confirmed!==true)return;
     stopWatch();
-    const revision=generation.current;
+    const revision=consent.current.begin(confirmed);
     busy.current=true;
     let selected:string|null=null;
-    try{selected=await file.choose(getLang());}
-    catch{if(mounted.current&&revision===generation.current)setError(true);}
+    try{store.assertImportSafe();selected=await file.choose(getLang());}
+    catch{if(mounted.current&&consent.current.permits(revision))setError(true);}
     finally{busy.current=false;}
-    if(!selected)return;
-    if(!mounted.current||revision!==generation.current){await file.revoke(selected).catch(()=>{});return;}
+    if(!selected){if(consent.current.permits(revision))consent.current.revoke();return;}
+    if(!mounted.current||!consent.current.permits(revision)){await file.revoke(selected).catch(()=>{});return;}
     token.current=selected;setWatching(true);
     await readWatch();
     if(mounted.current&&token.current===selected)timer.current=setInterval(()=>void readWatch(),60_000);
   }
   return <Context.Provider value={{enabled:true,pilot:true,rows,change,error,loadDemo:()=>{},importFile:manual,
-    chooseFile:file?choose:undefined,stopWatch,watching,importStatus:status,
+    chooseFile:file?choose:undefined,stopWatch,watching,reconciliationRequired,importStatus:status,
     approvePilot:(selection,spaces,categories)=>store.approve(selection,spaces,categories),flush:()=>store.flush()}}>{children}</Context.Provider>;
 }

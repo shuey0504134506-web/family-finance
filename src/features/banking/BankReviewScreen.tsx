@@ -24,7 +24,7 @@ export function BankReviewScreen() {
 
 function BankReviewContent() {
   const { user } = useReadyAuth();
-  const { rows, change, error, pilot, approvePilot, flush } = useBankReview();
+  const { rows, change, error, pilot, approvePilot, flush, reconciliationRequired } = useBankReview();
   const { spaces, nameOf, ready } = useSpaces();
   const { categories, loading } = useCategories(user.uid);
   const methods = useCustomMethods(user.uid);
@@ -72,6 +72,7 @@ function BankReviewContent() {
     <main className="content stack ai-action-entry">
       <p className="muted small">{pilot?'חיבור מקומי לכספיון — פעולות נשמרות רק אחרי אישור.':'מצב הדגמה בלבד — לא מחובר לבנק ולא משנה את המאזנים.'}</p>
       {error && <p role="alert" className="field-error">{pilot?'לא ניתן לקרוא את קובץ כספיון או לשמור את הפעולות.':'לא ניתן לשמור או לקרוא את טיוטות ההדגמה במכשיר.'}</p>}
+      {reconciliationRequired && <p role="alert" className="field-error">נמצאו פעולות בנק משוחזרות ללא היסטוריית סקירה. הייבוא והאישור חסומים עד להתאמה כדי למנוע כפילויות.</p>}
       {message && <p role="status">{message}</p>}
       {!waiting.length && <p className="muted">אין פעולות שממתינות לאישור.</p>}
       <ol className="tx-list ai-action-review" aria-label="פעולות שממתינות לאישור">
@@ -124,7 +125,7 @@ function BankReviewContent() {
         })}
       </ol>
       <div className="ai-action-footer-content">
-        <button className="btn btn-primary" type="button" disabled={error||busy||!selected.length||!selected.every(valid)} onClick={()=>void approve()}>{tr(`אישור הפעולות שנבחרו (${selected.length})`)}</button>
+        <button className="btn btn-primary" type="button" disabled={error||busy||reconciliationRequired||!selected.length||!selected.every(valid)} onClick={()=>void approve()}>{tr(`אישור הפעולות שנבחרו (${selected.length})`)}</button>
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void later()}>אחר כך</button>
       </div>
     </main>
@@ -132,18 +133,25 @@ function BankReviewContent() {
 }
 
 export function BankDemoSettings() {
-  const { enabled,rows,loadDemo,error,pilot,importFile,chooseFile,stopWatch,watching,importStatus } = useBankReview();
+  const { enabled,rows,loadDemo,error,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
   const navigate=useNavigate();
+  const [consent,setConsent]=useState(false);
   if (!enabled) return null;
   if(pilot)return <div className="stack">
-    <p>כספיון מושך את התנועות במחשב. בחרו את קובץ ה-JSON שכספיון יצר.</p>
-    <p className="muted small">עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לבחור שוב את הקובץ.</p>
-    {chooseFile&&<button type="button" className="btn btn-primary" onClick={()=>void chooseFile()}>חיבור לקובץ כספיון</button>}
-    {watching&&<button type="button" className="btn btn-secondary" onClick={stopWatch}>הפסקת הסנכרון</button>}
-    <label className="field-label">ייבוא חד-פעמי מקובץ כספיון<input type="file" className="input" accept=".json,application/json" onChange={async e=>{
+    <p>כספיון הוא יישום נפרד שמייצא תנועות מהבנק ומחברות האשראי. ניהול כספים קוראת רק את הקובץ שבחרתם, ללא גישה ישירה לחשבון הבנק.</p>
+    <p className="muted small">עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לאשר ולבחור שוב את הקובץ.</p>
+    <p className="muted small">הנתונים המיובאים נשמרים בחשבון המקומי המוצפן בלבד, ללא העלאה לענן או ל-AI. קובץ המקור של כספיון עלול להיות קריא ללא הצפנה. אין למסור כאן סיסמת בנק או פרטי כרטיס. יש לוודא שהגישה לכספיון מותרת לפי תנאי הבנק וחברת האשראי.</p>
+    <label className="check-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> אני מורשה/ית להשתמש במידע שבקובץ ומאשר/ת קריאה מקומית לצורך סקירת הפעולות בלבד.</label>
+    {chooseFile&&<button type="button" className="btn btn-primary" disabled={!consent||reconciliationRequired} onClick={()=>{setConsent(false);void chooseFile(consent);}}>חיבור לקובץ כספיון</button>}
+    {watching&&<p role="status">קריאה מקומית פעילה</p>}
+    <button type="button" className="btn btn-secondary" onClick={()=>{setConsent(false);stopWatch?.();}}>ביטול הרשאה והפסקת הקריאה</button>
+    <label className="field-label">ייבוא חד-פעמי מקובץ כספיון<input type="file" className="input" disabled={!consent||reconciliationRequired} accept=".json,application/json" onChange={e=>{
       const file=e.target.files?.[0];e.target.value='';
-      if(file){if(file.size>MAX_CASPION_BYTES){await importFile?.('');return;}await importFile?.(await file.text().catch(()=>''));}
+      if(file&&consent){setConsent(false);void importFile?.(()=>file.size>MAX_CASPION_BYTES?Promise.resolve(''):file.text(),consent);}
     }}/></label>
+    <p className="muted small">הביטול מפסיק קריאות נוספות בניהול כספים; אינו מבטל גישה בכספיון או בבנק ואינו מוחק פעולות שכבר נקלטו או אושרו.</p>
+    <button type="button" className="btn btn-secondary" onClick={()=>navigate('/privacy')}>מדיניות הפרטיות</button>
+    {reconciliationRequired&&<p role="alert" className="field-error">נמצאו פעולות בנק משוחזרות ללא היסטוריית סקירה. הייבוא והאישור חסומים עד להתאמה כדי למנוע כפילויות.</p>}
     {importStatus&&<p role="status">{tr(`פעולות חדשות: ${importStatus.count}, שורות שלא נקלטו: ${importStatus.skipped}`)}</p>}
     {error&&<p className="field-error" role="alert">לא ניתן לקרוא את קובץ כספיון או לשמור את הפעולות.</p>}
     {!!rows.filter(r=>r.decision==='waiting').length&&<button type="button" className="btn btn-secondary" onClick={()=>navigate('/notifications')}>התראות והודעות</button>}

@@ -91,9 +91,9 @@ ipcMain.handle('caspion:choose',async(e,lang:unknown)=>{
   if(!win||e.senderFrame!==e.sender.mainFrame) throw new Error('invalid-sender');
   const result=await dialog.showOpenDialog(win,{title:lang==='en'?'Select Caspion JSON export':'בחירת קובץ ייצוא כספיון',properties:['openFile'],filters:[{name:'JSON',extensions:['json']}]});
   if(result.canceled||result.filePaths.length!==1||e.sender.isDestroyed()) return null;
+  // Selection creates a capability only. No file bytes are read until the renderer
+  // confirms the current consent revision and requests a read.
   const file=result.filePaths[0];
-  await readCaspionFile(file);
-  if(e.sender.isDestroyed()) return null;
   const token=randomUUID(),sender=e.sender.id;
   caspionGrants.set(sender,{token,file});
   e.sender.once('destroyed',()=>caspionGrants.delete(sender));

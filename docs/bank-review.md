@@ -88,3 +88,53 @@ backup currently does not include review decisions; restore/re-import needs reco
 No native/background banking refresh while the Windows app is closed; no Android/web pilot,
 no live banking test, no public release. Complete the provider-specific reconciliation,
 backup semantics, native UI tests, review licensing/terms and explicit consent before rollout.
+
+## Phase 3: consent and launch requirements
+
+- A separate unchecked confirmation is required before each local file connection or
+  single import; no consent is remembered across connections or restarts. Revocation
+  invalidates outstanding asynchronous reads/parses before persistence and releases
+  the file capability. Bank-side permissions are independent; revoking this file
+  connection does not revoke Caspion's bank access or delete previously saved records.
+- The desktop privacy policy contains a local-pilot supplement (version 1); the web
+  policy explains the current limitation. Existing global privacy-policy version and
+  Firestore registration rules are unchanged; no mandatory blanket re-consent.
+- Portable financial restore can carry approved transactions but not pending rows or
+  decisions. If a bank ledger ID without its matching approval is detected, automatic
+  ingestion and approval fail closed. Full portable inbox migration is still a gate.
+- Caspion source is MIT licensed (LICENSE at d4fa768), but this is not authorization
+  from any bank or card issuer. Its README disclaims risks involving credentials;
+  ask the institution whether read-only credentials and automated access are permitted.
+  Upstream uses keytar and AES-CTR for configuration encryption, not authenticated
+  encryption; no upstream credential-security assertion or hosted scraper is approved.
+  Install Caspion separately, select permitted read-only accounts, choose only local JSON
+  export into a private OS folder, disable external exporters and configure its refresh.
+  No vendor key, bank password or OTP is needed by Family Finance for the local import.
+- For multi-device service, obtain a regulated provider's sandbox credentials, stated
+  permitted uses and production contract, documented institution-hosted consent and
+  revocation, supported institutions, scopes, data retention, webhook signing/refresh
+  semantics, security review and legal review. Read-only; no payment authorization scope.
+  Do not implement a fake OAuth endpoint or deploy a scraper with stored bank credentials.
+  https://www.boi.org.il/roles/statistics/banking/online_banking/online_open_banking_data/
+  https://www.gov.il/he/pages/guide_0002
+
+### Candidate cloud provider: Open Finance (not connected)
+
+Public docs describe server-only credentials and a bank-hosted approval step:
+https://docs.open-finance.ai/docs/creating-your-first-connection
+https://docs.open-finance.ai/docs/getting-started
+https://docs.open-finance.ai/docs/providers
+
+Request a sandbox organization with only `create:connections`, `read:connections`,
+`read:accounts`, `read:transactions`, `read:providers` and narrowly scoped
+revocation rights confirmed by provider; **no payment or mandate scopes**. Ask for
+the current price, permitted customer-facing resale/use, regulator license and
+whether Family Finance needs its own license, exact Israeli bank/card coverage
+(including direct debit cards), transactions availability and update delays, sandbox
+data, webhook authenticity/replay handling, consent expiration and deletion procedure.
+Production must remain disabled until all requirements are verified.
+
+For example, Isracard's developer portal confirms that its direct API, including
+sandbox, requires an appropriate regulatory certificate, and customer consent is
+performed on its own website/app:
+https://www.isracard.co.il/developer-portal
