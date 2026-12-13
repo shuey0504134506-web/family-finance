@@ -7,8 +7,7 @@ import { getLang } from '../../i18n/lang';
 import { tr } from '../../i18n/translate';
 import { formatDisplayDate, todayIso } from '../../domain/dates';
 import { CURRENCY_CODES, getCurrency, isCurrencyCode } from '../../domain/currency';
-import { choicesFor, choiceKey, choiceText, parseChoiceKey } from '../../domain/payment';
-import { buildTransaction, validateDraft, type TransactionDraft } from '../../domain/transactionInput';
+import { choicesFor, choiceKey, choiceText } from '../../domain/payment';
 import { inSpace, type Space } from '../../domain/spaces';
 import { useSpaces } from '../spaces/SpacesContext';
 import { useSpace } from '../spaces/SpaceRoute';
@@ -18,18 +17,16 @@ import type { Category, TransactionType } from '../../domain/types';
 import { useCustomMethods } from '../../hooks/useCustomMethods';
 import { newId } from '../../services/ids';
 import { transactionsCollection } from '../../services/transactionService';
-import { buildTask, buildShoppingItem, validateTaskDraft, validateItemName, REMIND_LABELS, type RemindMode } from '../../domain/tasks';
-import { validateDebt, DEFAULT_DEBT_CATEGORIES, GOODS_CATEGORY, GOODS_AGOROT, type Debt } from '../../domain/debt';
+import { REMIND_LABELS, type RemindMode } from '../../domain/tasks';
+import { DEFAULT_DEBT_CATEGORIES, GOODS_CATEGORY } from '../../domain/debt';
 import { parseShekelsToAgorot } from '../../domain/money';
-import { orderFromTransaction } from '../../domain/standingOrder';
+import { buildActionWrite, validActionRow, type Proposal, type Row } from './aiActionRows';
 import { describeAiError, AI_SUPPORTED, useAiActionAccess } from '../../services/aiService';
 
 import { readAiActionPermissions, saveAiActionPermissions, subscribeAiActionPermissions } from './aiActionPermissions';
 
 const noPermissions = { text: false, recording: false, dictation: false };
 
-type Proposal = {kind: 'transaction'|'standing'|'task'|'shopping'|'debt';type: TransactionType; amountText: string; date: string; currency: string; counterparty: string; note: string; categoryId: string; payment: string; title:string; remind:RemindMode; remindDate:string; direction:'owe'|'owed'|''; dueDate:string; debtCategory:string; evidence?: string};
-type Row = Proposal & {id: string; createdAt:number; titheStatus: TransactionDraft['titheStatus']; isTithePayment: boolean};
 type Speech = {lang:string; onresult:null|((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void); onerror:null|(()=>void); onend:null|(()=>void); start():void; abort():void};
 type SpeechConstructor = new()=>Speech;
 
@@ -211,18 +208,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     }catch(e){setError(describeAiError(e));}finally{lock.current=false;setBusy(false);}
   }
   const update=(id:string,patch:Partial<Row>)=>setRows(previous=>previous.map(row=>row.id===id?{...row,...patch}:row));
-  const draftOf=(row:Row):TransactionDraft=>({
-    type:row.type,amountText:row.amountText,date:row.date,counterparty:row.counterparty,categoryId:row.categoryId,
-    paymentMethod:parseChoiceKey(row.payment).method,paymentLabel:parseChoiceKey(row.payment).label??'',note:row.note,titheStatus:row.titheStatus,isTithePayment:row.isTithePayment,
-    currency:row.currency as TransactionDraft['currency'],
-  });
-  const valid=(row:Row)=>{
-    if(row.kind==='task')return Object.keys(validateTaskDraft({title:row.title,remind:row.remind,remindDate:row.remindDate})).length===0;
-    if(row.kind==='shopping')return !validateItemName(row.title);
-    if(row.kind==='debt'&&row.debtCategory===GOODS_CATEGORY)return !!row.direction&&Object.keys(validateDebt({name:row.counterparty,amountAgorot:GOODS_AGOROT,category:GOODS_CATEGORY,date:row.date,dueDate:row.dueDate,note:row.note,goods:true})).length===0;
-    if(row.kind==='debt')return !!row.direction&&isCurrencyCode(row.currency)&&payments.some(p=>p.type==='expense'&&p.key===row.payment)&&Object.keys(validateDebt({name:row.counterparty,amountAgorot:parseShekelsToAgorot(row.amountText),category:row.debtCategory,date:row.date,dueDate:row.dueDate,note:row.note})).length===0;
-    return isCurrencyCode(row.currency)&&payments.some(p=>p.type===row.type&&p.key===row.payment)&&Object.keys(validateDraft(draftOf(row),available.filter(c=>c.type===row.type).map(c=>c.id))).length===0;
-  };
+  const valid = (row: Row) => validActionRow(row, available, payments);
   async function save(){
     if(lock.current||!rows.length||!rows.every(valid)||(unresolved.length>0&&!allowPartial))return;
     lock.current=true;setSaving(true);setError('');
@@ -230,25 +216,11 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       const now=Date.now();
       const batch=writeBatch(db);
       for(const row of rows){
-        const context={id:row.id,scope:space.scope,businessId:space.businessId,now,createdAt:row.createdAt};
-        if(row.kind==='task'){batch.set(doc(db,'users',uid,'tasks',row.id),buildTask({title:row.title,remind:row.remind,remindDate:row.remindDate},context));continue;}
-        if(row.kind==='shopping'){batch.set(doc(db,'users',uid,'shoppingItems',row.id),buildShoppingItem(row.title,context));continue;}
-        if(row.kind==='debt'){
-          if(row.debtCategory===GOODS_CATEGORY){
-            const debt:Debt={id:row.id,scope:space.scope,...(space.businessId?{businessId:space.businessId}:{}),direction:row.direction as Debt['direction'],name:row.counterparty.trim(),amountAgorot:GOODS_AGOROT,category:GOODS_CATEGORY,paymentMethod:'cash',date:row.date,...(row.dueDate?{dueDate:row.dueDate}:{}),note:row.note.trim(),payments:[],createdAt:row.createdAt,updatedAt:now};
-            batch.set(doc(db,'users',uid,'debts',row.id),debt);continue;
-          }
-          const payment=parseChoiceKey(row.payment);
-          const debt:Debt={id:row.id,scope:space.scope,...(space.businessId?{businessId:space.businessId}:{}),direction:row.direction as Debt['direction'],name:row.counterparty.trim(),amountAgorot:parseShekelsToAgorot(row.amountText)!,currency:row.currency as Debt['currency'],category:row.debtCategory.trim(),paymentMethod:payment.method,...(payment.label?{paymentLabel:payment.label}:{}),date:row.date,...(row.dueDate?{dueDate:row.dueDate}:{}),note:row.note.trim(),payments:[],createdAt:row.createdAt,updatedAt:now};
-          batch.set(doc(db,'users',uid,'debts',row.id),debt);continue;
-        }
-        const tx=buildTransaction(draftOf(row),{...context,categoryName:available.find(c=>c.id===row.categoryId)!.name});
-        if(row.kind==='standing'){
-          const order=orderFromTransaction(tx,space.scope,{id:row.id,now,today:todayIso()});
-          order.nextDue=row.date;
-          order.createdAt=row.createdAt;
-          batch.set(doc(db,'users',uid,'standingOrders',row.id),order);
-        } else batch.set(doc(transactionsCollection(uid,space.scope),row.id),tx);
+        const write = buildActionWrite(row, space, available, now, todayIso());
+        const ref = write.collection === 'transactions'
+          ? doc(transactionsCollection(uid, space.scope), row.id)
+          : doc(db, 'users', uid, write.collection, row.id);
+        batch.set(ref, write.value);
       }
       await batch.commit();
       onSaved();

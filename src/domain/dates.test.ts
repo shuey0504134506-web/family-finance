@@ -5,7 +5,6 @@ import {
   formatDisplayDate,
   formatMonthYear,
   isValidIsoDate,
-  lastMonths,
   monthDateRange,
   monthStatus,
   todayIso,
@@ -64,8 +63,8 @@ describe('תאריכים', () => {
     expect('2026-03-01' <= end).toBe(false);
   });
 
-  it('lastMonths מחזיר 12 חודשים אחרונים מהישן לחדש', () => {
-    const months = lastMonths('2026-10', 12);
+  it('addMonths מאפשר לחשב 12 חודשים אחרונים מהישן לחדש', () => {
+    const months = Array.from({ length: 12 }, (_, i) => addMonths('2026-10', i - 11));
     expect(months).toHaveLength(12);
     expect(months[0]).toBe('2025-11');
     expect(months[11]).toBe('2026-10');

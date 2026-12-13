@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WrongKeyError } from './crypto';
-import { derivedCandidates, normalizeAnswer, pickDerived, type TxLike } from './recovery';
+import { derivedCandidates, normalizeAnswer, type TxLike } from './recovery';
 import { changeVaultPassword, createVault, recoverVaultKey, sealVault, setVaultRecovery, unlockVault } from './vault';
 
 const IT = 1000;
@@ -96,12 +96,7 @@ describe('שאלות נגזרות מהפעולות', () => {
   it('חודש עם פחות מ-4 פעולות לא מייצר שאלות', () => {
     expect(derivedCandidates({ household: sep.slice(0, 3), business: [] }, '2026-10')).toEqual([]);
   });
-  it('בוחר שאלות שונות בסוגן', () => {
-    const list = derivedCandidates({ household: sep, business: [] }, '2026-10');
-    const picked = pickDerived(list, 2);
-    expect(picked).toHaveLength(2);
-    expect(new Set(picked.map((p) => p.question.template)).size).toBe(2);
-  });
+
 });
 
 import { recomputeDerived } from './recovery';

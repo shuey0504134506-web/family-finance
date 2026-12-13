@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { detectLayout } from './layout';
-import { isCardLumpSum, parseWorkbook } from './parse';
+import { isCardLumpSum } from './parse';
+import { parseWorkbook } from '../../golden/parseTestSupport';
 
 // הפריסות כאן בנויות לפי כותרות הייצוא המוכרות של כל מוסד. אין בהן נתונים אמיתיים.
 

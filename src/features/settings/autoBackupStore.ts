@@ -1,4 +1,4 @@
-import { DEFAULT_AUTO_BACKUP, parseAutoBackupState, type AutoBackupState } from '../../domain/autoBackup';
+import { DEFAULT_AUTO_BACKUP, type AutoBackupState } from '../../domain/autoBackup';
 import type { BackupRecipient } from '../../domain/backupEncryption';
 
 export type ManagedBackupState = AutoBackupState & { needsSetup?: boolean; recipient?: BackupRecipient };
@@ -11,7 +11,7 @@ export function readAutoBackup(uid: string): ManagedBackupState {
       return { enabled: true, lastAt: null, recipient: saved.recipient };
     }
     if (saved?.enabled === false) return DEFAULT_AUTO_BACKUP;
-    if (saved?.enabled === true || parseAutoBackupState(localStorage.getItem(`ff.autoBackup.v1.${uid}`)).enabled) {
+    if (saved?.enabled === true || JSON.parse(localStorage.getItem(`ff.autoBackup.v1.${uid}`) ?? 'null')?.enabled === true) {
       return { ...DEFAULT_AUTO_BACKUP, needsSetup: true };
     }
   } catch {

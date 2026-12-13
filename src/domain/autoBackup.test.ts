@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BACKUP_INTERVAL_MS, isBackupDue, parseAutoBackupState } from './autoBackup';
+import { BACKUP_INTERVAL_MS, isBackupDue } from './autoBackup';
 
 describe('isBackupDue', () => {
   const now = 1_000_000_000_000;
@@ -15,14 +15,5 @@ describe('isBackupDue', () => {
   });
   it('תאריך גיבוי בעתיד (שעון שהוזז): מגבים', () => {
     expect(isBackupDue({ enabled: true, lastAt: now + 5 }, now)).toBe(true);
-  });
-});
-
-describe('parseAutoBackupState', () => {
-  it('ערך תקין, חסר או שבור', () => {
-    expect(parseAutoBackupState('{"enabled":true,"lastAt":5}')).toEqual({ enabled: true, lastAt: 5 });
-    expect(parseAutoBackupState(null)).toEqual({ enabled: false, lastAt: null });
-    expect(parseAutoBackupState('{{')).toEqual({ enabled: false, lastAt: null });
-    expect(parseAutoBackupState('{"enabled":"yes","lastAt":"x"}')).toEqual({ enabled: false, lastAt: null });
   });
 });

@@ -50,26 +50,7 @@ export async function saveFile(filename: string, content: string, mime: string):
   }
 
   const blob = new Blob([content], { type: mime });
-  const file = new File([blob], name, { type: mime });
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
-  if (mobile && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: name });
-      return 'shared';
-    } catch (error) {
-      if (isCancel(error)) return 'cancelled';
-      // ממשיכים להורדה רגילה
-    }
-  }
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return 'downloaded';
+  return saveBrowserBlob(blob, name);
 }
 
 /** מפרק כתובת data:image/...;base64,... לסוג, סיומת ותוכן base64. מחזיר null אם זו לא תמונה בקידוד base64. */
@@ -107,7 +88,11 @@ export async function saveImage(baseName: string, dataUrl: string): Promise<Save
 
   const bytes = Uint8Array.from(atob(parsed.base64), (c) => c.charCodeAt(0));
   const blob = new Blob([bytes], { type: parsed.mime });
-  const file = new File([blob], name, { type: parsed.mime });
+  return saveBrowserBlob(blob, name);
+}
+
+async function saveBrowserBlob(blob: Blob, name: string): Promise<SaveOutcome> {
+  const file = new File([blob], name, { type: blob.type });
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
   if (mobile && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
     try {
@@ -115,15 +100,19 @@ export async function saveImage(baseName: string, dataUrl: string): Promise<Save
       return 'shared';
     } catch (error) {
       if (isCancel(error)) return 'cancelled';
+      // ממשיכים להורדה רגילה
     }
   }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   return 'downloaded';
 }

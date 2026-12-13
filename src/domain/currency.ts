@@ -52,11 +52,6 @@ export function currencyOf(item: { currency?: CurrencyCode }): CurrencyCode {
   return item.currency ?? LEGACY_CURRENCY;
 }
 
-/** האם הפעולה במטבע הראשי. רק פעולות כאלה נכנסות לתקציב, למעשרות ולסיכום הראשי. */
-export function isPrimaryCurrency(item: { currency?: CurrencyCode }): boolean {
-  return currencyOf(item) === current;
-}
-
 export interface CurrencyTotals {
   currency: CurrencyCode;
   incomeAgorot: number;

@@ -33,8 +33,14 @@ describe('שכבת ההגנה מנעילה בפעולות חיצוניות', () 
   });
 
   it('כל מסך שיש בו שדה קובץ מוסתר או קישור tel/mailto מכוסה: ההגנה המרכזית מותקנת בכל נקודות הכניסה', () => {
-    for (const entry of ['src/main.tsx', 'desktop/src/main.tsx', 'desktop/src/main.phone.tsx']) {
-      expect(readFileSync(entry, 'utf8'), entry).toContain('installLockGuards()');
+    expect(readFileSync('src/main.tsx', 'utf8')).toContain('installLockGuards()');
+    // Both desktop targets now call the same bootstrap; keep checking the call at every entry point.
+    const bootstrap = readFileSync('desktop/src/bootstrap.tsx', 'utf8');
+    expect(bootstrap).toMatch(/export function startDesktop\([\s\S]*?installLockGuards\(\);[\s\S]*?createRoot\(/);
+    for (const entry of ['desktop/src/main.tsx', 'desktop/src/main.phone.tsx']) {
+      const source = readFileSync(entry, 'utf8');
+      expect(source, entry).toContain("import { startDesktop } from './bootstrap'");
+      expect(source, entry).toMatch(/\bstartDesktop\(/);
     }
   });
 

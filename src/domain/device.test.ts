@@ -17,6 +17,16 @@ describe('detectDevice', () => {
   it('אייפד שמציג את עצמו כמק נחשב אייפון/אייפד', () => {
     expect(detectDevice({ userAgent: MAC, maxTouchPoints: 5 })).toBe('ios');
   });
+  it.each([
+    ['Android', { userAgent: ANDROID }, 'android'],
+    ['Windows', { userAgent: WIN }, 'windows'],
+    ['iPhone', { userAgent: IPHONE }, null],
+    ['iPad with desktop UA', { userAgent: MAC, maxTouchPoints: 5 }, null],
+    ['macOS', { userAgent: MAC }, null],
+    ['Linux', { userAgent: 'X11; Linux x86_64' }, null],
+  ] as const)('offers the appropriate install file on %s', (_label, env, expected) => {
+    expect(installerFor(detectDevice(env))).toBe(expected);
+  });
   it('קבצי התקנה רק לחלונות ולאנדרואיד', () => {
     expect(installerFor('windows')).toBe('windows');
     expect(installerFor('android')).toBe('android');

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  businessNet,
   businessTransferToHousehold,
   householdTotals,
   totalsByCategory,
@@ -35,11 +34,11 @@ describe('נטו עסק והעברה למשק הבית (דוגמה מהמסמך)
   const business = totalsOf([income(3_000_000), expense(1_200_000)]);
 
   it('נטו העסק הוא 18,000', () => {
-    expect(businessNet(business)).toBe(1_800_000);
+    expect(business.balanceAgorot).toBe(1_800_000);
   });
 
   it('למשק הבית עוברים 18,000 ולא 30,000 (אין ספירה כפולה)', () => {
-    const transfer = businessTransferToHousehold(businessNet(business));
+    const transfer = businessTransferToHousehold(business.balanceAgorot);
     expect(transfer).toBe(1_800_000);
 
     const household = householdTotals([], transfer);
@@ -60,9 +59,9 @@ describe('נטו עסק והעברה למשק הבית (דוגמה מהמסמך)
   it('חודש הפסדי בעסק יוצר הפסד במשק הבית (ברירת המחדל)', () => {
     // עסק: הכנסות 1,000, הוצאות 4,000 -> הפסד של 3,000
     const loss = totalsOf([income(100_000), expense(400_000)]);
-    expect(businessNet(loss)).toBe(-300_000);
+    expect(loss.balanceAgorot).toBe(-300_000);
 
-    const transfer = businessTransferToHousehold(businessNet(loss));
+    const transfer = businessTransferToHousehold(loss.balanceAgorot);
     expect(transfer).toBe(-300_000);
 
     // במשק הבית: הכנסה עצמית 5,000, הוצאות 1,000, והפסד העסק מקטין את ההכנסה
@@ -74,7 +73,7 @@ describe('נטו עסק והעברה למשק הבית (דוגמה מהמסמך)
 
   it('אפשר לעבור להגדרה שבה הפסד עסקי לא עובר למשק הבית', () => {
     const loss = totalsOf([income(100_000), expense(400_000)]);
-    expect(businessTransferToHousehold(businessNet(loss), 'positive-only')).toBe(0);
+    expect(businessTransferToHousehold(loss.balanceAgorot, 'positive-only')).toBe(0);
     expect(businessTransferToHousehold(1_800_000, 'positive-only')).toBe(1_800_000);
   });
 

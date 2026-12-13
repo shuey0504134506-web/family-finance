@@ -123,32 +123,7 @@ export function derivedCandidates(
   return out;
 }
 
-/**
- * בוחר שאלה נגזרת שונה בסוגה ובחודש מכל קודמותיה. מחזיר עד `count` שאלות.
- */
-export function pickDerived(candidates: readonly DerivedCandidate[], count: number): DerivedCandidate[] {
-  const picked: DerivedCandidate[] = [];
-  const usedTemplates = new Set<string>();
-  const usedMonths = new Set<string>();
-  for (const pass of [true, false]) {
-    for (const c of candidates) {
-      if (picked.length >= count) return picked;
-      if (picked.includes(c)) continue;
-      const fresh = !usedTemplates.has(c.question.template!) && !usedMonths.has(`${c.scope}:${c.month}`);
-      if (pass && !fresh) continue;
-      if (!pass && usedTemplates.has(c.question.template!) && picked.some((p) => p.question.text === c.question.text)) continue;
-      picked.push(c);
-      usedTemplates.add(c.question.template!);
-      usedMonths.add(`${c.scope}:${c.month}`);
-    }
-  }
-  return picked;
-}
-
-/**
- * מחשב מחדש את התשובה לשאלה נגזרת מהנתונים הנוכחיים. null אם כבר אי אפשר (תיקו או חודש שהתרוקן).
- * קוראים לזה בכל כניסה, כדי שעריכת פעולה ישנה לא תנעל את השחזור.
- */
+/** Recompute from current data so editing a historical transaction cannot lock recovery. */
 export function recomputeDerived(q: RecoveryQuestion, byScope: Record<Scope, readonly TxLike[]>, currentMonth: YearMonth): string | null {
   if (q.kind !== 'derived') return null;
   const hit = derivedCandidates(byScope, currentMonth).find((c) => c.question.template === q.template && c.month === q.month && c.scope === q.scope);

@@ -1,5 +1,4 @@
 import type { Agorot } from './money';
-import { toYearMonth } from './dates';
 import { totalsByCategory, totalsOf, transferFromBusinesses } from './summary';
 import { normalizeText } from './fuzzy';
 import { paymentLabelOf } from './payment';
@@ -13,10 +12,6 @@ export interface PeriodTotals {
   balanceAgorot: Agorot;
   /** רק במשק הבית: ההכנסה (או ההפסד) שעברה מהעסק, כבר כלולה ב-incomeAgorot */
   fromBusinessAgorot: Agorot;
-}
-
-export function monthsOfYear(year: number): string[] {
-  return Array.from({ length: 12 }, (_, i) => toYearMonth(year, i + 1));
 }
 
 const inMonths = <T extends Tx>(items: readonly T[], months: ReadonlySet<string>) =>

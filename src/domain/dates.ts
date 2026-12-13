@@ -81,11 +81,6 @@ export function monthDateRange(ym: YearMonth): { start: IsoDate; end: IsoDate } 
   return { start: `${ym}-01`, end: `${ym}-31` };
 }
 
-/** רשימת N חודשים שנגמרת ב-endYm (כולל), מהישן לחדש. */
-export function lastMonths(endYm: YearMonth, count: number): YearMonth[] {
-  return Array.from({ length: count }, (_, i) => addMonths(endYm, i - (count - 1)));
-}
-
 export function hebrewMonthName(ym: YearMonth): string {
   return translateText(HEBREW_MONTHS[parseYearMonth(ym).month - 1]);
 }

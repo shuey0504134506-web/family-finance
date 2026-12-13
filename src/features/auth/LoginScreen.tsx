@@ -1,3 +1,5 @@
+import { auth } from '../../firebase/config';
+import { chooseDevicePrivacy, isSharedDevice } from '../../services/devicePrivacy';
 import { Capacitor } from '@capacitor/core';
 import { AuthShell } from '../../components/AuthShell';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
@@ -23,6 +25,8 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [privacyError, setPrivacyError] = useState(false);
+  const shared = isSharedDevice();
   const submitting = useRef(false);
 
   const effectiveEmail = remembered ? remembered.email : email;
@@ -51,6 +55,17 @@ export function LoginScreen() {
     } finally {
       submitting.current = false;
       setBusy(false);
+    }
+  }
+
+  function changeDeviceMode(enabled: boolean) {
+    if (auth.currentUser || submitting.current) return;
+    try {
+      chooseDevicePrivacy(enabled);
+      // Firebase Auth and Firestore choose persistence when the page starts.
+      window.location.reload();
+    } catch {
+      setPrivacyError(true);
     }
   }
 
@@ -97,6 +112,14 @@ export function LoginScreen() {
             autoFocus={Boolean(remembered)}
           />
 
+          {!Capacitor.isNativePlatform() && !window.desktopUpdate && <>
+            <label className="check-row login-device-choice">
+              <input type="checkbox" checked={shared} disabled={busy} onChange={event => changeDeviceMode(event.target.checked)} />
+              <span>מכשיר משותף? אל תשמור את הכניסה שלי</span>
+            </label>
+            {shared && <p className="muted login-device-note">במכשיר משותף החיבור נשמר להפעלה בלבד. יש להמתין לסנכרון לפני סגירה.</p>}
+            {privacyError && <p className="form-error" role="alert">לא ניתן לשנות את מצב המכשיר. יש לבדוק שהדפדפן מאפשר אחסון להפעלה.</p>}
+          </>}
           {error && (
             <div className="form-error" role="alert">
               {error}

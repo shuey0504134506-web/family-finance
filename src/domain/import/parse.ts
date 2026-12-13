@@ -1,4 +1,4 @@
-import { detectLayout, type ColumnRole, type Layout } from './layout';
+import type { ColumnRole, Layout } from './layout';
 import type { Sheet, Table } from './text';
 import { cleanText, parseAmountAgorot, parseDateCell, type Cell } from './values';
 import type { PaymentMethod, TransactionType } from '../types';
@@ -175,32 +175,6 @@ export function parseSheet(sheet: Sheet, layout: Layout, rejected: RejectedImpor
     });
   }
   return out;
-}
-
-export interface ParsedSheet {
-  sheet: Sheet;
-  layout: Layout;
-  rows: ImportRow[];
-}
-
-/** מזהה פריסה לכל גיליון שנראה כרשימת תנועות ומפרק אותו. גיליונות אחרים מדולגים. */
-export function parseWorkbook(sheets: readonly Sheet[]): { parsed: ParsedSheet[]; skipped: string[] } {
-  const parsed: ParsedSheet[] = [];
-  const skipped: string[] = [];
-  for (const sheet of sheets) {
-    const layout = detectLayout(sheet.rows);
-    if (!layout) {
-      skipped.push(sheet.name);
-      continue;
-    }
-    const rows = parseSheet(sheet, layout);
-    if (rows.length === 0 && layout.confidence === 'guess') {
-      skipped.push(sheet.name);
-      continue;
-    }
-    parsed.push({ sheet, layout, rows });
-  }
-  return { parsed, skipped };
 }
 
 export type { Layout, ColumnRole, Table };

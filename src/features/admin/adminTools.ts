@@ -1,4 +1,5 @@
-import type { AdminLogEntry, AdminUserRow } from '../../services/adminService';
+import { isAdminEmail } from '../../config/admin';
+import type { AdminLogEntry, AdminUserRow, ApprovalStatus, UsageLevel } from '../../services/adminService';
 
 /** לוגיקה טהורה של מסך הניהול: סינון, מיון, ייצוא ותוויות. */
 
@@ -111,4 +112,32 @@ export const LOG_LABEL: Record<string, string> = {
 
 export function logLine(e: AdminLogEntry): string {
   return [LOG_LABEL[e.action] ?? e.action, e.email, e.detail].filter(Boolean).join(' · ');
+}
+
+export const USAGE_LABEL: Record<UsageLevel, string> = {
+  high: 'שימוש גבוה',
+  medium: 'שימוש בינוני',
+  low: 'שימוש נמוך',
+  idle: 'לא פעיל',
+};
+
+const STATUS_LABEL: Record<ApprovalStatus, string> = {
+  approved: 'מאושר',
+  pending: 'ממתין לאישור',
+  blocked: 'חסום',
+  none: 'בלי החלטה',
+};
+
+/** כשדרישת האישור כבויה, חשבון "ממתין" בפועל נכנס רגיל, ולכן לא מציגים אותו כממתין. */
+export function statusLabel(status: ApprovalStatus, required: boolean | null): string {
+  return status === 'pending' && required === false ? 'פעיל (בלי אישור)' : STATUS_LABEL[status];
+}
+
+export function selectAccounts(users: readonly AdminUserRow[], sort: AccountSort, filter: AccountFilter, generatedAt: number, accountSearch: string, approvalRequired: boolean | null) {
+  const aq = accountSearch.trim().toLowerCase();
+  // חשבון המנהל תמיד ראשון
+  return sortAccounts(users, sort)
+    .filter((u) => matchesFilter(u, filter, generatedAt))
+    .filter((u) => !aq || `${u.email} ${statusLabel(u.status, approvalRequired)} ${USAGE_LABEL[u.usage]} ${isAdminEmail(u.email) ? 'חשבון מנהל' : ''}`.toLowerCase().includes(aq))
+    .sort((a, b) => Number(isAdminEmail(b.email)) - Number(isAdminEmail(a.email)));
 }

@@ -132,7 +132,7 @@ Firestore מאותחל עם `persistentLocalCache` (IndexedDB, מספר לשונ
 | --- | --- | --- |
 | הוספה/עריכה של פעולה | `/:scope/add/:type`, `/:scope/edit/:id` | מזהה נוצר פעם אחת, כתיבה לא ממתינה לשרת, כישלון מדווח |
 | מעשרות | `/tithes` | מצטבר מכל ההיסטוריה עד סוף החודש הנבחר (`buildTitheInputs` + `titheByMonth`) |
-| תקציב | `/:scope/budget` | `buildBudgetRows`, ספי התראה ב-`budget.ts` |
+| תקציב | `/:scope/budget` | `buildBudgetRowsFromMap`, ספי התראה ב-`budget.ts` |
 | קטגוריות | `/categories` | הוספה, שינוי שם, השבתה (ללא מחיקה) |
 | חיפוש | `/search` | טוען את כל הפעולות למכשיר ומסנן שם (`search.ts`) |
 | סיכומים | `/summary` | `periods.ts`: סיכום חודש/שנה, פירוט קטגוריות, השוואה |
