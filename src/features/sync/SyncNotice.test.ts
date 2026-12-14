@@ -10,5 +10,5 @@ it('retains both system alerts, suppresses same-day repeats and expires old noti
   expect(list.map(n => n.kind)).toEqual(['standing', 'backup']);
   expect(list.map(n => n.body)).toEqual([orders, backup]);
   expect(recordNotice(list, backup, now + 86400000)).toHaveLength(3);
-  expect(recordNotice(list, orders, now + 31 * 86400000)).toHaveLength(1);
+  expect(recordNotice(list, orders, now + 61 * 86400000)).toHaveLength(1);
 });

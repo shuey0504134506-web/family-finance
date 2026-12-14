@@ -28,7 +28,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     env:
-      DESKTOP_VERSION: 1.0.${{ github.run_number }}
+      DESKTOP_VERSION: 2.0.${{ github.run_number }}
     steps:
       - name: הורדת הקוד
         uses: actions/checkout@v4

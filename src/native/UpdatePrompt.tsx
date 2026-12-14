@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { saveDeferredUpdate } from './deferredUpdate';
-import { Modal } from '../components/Modal';
+import { NotificationDialog } from '../features/notifications/NotificationDialog';
+import { snoozed } from '../features/notifications/snooze';
 import { findUpdate, readyVersion, updatePending, type UpdateInfo } from './appUpdate';
 import { ReleaseChanges, UpdateAction, useUpdateRunner } from './updateControls';
 import { useLang } from '../i18n/useLang';
@@ -45,7 +46,7 @@ export function UpdatePrompt() {
       lastCheck.current = Date.now();
       void findUpdate().then((u) => {
         if (!alive || busy.current) return;
-        if (!u) return;
+        if (!u || snoozed('device', 'update-' + u.version)) return;
         // הורדה שהסתיימה ומחכה להתקנה מוצגת תמיד, גם אם המשתמש דחה את ההצעה קודם
         setInfo((cur) => (cur ? cur : readyVersion() === u.version || (u.kind === 'android' && updatePending()) || !skipped(u.version) ? u : null));
       });
@@ -82,7 +83,8 @@ export function UpdatePrompt() {
   };
 
   return (
-    <Modal title="גרסה חדשה זמינה" onClose={later}>
+    <NotificationDialog title="גרסה חדשה זמינה" uid="device" ids={['update-' + info.version]}
+      busy={state === 'busy'} onClose={later} onLater={() => setInfo(null)}>
       <div className="stack">
         <p>{windows ? 'יצאה גרסה חדשה של התוכנה.' : 'יצאה גרסה חדשה של האפליקציה.'}</p>
         <p className="muted small" dir="ltr">
@@ -97,10 +99,7 @@ export function UpdatePrompt() {
               : 'האפליקציה תוריד את העדכון ותפתח את מסך ההתקנה. מאשרים "התקנה", והנתונים שלך נשמרים.'}
         </p>
         <UpdateAction info={info} runner={runner} />
-        <button type="button" className="btn btn-secondary" disabled={state === 'busy'} onClick={later}>
-          אחר כך
-        </button>
       </div>
-    </Modal>
+    </NotificationDialog>
   );
 }

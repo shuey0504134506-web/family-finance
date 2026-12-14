@@ -172,7 +172,7 @@ function NoticeForm({
         {target === 'all' ? 'הודעה לכל החשבונות המאושרים' : groupUids ? `הודעה ל-${groupUids.length} החשבונות המסוננים` : 'הודעה'}
       </label>
       <textarea id={`notice-text-${target}`} className="input" rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
-      <p className="muted small">ההודעה קופצת מיד אם האפליקציה פתוחה, או בפתיחה הבאה, ונשארת עד שהמשתמש לוחץ "הבנתי".</p>
+      <p className="muted small">ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.</p>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="form-actions">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(false)}>שליחה</button>

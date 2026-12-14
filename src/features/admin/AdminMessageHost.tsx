@@ -2,7 +2,9 @@ import { useSyncNotice } from '../sync/SyncNotice';
 import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Modal } from '../../components/Modal';
+import { NotificationDialog } from '../notifications/NotificationDialog';
+import { snoozed } from '../notifications/snooze';
+import { useReadyAuth } from '../auth/AuthContext';
 import { replyToMessage, type AdminMessage } from '../../services/adminService';
 import { useAdminMessages } from './useAdminMessages';
 
@@ -28,6 +30,12 @@ function dateTime(ms: number): string {
  * מוצג רק למנהל, והודעה שנסגרה לא קופצת שוב באותו מכשיר. במסך הניהול עצמו לא קופץ, כי שם רואים את ההודעות.
  */
 export function AdminMessageHost() {
+  const { user } = useReadyAuth();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
   const { list } = useAdminMessages();
   const location = useLocation();
   const [seen, setSeen] = useState<string[]>(readSeen);
@@ -37,8 +45,8 @@ export function AdminMessageHost() {
 
   // הישנה ביותר שעדיין לא נראתה וללא מענה, כדי לטפל בהן לפי סדר ההגעה
   const next: AdminMessage | undefined = useMemo(
-    () => [...(list ?? [])].reverse().find((m) => !m.reply && !seen.includes(m.id)),
-    [list, seen],
+    () => [...(list ?? [])].reverse().find((m) => !m.reply && !seen.includes(m.id) && !snoozed(user.uid, 'inbox-' + m.id, now)),
+    [list, seen, user.uid, now],
   );
 
   const { record } = useSyncNotice();
@@ -75,7 +83,8 @@ export function AdminMessageHost() {
   };
 
   return (
-    <Modal title="הודעה חדשה מחשבון" onClose={() => undefined}>
+    <NotificationDialog key={next.id} title="הודעה חדשה מחשבון" uid={user.uid} ids={['inbox-' + next.id]}
+      busy={busy} onClose={markSeen} onLater={() => { setDraft(''); setError(null); setNow(Date.now()); }}>
       <div className="stack">
         <p className="txc-title" dir="ltr">{next.email || 'שולח ישן (האימייל לא נשמר). השם יופיע בשורת ההודעות'}</p>
         <p className="txc-note">{dateTime(next.createdAt)}</p>
@@ -87,11 +96,8 @@ export function AdminMessageHost() {
           <button type="button" className="btn btn-primary" disabled={busy || !draft.trim()} onClick={() => void reply()}>
             שליחת מענה
           </button>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={markSeen}>
-            אענה אחר כך
-          </button>
         </div>
       </div>
-    </Modal>
+    </NotificationDialog>
   );
 }

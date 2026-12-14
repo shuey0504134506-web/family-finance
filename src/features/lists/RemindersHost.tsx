@@ -1,7 +1,8 @@
 import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Modal } from '../../components/Modal';
+import { NotificationDialog } from '../notifications/NotificationDialog';
+import { snoozed } from '../notifications/snooze';
 import { todayIso } from '../../domain/dates';
 import { dueReminders, markShown, parseShownMap, saveShownKey, type Task } from '../../domain/tasks';
 import { spaceOfItem } from '../../domain/spaces';
@@ -72,7 +73,7 @@ export function RemindersHost() {
     const relevant = lists.tasks.filter((t) => spaceOfItem(t, spaces));
     const today = todayIso();
     const shown = loadShown(user.uid);
-    const due = dueReminders(relevant, today, shown);
+    const due = dueReminders(relevant, today, shown).filter(t => !snoozed(user.uid, 'task-' + t.id));
     if (due.length === 0) return;
     storeShown(user.uid, markShown(shown, due, relevant, today));
     setShownIds(due.map((t) => t.id));
@@ -89,7 +90,8 @@ export function RemindersHost() {
   const several = spaces.length > 1;
 
   return (
-    <Modal title="תזכורות" onClose={() => setShownIds([])}>
+    <NotificationDialog title="תזכורות" uid={user.uid} ids={visible.map(t => 'task-' + t.id)}
+      onClose={() => setShownIds([])} onLater={() => setShownIds([])}>
       <ul className="reminder-list">
         {visible.map((task) => (
           <li key={task.id} className="reminder-item">
@@ -115,10 +117,7 @@ export function RemindersHost() {
         >
           פתיחת רשימת המשימות
         </button>
-        <button type="button" className="btn btn-secondary" onClick={() => setShownIds([])}>
-          סגירה
-        </button>
       </div>
-    </Modal>
+    </NotificationDialog>
   );
 }

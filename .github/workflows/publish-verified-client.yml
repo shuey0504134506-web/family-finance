@@ -52,7 +52,7 @@ jobs:
           fi
           metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
           jq -e --arg workflow ".github/workflows/$workflow" '.path == $workflow and .conclusion == "success" and .head_branch == "main"' <<< "$metadata"
-          version="1.0.$(jq -r '.run_number' <<< "$metadata")"
+          version="2.0.$(jq -r '.run_number' <<< "$metadata")"
           sha=$(jq -r '.head_sha' <<< "$metadata")
           mkdir candidate
           gh run download "$RUN_ID" --name "$artifact" --dir candidate
