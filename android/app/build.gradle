@@ -35,7 +35,18 @@ android {
             }
         }
     }
+    // Keep the offline bank lab isolated from the regular application.
+    def bankLab = project.findProperty('bankLab') == 'true'
+    sourceSets {
+        if (bankLab) {
+            debug.manifest.srcFile 'src/bankLab/AndroidManifest.xml'
+            debug.res.srcDir 'src/bankLab/res'
+        }
+    }
     buildTypes {
+        debug {
+            if (bankLab) applicationIdSuffix ".banklab"
+        }
         release {
             if (System.getenv("ANDROID_KEYSTORE_PATH")) {
                 signingConfig signingConfigs.release

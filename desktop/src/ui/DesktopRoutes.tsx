@@ -1,4 +1,9 @@
-import { useEffect } from 'react';
+import { readExample, replayIds } from 'ff-embedded-bank-lab';
+import { BankReviewProvider } from '../../../src/features/banking/BankReviewContext';
+import { BankReviewScreen } from '../../../src/features/banking/BankReviewScreen';
+import { useEffect, useMemo } from 'react';
+import { activeCaspionStore } from './caspionPilotStore';
+import { useController } from './useController';
 import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
 import { useLang } from '../../../src/i18n/useLang';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
@@ -52,6 +57,10 @@ const Loading = () => <FullScreenMessage title="טוען…" />;
 function RequireAccount({ phone }: { phone: boolean }) {
   const { state, signOutUser } = useAuth();
   const lang = useLang();
+  const controller=useController();
+  const uid=state.status==='ready'?state.user.uid:'';
+  const pilot=useMemo(()=>uid.startsWith('local-')&&import.meta.env.VITE_CASPION_PILOT==='true'
+    ?activeCaspionStore(uid,()=>controller.getState().me?.uid===uid&&controller.getState().me?.kind==='offline',()=>controller.flushNow()):undefined,[uid,controller]);
   switch (state.status) {
     case 'loading':
     case 'signedOut':
@@ -78,6 +87,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
                       <RemindersHost />
+                      <BankReviewProvider key={state.user.uid} pilot={pilot} file={phone?undefined:window.desktopCaspion} embedded={readExample} replayIds={replayIds}>
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />
                         {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
@@ -90,6 +100,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                           </DesktopShell>
                         )}
                       </NotificationsProvider>
+                      </BankReviewProvider>
                     </SyncNoticeProvider>
                   </LockGate>
                 </ListsProvider>
@@ -146,6 +157,7 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           {!phone && <Route path="/:scope/ai/history" element={<ConnectedAi history />} />}
         </Route>
         <Route path="/notifications" element={<NotificationsScreen />} />
+        <Route path="/bank-review" element={<BankReviewScreen />} />
         <Route path="/search" element={<SearchScreen />} />
         <Route path="/summary" element={<SummaryScreen />} />
         <Route path="/tithes" element={<TitheScreen />} />

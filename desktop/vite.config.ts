@@ -26,6 +26,29 @@ function redirectConfig(): Plugin {
 /** גרסת הטלפון (VITE_TARGET=phone): נבנית ל-dist-phone, ונארזת באפליקציית האנדרואיד תחת /offline/. */
 const phone = process.env.VITE_TARGET === 'phone';
 
+// The optional scraper compatibility lab is not a production dependency.
+const lab = process.env.VITE_EMBEDDED_BANK_LAB === 'true';
+if (lab && process.env.VITE_CASPION_PILOT === 'true') {
+  throw new Error('Do not mix synthetic bank testing with the local ledger pilot');
+}
+function bankLab(): Plugin {
+  return {
+    name: 'ff-embedded-bank-lab',
+    enforce: 'pre',
+    resolveId(id) {
+      if (id === 'ff-embedded-bank-lab') return lab ? here('../tools/caspion-lab/embedded.mjs') : '\0ff-bank-disabled';
+      if (lab && id === 'puppeteer-core') return '\0ff-no-launch';
+      if (lab && id === 'events') return here('../tools/caspion-lab/node_modules/events/events.js');
+      return null;
+    },
+    load(id) {
+      if (id === '\0ff-bank-disabled') return 'export const readExample = undefined, replayIds = [];';
+      if (id === '\0ff-no-launch') return 'export default {launch(){throw Error("offline-only")}};';
+      return null;
+    },
+  };
+}
+
 function phoneEntry(): Plugin {
   return {
     name: 'phone-entry-name',
@@ -42,7 +65,7 @@ function phoneEntry(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [redirectConfig(), ...(phone ? [phoneEntry()] : []), react({ jsxImportSource: 'ff-i18n' }), localeRuntimePlugin()],
+  plugins: [bankLab(), redirectConfig(), ...(phone ? [phoneEntry()] : []), react({ jsxImportSource: 'ff-i18n' }), localeRuntimePlugin()],
   publicDir: here('../public'),
   resolve: {
     alias: [

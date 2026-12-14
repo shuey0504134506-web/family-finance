@@ -1,3 +1,5 @@
+import { useBankReview } from '../banking/BankReviewContext';
+import { BankDemoSettings } from '../banking/BankReviewScreen';
 import { useEffect, useState } from 'react';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { Link } from 'react-router-dom';
@@ -24,6 +26,7 @@ import { PasswordForm } from './SecuritySection';
  */
 export function SettingsScreen() {
   const privacyLabel = usePrivacyLabel();
+  const { enabled: bankDemoEnabled } = useBankReview();
   const { user } = useReadyAuth();
   const [pending, setPending] = useState(0);
   const [unanswered, setUnanswered] = useState(0);
@@ -77,6 +80,8 @@ export function SettingsScreen() {
           <SectionItem id="manage" title="ניהול האפליקציה">
             <ManageSection />
           </SectionItem>
+
+          {bankDemoEnabled && <SectionItem id="bank-review" title="חיבור לבנקים ולכרטיסי אשראי"><BankDemoSettings /></SectionItem>}
 
           <SectionItem id="security" title="אבטחה">
             <div className="stack">
