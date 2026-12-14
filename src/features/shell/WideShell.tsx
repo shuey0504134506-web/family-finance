@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { WideLayoutContext } from './WideLayoutContext';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { SpaceLabel } from '../../components/SpaceLabel';
@@ -122,7 +123,7 @@ export function WideShell({
           </div>
         </div>
       </aside>
-      <div className="desktop-content">{children}</div>
+      <div className="desktop-content"><WideLayoutContext.Provider value={true}>{children}</WideLayoutContext.Provider></div>
     </div>
   );
 }

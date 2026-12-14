@@ -1,5 +1,7 @@
 import { ScreenHeader } from '../../components/ScreenHeader';
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useContext } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { WideLayoutContext } from '../shell/WideLayoutContext';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, auth, db } from '../../firebase/config';
 import { doc, writeBatch } from 'firebase/firestore';
@@ -31,17 +33,45 @@ const noPermissions = { text: false, recording: false, dictation: false };
 type Speech = {lang:string; onresult:null|((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void); onerror:null|(()=>void); onend:null|(()=>void); start():void; abort():void};
 type SpeechConstructor = new()=>Speech;
 
-export function AiActionEntryButton(){
+function useAiActionEntryContext() {
   const {user}=useReadyAuth();
   const space=useSpace();
   const allowed=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
   const {categories,loading}=useCategories(user.uid);
-  const [open,setOpen]=useState(false);
-  if(!AI_SUPPORTED||!allowed)return null;
-  return <><button type="button" className="btn btn-primary" disabled={loading} onClick={()=>setOpen(true)}>✦ יצירת פעולות באמצעות AI</button>{open&&<AiActionEntry key={user.uid} uid={user.uid} space={space} categories={categories} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)}/>}</>;
+  return {user,space,allowed,categories,loading};
 }
 
-export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:string;space:Space;categories:Category[];onClose:()=>void;onSaved:()=>void}) {
+export function AiActionEntryButton(){
+  const {user,space,allowed,categories,loading}=useAiActionEntryContext();
+  const wide=useContext(WideLayoutContext);
+  const navigate=useNavigate();
+  const [open,setOpen]=useState(false);
+  if(!AI_SUPPORTED||!allowed)return null;
+  const openEntry=()=>wide
+    ? navigate(`/${space.key}/ai-actions`,{state:{fromAiActionHome:true}})
+    : setOpen(true);
+  return <><button type="button" className="btn btn-primary" disabled={loading} onClick={openEntry}>✦ יצירת פעולות באמצעות AI</button>{open&&<AiActionEntry key={user.uid} uid={user.uid} space={space} categories={categories} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)}/>}</>;
+}
+
+export function AiActionPage(){
+  const {user,space,allowed,categories,loading}=useAiActionEntryContext();
+  const wide=useContext(WideLayoutContext);
+  const location=useLocation();
+  const navigate=useNavigate();
+  const back=()=>{
+    if((location.state as {fromAiActionHome?: boolean}|null)?.fromAiActionHome) navigate(-1);
+    else navigate(`/${space.key}`,{replace:true});
+  };
+  if(!AI_SUPPORTED||!allowed||loading){
+    return <div className="app-shell">
+      <ScreenHeader title="הוספת פעולות באמצעות AI" onBack={back} />
+      <main className="content"><p className="card notice-card" role="status">{loading ? 'טוען…' : 'אין הרשאה.'}</p></main>
+    </div>;
+  }
+  return <AiActionEntry key={`${user.uid}:${space.key}`} inline={wide} uid={user.uid} space={space} categories={categories} onClose={back} onSaved={back}/>;
+}
+
+export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=false}: {uid:string;space:Space;categories:Category[];onClose:()=>void;onSaved:()=>void;inline?:boolean}) {
   const {nameOf}=useSpaces();
   const [text,setText]=useState('');
   const [rows,setRows]=useState<Row[]>([]);
@@ -224,7 +254,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
         batch.set(ref, write.value);
       }
       await batch.commit();
-      onSaved();
+      if(mounted.current)onSaved();
     }catch{setError(tr('לא הצלחנו לשמור את הפעולות. ניתן לנסות שוב.'));}finally{lock.current=false;setSaving(false);}
   }
   const canSave=rows.length>0&&rows.every(valid)&&(!unresolved.length||allowPartial);
@@ -242,12 +272,12 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     else close();
   }
 
-  return <dialog ref={dialog} className="ai-action-screen" aria-labelledby="ai-action-title"
-    onCancel={event=>{event.preventDefault();if(!listening)close();}}>
+  const ScrollArea=inline?'main':'div';
+  const body=<>
     <ScreenHeader titleId="ai-action-title" titleRef={stageTitle} onBack={close} backDisabled={busy||saving||listening}
       title={showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
-    <div ref={scroll} className="ai-action-scroll">
-    <div className="stack ai-action-entry">
+    <ScrollArea ref={scroll} className={inline?'content ai-action-page-content':'ai-action-scroll'}>
+    <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'}>
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
@@ -339,12 +369,16 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
     </ol>}
     {error&&<p role="alert" className="field-error">{error}</p>}
     </div>
-    </div>
+    </ScrollArea>
     {reviewing&&<footer className="ai-action-review-footer">
       <div className="ai-action-footer-content">
         <button type="button" className="btn btn-primary" disabled={saving||!canSave} onClick={()=>void save()}>{saving?'שומר…':tr(`אישור ושמירת כל הפעולות (${rows.length})`)}</button>
         <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>{setEditingDescription(true);setReplacement(null);setError('');}}>עריכת התיאור</button>
       </div>
     </footer>}
-  </dialog>;
+  </>;
+  if(inline)return <section className="app-shell ai-action-panel" aria-labelledby="ai-action-title"
+    onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!listening&&!busy&&!saving)close();}}>{body}</section>;
+  return <dialog ref={dialog} className="ai-action-screen" aria-labelledby="ai-action-title"
+    onCancel={event=>{event.preventDefault();if(!listening)close();}}>{body}</dialog>;
 }
