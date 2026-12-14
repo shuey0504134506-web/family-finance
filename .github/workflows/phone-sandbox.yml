@@ -1,10 +1,16 @@
-name: Phone sandbox only
+name: Deploy paired phone endpoints
 on:
   workflow_dispatch:
+    inputs:
+      live:
+        description: 'Enable real household writes after phone confirmation for the paired account'
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 jobs:
-  sandbox:
+  phone:
     if: github.ref == 'refs/heads/feat/yemot-voice-pilot'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -19,13 +25,20 @@ jobs:
           node --check functions/index.js
           node --check functions/phone/bridge.js
           node --test pilot/*.test.cjs
+          npm ci
+          npm run check
+        env:
+          VITE_PHONE_PILOT: 'true'
+      - run: |
+          node --check functions/phone/core.js
           npm ci --prefix functions --ignore-scripts
           npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@14 --no-audit --no-fund
-      - name: Configure sandbox and deploy only two endpoints
+      - name: Deploy the two paired endpoints only
         env:
           KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
           DOWNLOAD: ${{ secrets.YEMOT_PILOT_DOWNLOAD_TOKEN }}
+          LIVE: ${{ inputs.live }}
           PAIRING: ${{ secrets.PHONE_PILOT_PAIRING }}
         shell: bash
         run: |
@@ -44,7 +57,7 @@ jobs:
           if(!/^[a-zA-Z0-9_-]{10,128}$/.test(uid||'') || !/^0\d{8,9}$/.test(phone||'') ||
             !/^0\d{8,9}$/.test(did||'') || !/^[a-f0-9]{64}$/.test(hook||'') ||
             !process.env.DOWNLOAD.trim() || process.env.DOWNLOAD.includes(':')) process.exit(1);
-          process.stdout.write(JSON.stringify({uid,phone,did,hook,live:false,token:process.env.DOWNLOAD.trim()}));
+          process.stdout.write(JSON.stringify({uid,phone,did,hook,live:process.env.LIVE==='true',token:process.env.DOWNLOAD.trim()}));
           NODE
           unset KEY DOWNLOAD PAIRING
           cli="$RUNNER_TEMP/cli/node_modules/.bin/firebase"
