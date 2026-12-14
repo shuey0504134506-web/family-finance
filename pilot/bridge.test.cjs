@@ -12,7 +12,7 @@ Module._load=function(name,...args){
 const install=require('../functions/phone/bridge');
 Module._load=original;
 const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'a'.repeat(64)};
-function setup(live=false,callback=()=>{}){
+function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט'){
 
   const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
@@ -24,7 +24,7 @@ function setup(live=false,callback=()=>{}){
         delete:r=>delete records[path(r)]});
     }};
   global.fetch=async()=>{const wav=Buffer.alloc(75);wav.write('RIFF');wav.write('WAVE',8);return new Response(wav)};
-  const {phoneTicket,phoneExpense}=install({transcribe:async()=>{await callback(records);return {text:'הוצאתי 250.15 שקל ברמי לוי בדיירקט'}}});
+  const {phoneTicket,phoneExpense}=install({transcribe:async()=>{await callback(records);return {text:speech}}});
   const request=(data,uid='demo')=>phoneTicket({auth:{uid},data});
   async function call(args){
     let result;
@@ -33,7 +33,7 @@ function setup(live=false,callback=()=>{}){
     return result;
   }
   async function start(){
-    const {pin}=await request({categoryId:'food',consent:true});
+    const {pin}=await request({categoryId:'food',phone:env.phone,consent:true});
     assert.match(await call({}),/=pin/);
     assert.match(await call({pin}),/=agree/);
     assert.match(await call({agree:'1'}),/=clip1/);
@@ -66,10 +66,10 @@ test('AI revocation during transcription',async()=>{
 });
 test('caller spoof, invalid hook and wrong account',async()=>{
   const {start,call,request,rows}=setup(true);
-  await assert.rejects(request({cancel:true},'other'));
+  await assert.rejects(request({phone:env.phone,categoryId:'food',consent:true},'other'));
   await start();
   for(const change of [{ApiPhone:'0501111111'},{secret:'bad'},{ApiCallId:'b'}])
-    assert.match(await call({choice1:'1',...change}),/לא ניתן/);
+    assert.doesNotMatch(await call({choice1:'1',...change}),/נשמרה/);
   assert.equal(rows().length,0);
 });
 test('app cancels while awaiting approval',async()=>{
@@ -82,23 +82,46 @@ test('disabled category prevents commit',async()=>{
   await call({choice1:'1'});assert.equal(rows().length,0);
 });
 
-test('repeat PIN is opt-in, each call requires a fresh confirmation and unique call ID',async()=>{
-  const {request,call,rows}=setup(true);
-  const {pin}=await request({categoryId:'food',consent:true,reusable:true});
-  for(const ApiCallId of ['first','second']){
-    assert.match(await call({ApiCallId,pin}),/=agree/);
-    assert.match(await call({ApiCallId,agree:'1'}),/=clip1/);
-    assert.match(await call({ApiCallId,clip1:'ok'}),/=choice1/);
-    assert.match(await call({ApiCallId,choice1:'1'}),/נשמרה/);
-    assert.match(await call({ApiCallId,pin}),/לא ניתן/);
-  }
-  assert.equal(rows().length,2);
-  await request({cancel:true});
-  assert.match(await call({ApiCallId:'third',pin}),/לא ניתן/);
+const enrollment={phone:env.phone,categoryId:'food',consent:true};
+test('one pairing only, subsequent calls skip code, revoke disconnects',async()=>{
+ const {start,call,request}=setup(true);
+ await start();await call({choice1:'3'});
+ assert.match(await call({ApiCallId:'b'}),/=agree/);
+ assert.equal((await request({status:true})).linked,true);
+ await request({cancel:true});
+ assert.match(await call({ApiCallId:'c'}),/=pin/);
 });
-test('repeat PIN is revoked on three failures across calls',async()=>{
-  const {request,call}=setup(true);
-  const {pin}=await request({categoryId:'food',consent:true,reusable:true});
-  for(const ApiCallId of ['a','b','c'])await call({ApiCallId,pin:'00000000'});
-  assert.match(await call({ApiCallId:'d',pin}),/לא ניתן/);
+test('second user pairs independently and cannot overwrite first link',async()=>{
+ const {start,records,call,request}=setup(true);
+ await start();
+ for(const k of ['approvals/demo','aiAccess/demo','users/demo/categories/food'])records[k.replace('demo','other')]=records[k];
+ await assert.rejects(request(enrollment,'other'));
+ const ApiPhone='0501111111',ApiCallId='othercall',base={ApiPhone,ApiCallId};
+ const {pin}=await request({...enrollment,phone:ApiPhone},'other');
+ assert.match(await call({...base,pin}),/=agree/);
+ await call({...base,agree:'1'});await call({...base,clip1:'ok'});await call({...base,choice1:'1'});
+ assert.equal(Object.keys(records).filter(k=>k.startsWith('users/other/householdTransactions/')).length,1);
+});
+test('incomplete speech goes only to inbox, can be corrected once',async()=>{
+ const {start,records,call,request,rows}=setup(true,()=>{},'הוצאתי 250 שקל');
+ assert.match(await start(),/להשלמה/);
+ assert.match(await call({choice1:'1'}),/טיוטה/);
+ const key=Object.keys(records).find(k=>k.includes('notificationEvents/'));
+ assert.equal(records[key].popup,true);assert.equal(rows().length,0);
+ const data={resolve:key.split('/').pop(),categoryId:'food',amountText:'13.50',counterparty:'מכולת',payment:'cash'};
+ await assert.rejects(request({...data,amountText:'0'}));
+ await request(data);await assert.rejects(request(data));assert.equal(rows().length,1);assert.equal(rows()[0][1].amountAgorot,1350);
+});
+test('incomplete speech can be rerecorded without saving',async()=>{
+ const {start,call,records}=setup(true,()=>{},'הוצאתי');
+ await start();assert.match(await call({choice1:'2'}),/=clip2/);
+ await call({clip2:'ok'});await call({choice2:'3'});assert.ok(!Object.keys(records).some(k=>k.includes('/notificationEvents/')));
+});
+test('code bound to caller, retries limited, revocation checked on each call',async()=>{
+ const {request,call,records}=setup(true);const {pin}=await request(enrollment);
+ assert.match(await call({pin,ApiPhone:'0502222222'}),/שגוי/);
+ for(let i=0;i<5;i++)await call({pin:'00000000'});
+ assert.match(await call({pin}),/רבע שעה/);
+ const fresh=setup(true);await fresh.start();fresh.records['aiAccess/demo'].actionsEnabled=false;
+ assert.match(await fresh.call({ApiCallId:'new'}),/לא ניתן/);
 });

@@ -1,4 +1,4 @@
-import { PhoneSettings } from './features/transactions/PhoneExpense';
+import { PhoneAccess } from './features/transactions/PhoneExpense';
 const phoneEntry = import.meta.env.VITE_PHONE_ENTRY === 'true';
 import { SyncNoticeProvider, useSyncNotice } from './features/sync/SyncNotice';
 import { describeError } from './services/authErrors';
@@ -249,9 +249,7 @@ function PhonePage(){
     <main className="content">
       <div className="card stack" style={{maxWidth:520,margin:'1rem auto'}}>
         <h1 className="subhead">רישום הוצאה בטלפון</h1>
-        {isAdminEmail(state.user.email)
-          ? <PhoneSettings key={state.user.uid} uid={state.user.uid}/>
-          : <p role="alert">החשבון הזה אינו משויך לקו. יש להיכנס עם החשבון שבו נפתח הקו.</p>}
+        <PhoneAccess />
         <button className="btn btn-secondary" type="button" onClick={()=>void signOutUser()}>יציאה מהחשבון</button>
       </div>
     </main>

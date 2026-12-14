@@ -58,10 +58,10 @@ function step(s,b,hash,time){
     const choice=b['choice'+s.round];
     if(choice==='1')return {commit:true};
     if(choice==='2'&&s.round<3){
-      delete s.row;s.round++;s.file=randomBytes(16).toString('hex');s.phase='record';return record(s);
+      delete s.row;delete s.partial;s.round++;s.file=randomBytes(16).toString('hex');s.phase='record';return record(s);
     }
   }
   if(!['agree','review'].includes(s.phase))fail();
   s.phase='closed';delete s.row;return end('בוטל לא נשמר דבר');
 }
-module.exports={parse,expense,step,review,end,fail};
+module.exports={parse,expense,step,review,end,fail,read,safe,payments};

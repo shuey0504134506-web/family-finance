@@ -1,3 +1,4 @@
+import {useAiActionAccess} from '../../services/aiService';
 import { PhoneSettings } from '../transactions/PhoneExpense';
 import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
@@ -31,6 +32,7 @@ export function SettingsScreen() {
   }, []);
   const privacyLabel = usePrivacyLabel();
   const { user } = useReadyAuth();
+  const phoneAllowed=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
   const [pending, setPending] = useState(0);
   const [unanswered, setUnanswered] = useState(0);
   const [newAccounts, setNewAccounts] = useState(0);
@@ -64,7 +66,7 @@ export function SettingsScreen() {
             <AccountSection />
           </SectionItem>
 
-          {isAdminEmail(user.email) && (
+          {phoneAllowed && (
             <SectionItem id="phone" title="רישום הוצאה בטלפון">
               <PhoneSettings key={user.uid} uid={user.uid} />
             </SectionItem>

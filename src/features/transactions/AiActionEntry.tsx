@@ -249,7 +249,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       title={showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <div ref={scroll} className="ai-action-scroll">
     <div className="stack ai-action-entry">
-    {!reviewing&&space.scope==='household'&&import.meta.env.VITE_PHONE_PILOT==='true'&&<PhoneExpense key={uid} uid={uid} categories={available}/>}
+    {!reviewing&&space.scope==='household'&&<PhoneExpense key={uid} uid={uid} categories={available}/>}
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
