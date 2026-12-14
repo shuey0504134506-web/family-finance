@@ -1,0 +1,22 @@
+name: Check compatible build patches
+on:
+  push:
+    branches: [checks/phone-lock-update]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm update cross-spawn tar --package-lock-only --ignore-scripts --no-audit
+          npm view tar version
+          npm audit --audit-level high || true
+          git diff --stat
+          node -e "const {execSync}=require('child_process'),prev=JSON.parse(execSync('git show HEAD:package-lock.json')),next=require('./package-lock.json'); for (const k of new Set([...Object.keys(prev.packages),...Object.keys(next.packages)]))if(JSON.stringify(prev.packages[k])!==JSON.stringify(next.packages[k]))console.log('LOCKFIX '+JSON.stringify([k,next.packages[k]]))"
