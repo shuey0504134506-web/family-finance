@@ -1,5 +1,10 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "הפקת קוד אישי": "Get a personal PIN",
+  "הקוד הוסתר ונשאר בתוקף": "Your PIN is hidden but still valid",
+  "קוד אישי ל־90 יום לאותה קטגוריה. שמרו אותו במקום בטוח. הקוד יוסתר בעוד חמש דקות ויבוטל אחרי שלוש טעויות.": "Your personal PIN is valid for 90 days for this category. Keep it safe. It will be hidden in five minutes and revoked after three incorrect attempts.",
+  "הקוד לשימוש אחד תוך חמש דקות.": "Use the code once within five minutes.",
+  "קוד אישי לשיחות חוזרות למשך 90 יום בקטגוריה שנבחרה. הפקת קוד מחליפה כל קוד קודם.": "Use a personal PIN for repeat calls for 90 days in the selected category. A new code replaces any previous code.",
   "תוקף הקוד הסתיים": "The code expired",
   "הבקשה בוטלה. הוצאה שכבר נשמרה לא תימחק.": "Request canceled. Expenses already saved will not be deleted.",
   "הביטול לא אומת. אין לאשר את השיחה.": "Cancellation could not be verified. Do not confirm on the phone.",
