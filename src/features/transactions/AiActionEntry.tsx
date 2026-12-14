@@ -65,7 +65,7 @@ export function AiActionPage(){
   if(!AI_SUPPORTED||!allowed||loading){
     return <div className="app-shell">
       <ScreenHeader title="הוספת פעולות באמצעות AI" onBack={back} />
-      <main className="content"><p className="card notice-card" role="status">{loading ? 'טוען…' : 'אין הרשאה'}</p></main>
+      <main className="content"><p className="card notice-card" role="status">{loading ? 'טוען…' : 'אין הרשאה.'}</p></main>
     </div>;
   }
   return <AiActionEntry key={`${user.uid}:${space.key}`} inline={wide} uid={user.uid} space={space} categories={categories} onClose={back} onSaved={back}/>;
