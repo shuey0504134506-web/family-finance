@@ -1,0 +1,66 @@
+name: Paired phone enrollment on temporary Hosting channel
+on:
+  push:
+    branches: [feat/yemot-voice-pilot]
+    paths: ['.github/workflows/phone-enrollment.yml']
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.head_commit.message == 'Prepare paired phone enrollment 5300c86'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5300c863eaae52336a356c9b8d81fd44e23984db
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: התקנת חבילות
+        run: npm ci
+
+      - name: בדיקות (lint ובדיקות יחידה) לפני הפריסה
+        run: |
+          npm run lint
+          npm run test
+
+      - name: בניית האפליקציה
+        run: npm run build
+        env:
+          VITE_PHONE_PILOT: 'true'
+          VITE_BASE_PATH: /
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+
+      - name: Verify candidate
+        run: |
+          node --test pilot/*.test.cjs
+          sha256sum dist/index.html
+          npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          path: dist
+          name: enrollment
+          retention-days: 1
+      - name: כתיבת מפתח השירות לקובץ זמני
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: פריסה
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: npx --yes firebase-tools@15.37.0 hosting:channel:deploy phone-enroll --expires 7d --no-authorized-domains --project "$PROJECT_ID" --non-interactive
+
+      - name: מחיקת המפתח הזמני
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
