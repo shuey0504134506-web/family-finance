@@ -44,9 +44,9 @@
 .imp-col-field select,
 .imp-selects select {
   min-height: 44px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   color: var(--text);
   padding: 0 10px;
   font: inherit;
@@ -102,9 +102,9 @@
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  padding: 12px;
+  padding: var(--row-padding);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 

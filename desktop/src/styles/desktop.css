@@ -11,14 +11,14 @@ body { overflow-x: hidden; }
 }
 .entry-panel { width: 100%; display: flex; flex-direction: column; gap: 14px; }
 .account-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.account-row { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 18px; text-align: start; cursor: pointer; border: 1px solid var(--border); font: inherit; color: inherit; }
-.account-row:hover, .account-row:focus-visible { border-color: var(--accent); outline: none; }
+.account-row { width: 100%; display: flex; align-items: center; gap: 14px; padding: var(--row-padding) var(--panel-padding-inline); text-align: start; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font: inherit; color: inherit; }
+.account-row:hover { border-color: var(--accent); }
 .account-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--business-soft); color: var(--business); display: grid; place-items: center; font-weight: 700; }
 .account-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .badge { font-size: 0.78rem; padding: 3px 10px; border-radius: 999px; font-weight: 600; }
 .badge-online { background: var(--income-soft); color: var(--income); }
 .badge-offline { background: var(--household-soft); color: var(--household); }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3) var(--space-4); }
 .form-grid > .form-error, .form-grid > .btn, .form-grid > .inline-add { grid-column: 1 / -1; }
 .recovery-editor { display: flex; flex-direction: column; gap: 14px; }
 .recovery-slot { display: flex; flex-direction: column; gap: 12px; padding: 18px; }

@@ -5,13 +5,13 @@
   background: var(--surface);
   box-shadow: var(--shadow);
   border-radius: var(--radius);
-  padding: 20px 22px;
+  padding: var(--panel-padding-block) var(--panel-padding-inline);
 }
 
 .card-title {
-  font-size: 1.125rem;
-  margin-bottom: 12px;
-  font-weight: 600;
+  font-size: var(--panel-title-size);
+  margin-bottom: var(--panel-title-gap);
+  font-weight: var(--panel-title-weight);
 }
 
 .feature-list {
@@ -211,8 +211,8 @@
   text-decoration: none;
   cursor: pointer;
   min-height: 58px;
-  padding: 0 22px;
-  font-weight: 500;
+  padding-inline: var(--panel-padding-inline);
+  font-weight: 600;
 }
 
 .acc-link {
@@ -235,7 +235,7 @@
 
 
 .acc-body {
-  padding: 4px 22px 20px;
+  padding: var(--space-1) var(--panel-padding-inline) var(--panel-padding-block);
 }
 
 /* מסך של אפשרות בודדת בהגדרות ובניהול */
@@ -248,9 +248,9 @@
 
 .section-page-title {
   margin: 0;
-  padding: 0 22px 6px;
-  font-size: 1.25rem;
-  font-weight: 800;
+  padding: 0 var(--panel-padding-inline) var(--space-2);
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
 }
 
 .section-page.is-danger .section-page-title {
@@ -277,7 +277,7 @@
   max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px 16px;
+  padding: var(--panel-padding-block) var(--panel-padding-inline);
   background: var(--surface);
   border-radius: var(--radius);
   outline: none;
@@ -323,12 +323,6 @@ html[dir='ltr'] .acc-item.is-open .acc-chevron {
 .acc-list .link-btn {
   align-self: center;
   font-size: 0.95rem;
-}
-
-@media (max-width: 380px), (max-height: 700px) {
-  .card {
-    padding: 12px;
-  }
 }
 
 /* טופס הוספה: פרטים נוספים מקופלים */

@@ -5,12 +5,12 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 52px;
+  min-height: var(--control-height);
   padding: 0 20px;
-  border-radius: var(--radius-sm);
-  border: 2px solid transparent;
+  border-radius: var(--pill-radius);
+  border: 1.5px solid transparent;
   font-size: 1.0625rem;
-  font-weight: 700;
+  font-weight: 600;
   text-align: center;
   text-decoration: none;
   transition: transform 0.05s ease;
@@ -46,7 +46,7 @@
   align-items: center;
   justify-content: center;
   color: #000;
-  border-radius: 15px;
+  border-radius: var(--control-radius);
   background: var(--surface);
   width: 44px;
   height: 44px;
@@ -173,14 +173,6 @@
   flex-shrink: 0;
 }
 
-/* כפתורים: גלולות */
-.btn {
-  min-height: 54px;
-  border-radius: 999px;
-  border-width: 1.5px;
-  font-weight: 600;
-}
-
 .btn-secondary {
   background: var(--surface);
   color: var(--text);
@@ -288,7 +280,6 @@
 
 @media (max-width: 380px), (max-height: 700px) {
   .btn {
-    min-height: 46px;
     font-size: 0.98rem;
   }
 
