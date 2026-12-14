@@ -1,5 +1,6 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "החשבון הזה אינו משויך לקו. יש להיכנס עם החשבון שבו נפתח הקו.": "This account is not linked to the phone line. Sign in with the account used to set it up.",
   "הפקת קוד אישי": "Get a personal PIN",
   "הקוד הוסתר ונשאר בתוקף": "Your PIN is hidden but still valid",
   "קוד אישי ל־90 יום לאותה קטגוריה. שמרו אותו במקום בטוח. הקוד יוסתר בעוד חמש דקות ויבוטל אחרי שלוש טעויות.": "Your personal PIN is valid for 90 days for this category. Keep it safe. It will be hidden in five minutes and revoked after three incorrect attempts.",

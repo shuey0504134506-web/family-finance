@@ -1,3 +1,5 @@
+import { PhoneSettings } from './features/transactions/PhoneExpense';
+const phoneEntry = import.meta.env.VITE_PHONE_ENTRY === 'true';
 import { SyncNoticeProvider, useSyncNotice } from './features/sync/SyncNotice';
 import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
@@ -99,7 +101,7 @@ function RequireAccount() {
       return <LoadingScreen />;
     case 'signedOut': {
       const native = isInstalledApp() || Capacitor.isNativePlatform();
-      const route = native ? (readDeviceUser() ? '/login' : '/welcome') : '/start';
+      const route = phoneEntry ? '/login' : native ? (readDeviceUser() ? '/login' : '/welcome') : '/start';
       return <Navigate to={route} replace state={{ returnTo: location.pathname + location.search }} />;
     }
     case 'checking': {
@@ -158,7 +160,7 @@ function PublicOnly() {
   if (state.status === 'loading') return <LoadingScreen />;
   const showWelcomeAfterSignup = state.status === 'ready' && justRegistered;
   if (state.status !== 'signedOut' && !showWelcomeAfterSignup) {
-    const target = location.state?.returnTo;
+    const target = phoneEntry ? '/phone' : location.state?.returnTo;
     const safeTarget = typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\');
     return <Navigate to={safeTarget ? target : '/'} replace />;
   }
@@ -168,6 +170,7 @@ function PublicOnly() {
 /** בכניסה פותחים את המרחב הראשון שמוצג במכשיר (עסק, ואחריו משק הבית). */
 function HomeRedirect() {
   const { ready, defaultSpace } = useSpaces();
+  if (phoneEntry) return <Navigate to="/phone" replace />;
   if (!ready) return <LoadingScreen />;
   return <Navigate to={`/${defaultSpace.key}`} replace />;
 }
@@ -191,6 +194,7 @@ export function AppRoutes() {
 
       <Route element={<RequireAccount />}>
         <Route index element={<HomeRedirect />} />
+        <Route path="/phone" element={<PhonePage />} />
         <Route path="/quick/:type" element={<QuickAddRedirect />} />
         <Route element={<SpaceRoute />}>
           <Route path="/:scope" element={<HomeScreen />} />
@@ -236,4 +240,20 @@ function WebShell() {
       <Outlet />
     </WideShell>
   );
+}
+
+function PhonePage(){
+  const {state,signOutUser}=useAuth();
+  if(state.status!=='ready') return <LoadingScreen/>;
+  return <div className="app-shell">
+    <main className="content">
+      <div className="card stack" style={{maxWidth:520,margin:'1rem auto'}}>
+        <h1 className="subhead">רישום הוצאה בטלפון</h1>
+        {isAdminEmail(state.user.email)
+          ? <PhoneSettings key={state.user.uid} uid={state.user.uid}/>
+          : <p role="alert">החשבון הזה אינו משויך לקו. יש להיכנס עם החשבון שבו נפתח הקו.</p>}
+        <button className="btn btn-secondary" type="button" onClick={()=>void signOutUser()}>יציאה מהחשבון</button>
+      </div>
+    </main>
+  </div>;
 }

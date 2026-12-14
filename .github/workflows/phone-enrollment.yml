@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: github.event.head_commit.message == 'Publish verified phone settings on a fresh enrollment channel'
+    if: github.event.head_commit.message == 'Open the phone enrollment form directly after authenticated sign-in'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -28,6 +28,7 @@ jobs:
       - name: בניית האפליקציה
         run: npm run build
         env:
+          VITE_PHONE_ENTRY: 'true'
           VITE_PHONE_PILOT: 'true'
           VITE_BASE_PATH: /
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -58,7 +59,7 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
           PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-        run: npx --yes firebase-tools@15.37.0 hosting:channel:deploy phone-settings --expires 7d --no-authorized-domains --project "$PROJECT_ID" --non-interactive
+        run: npx --yes firebase-tools@15.37.0 hosting:channel:deploy phone-code --expires 7d --no-authorized-domains --project "$PROJECT_ID" --non-interactive
 
       - name: מחיקת המפתח הזמני
         if: always()
