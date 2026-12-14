@@ -146,7 +146,7 @@ module.exports=function install({transcribe,region}){
         }
         if(s.phase==='closed')return end('השיחה הסתיימה');
         const cat=await verify(t,s);
-        const next=step(s,b,x=>x===b.ApiPhone?number:call,now);
+        const next=step(s,{...b,ApiPhone:number,ApiCallId:call},x=>x,now);
         const close=()=>t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
         if(next.commit){
           if(!s.partial&&(!cat||cat.name!==s.row.categoryName))fail();

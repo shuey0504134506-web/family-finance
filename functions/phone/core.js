@@ -26,7 +26,7 @@ function expense(d,category,id,time){
      category?.active!==true || category.scope!=='household'||category.type!=='expense'||
      !safe(category.name)||category.name.length>60) fail();
   const [year,month]=d.date.split('-').map(Number);
-  return {id,type:'expense',amountAgorot:Math.round(+d.amountText*100),year,month,date:d.date,
+  return {id,type:'expense',currency:'ILS',amountAgorot:Math.round(+d.amountText*100),year,month,date:d.date,
     yearMonth:d.date.slice(0,7),counterparty:d.counterparty,categoryId:category.id,
     categoryName:category.name,paymentMethod:d.payment,note:'',titheStatus:'liable',
     isTithePayment:false,createdAt:time,updatedAt:time};
