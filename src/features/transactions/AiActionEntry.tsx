@@ -249,6 +249,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
       title={showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <div ref={scroll} className="ai-action-scroll">
     <div className="stack ai-action-entry">
+    {!reviewing&&space.scope==='household'&&import.meta.env.VITE_PHONE_PILOT==='true'&&<PhoneExpense key={uid} uid={uid} categories={available}/>}
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
@@ -282,7 +283,6 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
         <button type="button" className="btn btn-secondary" onClick={()=>{setEditingDescription(false);setReplacement(null);}}>שמור את הטיוטות הקיימות</button>
         <button type="button" className="btn btn-secondary" disabled={!replacement.rows.length} onClick={()=>{setRows(replacement.rows);setUnresolved(replacement.unresolved);setAllowPartial(false);setEditedId(null);setEditingDescription(false);setReplacement(null);}}>החלף בטיוטות המוצעות</button>
       </section>}
-      {space.scope==='household'&&import.meta.env.VITE_PHONE_PILOT==='true'&&<PhoneExpense key={uid} uid={uid} categories={available}/>}
       <button type="button" className="btn btn-secondary ai-action-permissions-link" disabled={busy||listening} onClick={()=>{
         if(lock.current)return;
         setPermissionDraft(permissions??noPermissions);

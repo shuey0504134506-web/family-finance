@@ -7,13 +7,12 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: github.event.head_commit.message == 'Prepare paired phone enrollment 5300c86'
+    if: github.event.head_commit.message == 'Separate phone enrollment from optional AI sharing'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5300c863eaae52336a356c9b8d81fd44e23984db
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
