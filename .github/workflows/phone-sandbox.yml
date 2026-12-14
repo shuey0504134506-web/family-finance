@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3861dcbe7847cc91707e1ee659fd5e18ba70f7df
+          ref: 5300c863eaae52336a356c9b8d81fd44e23984db
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -35,6 +35,12 @@ jobs:
             const ticket=await fetch(base+'phoneTicket',{method:'POST',headers:{'content-type':'application/json'},body:'{"data":{}}'});
             console.log('Phone callback responds and rejects invalid request:',ok,'Ticket rejects unauthenticated:',ticket.status===401);
             const cfg=(await db.doc('phoneConfig/paired').get()).data();
+            // Verify access to the paired line's existing folder 9 config without logging any response content.
+            const download=await fetch('https://www.call2all.co.il/ym/api/DownloadFile',{
+              method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+              body:new URLSearchParams({token:cfg.token,path:'ivr2:9/ext.ini'})});
+            const readable=download.ok&&/^type=confbridge\s*$/m.test((await download.text()).trim());
+            console.log('Folder 9 download verified:',readable,'HTTP',download.status);
             const uid=cfg.uid;
             const [a,ai,policy,cats]=await Promise.all([db.doc('approvals/'+uid).get(),db.doc('aiAccess/'+uid).get(),db.doc('aiConfig/main').get(),db.collection('users/'+uid+'/categories').where('active','==',true).select('scope','type').get()]);
             const approved=a.get('status')==='approved'&&(!a.get('payment')||a.get('payment.dueAt')>Date.now());
@@ -42,7 +48,7 @@ jobs:
             const groq=require('./ai/routing').candidatesFor(policy.data(),true,4).some(c=>c.provider==='groq');
             const ready=[cfg.live,approved,ai.get('actionsEnabled')===true,policy.get('actionsEnabled')===true,hasCat,groq];
             console.log('Enabled, account, AI access, AI policy, household category, Groq configured:',ready.join(','));
-            if(!ready.every(Boolean)||!ok||ticket.status!==401)process.exit(1);
+            if(!readable||!ready.every(Boolean)||!ok||ticket.status!==401)process.exit(1);
           }
           check().then(()=>process.exit(0),()=>{console.error('Readiness could not be verified');process.exit(1)});
           NODE
