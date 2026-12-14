@@ -425,8 +425,9 @@
 }
 
 .recent-title {
-  font-size: 1rem;
-  margin: 0 0 10px;
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
+  margin: 0 0 var(--panel-title-gap);
 }
 
 .recent-list {
@@ -456,8 +457,9 @@
 }
 
 .spend-title {
-  font-size: 1.0625rem;
-  margin: 0 0 10px;
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
+  margin: 0 0 var(--panel-title-gap);
 }
 
 .spend-tabs {

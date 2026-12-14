@@ -27,18 +27,18 @@
 .input {
   display: block;
   width: 100%;
-  min-height: 52px;
+  min-height: var(--control-height);
   padding: 0 14px;
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: #fff;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
   font-size: 16px;
 }
 
 .input:focus {
   outline: none;
-  border-color: var(--business);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.2);
+  border-color: var(--focus-color);
+  box-shadow: 0 0 0 3px var(--focus-halo);
 }
 
 .input-error {
@@ -154,14 +154,6 @@ select.input {
   overflow-wrap: anywhere;
 }
 
-/* שדות */
-.input {
-  border-radius: var(--radius-sm);
-  min-height: 54px;
-  border-color: #e1dacb;
-  background: #fbf9f3;
-}
-
 /* כפתור שמירה בטפסים: מרווח מאוזן מהשדה שמעליו ומשפת הכרטיס */
 .form-card > button[type='submit'] {
   margin-top: 16px;
@@ -172,10 +164,6 @@ select.input {
 }
 
 @media (max-width: 380px), (max-height: 700px) {
-  .input {
-    min-height: 46px;
-  }
-
   .form-card {
     gap: 8px;
   }
