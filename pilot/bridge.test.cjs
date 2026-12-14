@@ -11,12 +11,12 @@ Module._load=function(name,...args){
 };
 const install=require('../functions/phone/bridge');
 Module._load=original;
-const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'z'.repeat(40)};
+const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'a'.repeat(64)};
 function setup(live=false,callback=()=>{}){
-  process.env.PHONE_PILOT=JSON.stringify({...env,live});
+
   const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
-  db={doc:path=>path,collection:c=>({doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
+  db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,initialized:true})})}:path,collection:c=>({doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
     runTransaction:async fn=>{
       const path=r=>r.path||r;
       return fn({get:async r=>({data:()=>structuredClone(records[path(r)])}),

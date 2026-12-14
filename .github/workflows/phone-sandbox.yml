@@ -1,4 +1,4 @@
-name: Verify backend configuration access
+name: Deploy paired phone endpoints
 on:
   push:
     branches: [feat/yemot-voice-pilot]
@@ -6,27 +6,117 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
+  phone:
+    if: github.event.head_commit.message == 'Deploy isolated phone handlers using server configuration'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3861dcbe7847cc91707e1ee659fd5e18ba70f7df
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci --prefix functions --ignore-scripts
-      - name: Check read permission on absent phone config without retrieving user data
-        working-directory: functions
+      - run: |
+          node --check functions/index.js
+          node --check functions/phone/bridge.js
+          node --test pilot/*.test.cjs
+          npm ci --prefix functions --ignore-scripts
+          npm audit --prefix functions --omit=dev --audit-level=high
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify phone writes in isolated Firestore
+        run: |
+          cat > functions/test-local.cjs <<'TEST'
+          'use strict';
+          const assert=require('node:assert/strict');
+          if(!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw Error('Local emulator required');
+          const app=require('firebase-admin/app').initializeApp({projectId:'demo-family-finance'});
+          const db=require('firebase-admin/firestore').getFirestore(app);
+          const cfg={uid:'fictional',phone:'0500000000',did:'0700000000',hook:'a'.repeat(64),token:'fake',live:true};
+          cfg.initialized=true;
+          const {phoneTicket,phoneExpense}=require('./phone/bridge')({region:'europe-west1',transcribe:async()=>({text:'הוצאתי 250 שקל ברמי לוי בדיירקט'})});
+          async function run(){
+            await db.doc('phoneConfig/paired').set(cfg);
+            for(const [k,v] of Object.entries({'approvals/fictional':{status:'approved'},'aiAccess/fictional':{actionsEnabled:true},'aiConfig/main':{actionsEnabled:true},'users/fictional/categories/test':{name:'מזון',active:true,scope:'household',type:'expense'}}))await db.doc(k).set(v);
+            const {pin}=await phoneTicket.run({auth:{uid:cfg.uid},data:{categoryId:'test',consent:true,reusable:true}});
+            global.fetch=async()=>{const wav=Buffer.alloc(75);wav.write('RIFF');wav.write('WAVE',8);return new Response(wav)};
+            const call=async data=>{
+              let out;
+              const res={set:()=>res,type:()=>res,send:v=>out=v};
+              await phoneExpense({method:'POST',is:()=>true,rawBody:Buffer.alloc(1),body:{ApiCallId:'emulated',secret:cfg.hook,ApiPhone:cfg.phone,ApiDID:cfg.did,...data}},res);
+              return out;
+            };
+            assert.match(await call({pin}),/=agree/);
+            assert.match(await call({agree:'1'}),/=clip1/);
+            assert.match(await call({clip1:'ok'}),/=choice1/);
+            assert.match(await call({choice1:'1'}),/נשמרה/);
+            await call({choice1:'1'});
+            const rows=await db.collection('users/fictional/householdTransactions').get();
+            assert.equal(rows.size,1);assert.equal(rows.docs[0].data().amountAgorot,25000);
+          }
+          run().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)});
+          TEST
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" emulators:exec --only firestore --project demo-family-finance "node functions/test-local.cjs"
+          rm functions/test-local.cjs
+      - name: Prepare and verify private server candidate
+        run: |
+          tar -czf "$RUNNER_TEMP/phone.tgz" --exclude=node_modules functions
+          sha256sum "$RUNNER_TEMP/phone.tgz"
+      - uses: actions/upload-artifact@v4
+        with:
+          path: ${{ runner.temp }}/phone.tgz
+          name: phone-backend
+          retention-days: 1
+      - name: Deploy the two paired endpoints only
         env:
           KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          DOWNLOAD: ${{ secrets.YEMOT_PILOT_DOWNLOAD_TOKEN }}
+          LIVE: 'true'
+          PAIRING: ${{ secrets.PHONE_PILOT_PAIRING }}
+        shell: bash
         run: |
-          node - <<'NODE'
-          const {initializeApp,cert}=require('firebase-admin/app');
-          const {getFirestore}=require('firebase-admin/firestore');
-          if(process.env.PROJECT_ID!=='family-finance-b29f5')process.exit(1);
-          const db=getFirestore(initializeApp({credential:cert(JSON.parse(process.env.KEY)),projectId:process.env.PROJECT_ID}));
-          db.getAll(db.doc('phoneConfig/paired'),{fieldMask:['initialized']}).then(([d])=>{console.log(d.exists?'Existing config':'No config');process.exit(0)},e=>{console.log('Read unavailable',Number(e.code));process.exit(1)});
+          set -euo pipefail
+          umask 077
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          test -n "$DOWNLOAD" && test -n "$KEY" && test -n "$PAIRING" || exit 1
+          folder="$(mktemp -d)"
+          trap 'rm -rf "$folder"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$folder/sa.json"
+          printf '%s' "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          node - <<'NODE' > "$folder/config.json"
+          let p;
+          try { p=JSON.parse(process.env.PAIRING); } catch { process.exit(1); }
+          const {uid,phone,did,hook}=p;
+          if(!/^[a-zA-Z0-9_-]{10,128}$/.test(uid||'') || !/^0\d{8,9}$/.test(phone||'') ||
+            !/^0\d{8,9}$/.test(did||'') || !/^[a-f0-9]{64}$/.test(hook||'') ||
+            !process.env.DOWNLOAD.trim() || process.env.DOWNLOAD.includes(':')) process.exit(1);
+          process.stdout.write(JSON.stringify({uid,phone,did,hook,live:process.env.LIVE==='true',token:process.env.DOWNLOAD.trim()}));
           NODE
+          unset KEY DOWNLOAD PAIRING
+          cli="$RUNNER_TEMP/cli/node_modules/.bin/firebase"
+          export CONFIG_FILE="$folder/config.json"
+          (cd functions && node - <<'NODE'
+          const {initializeApp}=require('firebase-admin/app');
+          const {getFirestore}=require('firebase-admin/firestore');
+          const db=getFirestore(initializeApp({projectId:process.env.PROJECT_ID}));
+          async function provision(){
+            const config=JSON.parse(require('fs').readFileSync(process.env.CONFIG_FILE,'utf8'));
+            const path='phoneConfig/paired';
+            const resp=await fetch('https://firestore.googleapis.com/v1/projects/'+process.env.PROJECT_ID+'/databases/(default)/documents/'+path);
+            if(resp.status!==403)throw Error('Privacy check');
+            const ref=db.doc(path);
+            const doc=await ref.get();
+            if(doc.exists){
+              if(!Object.entries(config).every(([key,val])=>doc.get(key)===val)||!doc.get('initialized'))throw Error('Existing config');
+            }else await ref.create({...config,initialized:true});
+          }
+          provision().then(()=>{console.log('Private configuration verified');process.exit(0)},e=>{console.error('Config check failed',Number(e.code));process.exit(1)});
+          NODE
+          )
+          unset CONFIG_FILE
+          "$cli" deploy --project "$PROJECT_ID" --only functions:phoneExpense,functions:phoneTicket --non-interactive

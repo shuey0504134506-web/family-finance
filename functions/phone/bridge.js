@@ -21,11 +21,12 @@ async function download(file,token,send=fetch){
 
   return wav.toString('base64');
 }
-// Server-only sandbox: explicitly paired account and caller. Configured via Secret Manager.
+// Server-only sandbox: explicitly paired account and caller. Server-only configuration follows the aiConfig pattern.
 module.exports=function install({transcribe,region}){
-  const opts={region,maxInstances:1,minInstances:0,concurrency:4,timeoutSeconds:60,secrets:['PHONE_PILOT']};
-  function config(){
-    const c=JSON.parse(process.env.PHONE_PILOT);
+  const opts={region,maxInstances:1,minInstances:0,concurrency:4,timeoutSeconds:60};
+  async function config(){
+    const c=(await getFirestore().doc('phoneConfig/paired').get()).data();
+    if(!c||c.initialized!==true)fail();
     if(!/^0\d{8,9}$/.test(c.phone)||!/^0\d{8,9}$/.test(c.did)||
       typeof c.hook!=='string'||c.hook.length<32||!c.uid||!c.token)fail();
     const hash=x=>createHmac('sha256',c.hook).update(String(x)).digest('hex');
@@ -43,7 +44,8 @@ module.exports=function install({transcribe,region}){
     return {id,name:cat.name,type:cat.type,scope:cat.scope,active:cat.active};
   }
   const phoneTicket=onCall(opts,async req=>{
-    const {c,db,ref,hash}=config();
+    if(!req.auth)throw new HttpsError("unauthenticated","Sign in");
+    const {c,db,ref,hash}=await config();
     if(!req.auth||req.auth.uid!==c.uid)throw new HttpsError('permission-denied','אין הרשאה');
     const {cancel,categoryId,consent,reusable}=req.data||{};
     if(cancel===true){await ref.delete();return {cancelled:true};}
@@ -62,8 +64,8 @@ module.exports=function install({transcribe,region}){
   const phoneExpense=onRequest(opts,async(req,res)=>{
     res.set('Cache-Control','no-store').type('text/plain');
     try{
-      if(req.method!=='POST'||!req.is('application/x-www-form-urlencoded')||req.rawBody.length>8192)fail();
-      const {c,db,ref,hash}=config(),b=req.body;
+      if(req.method!=='POST'||!req.is('application/x-www-form-urlencoded')||req.rawBody.length>8192||!/^([a-f0-9]{64})$/.test(req.body?.secret))fail();
+      const {c,db,ref,hash}=await config(),b=req.body;
       if(typeof b.secret!=='string'||Buffer.byteLength(b.secret)!==Buffer.byteLength(c.hook)||
         !timingSafeEqual(Buffer.from(b.secret),Buffer.from(c.hook))||b.ApiDID!==c.did||b.ApiPhone!==c.phone||
         typeof b.ApiCallId!=='string'||!/^[-\w.]{1,100}$/.test(b.ApiCallId))fail();
