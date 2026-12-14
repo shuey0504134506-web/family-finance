@@ -1,0 +1,52 @@
+name: Phone sandbox only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    if: github.ref == 'refs/heads/feat/yemot-voice-pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node --check functions/index.js
+          node --check functions/phone/bridge.js
+          node --test pilot/*.test.cjs
+          npm ci --prefix functions --ignore-scripts
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@14 --no-audit --no-fund
+      - name: Configure sandbox and deploy only two endpoints
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          DOWNLOAD: ${{ secrets.YEMOT_PILOT_DOWNLOAD_TOKEN }}
+          PAIRING: ${{ secrets.PHONE_PILOT_PAIRING }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          test -n "$DOWNLOAD" && test -n "$KEY" && test -n "$PAIRING" || exit 1
+          folder="$(mktemp -d)"
+          trap 'rm -rf "$folder"' EXIT
+          export GOOGLE_APPLICATION_CREDENTIALS="$folder/sa.json"
+          printf '%s' "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          node - <<'NODE' > "$folder/config.json"
+          let p;
+          try { p=JSON.parse(process.env.PAIRING); } catch { process.exit(1); }
+          const {uid,phone,did,hook}=p;
+          if(!/^[a-zA-Z0-9_-]{10,128}$/.test(uid||'') || !/^0\d{8,9}$/.test(phone||'') ||
+            !/^0\d{8,9}$/.test(did||'') || !/^[a-f0-9]{64}$/.test(hook||'') ||
+            !process.env.DOWNLOAD.trim() || process.env.DOWNLOAD.includes(':')) process.exit(1);
+          process.stdout.write(JSON.stringify({uid,phone,did,hook,live:false,token:process.env.DOWNLOAD.trim()}));
+          NODE
+          unset KEY DOWNLOAD PAIRING
+          cli="$RUNNER_TEMP/cli/node_modules/.bin/firebase"
+          "$cli" functions:secrets:set PHONE_PILOT --project "$PROJECT_ID" --data-file "$folder/config.json" --non-interactive
+          "$cli" deploy --project "$PROJECT_ID" --only functions:phoneExpense,functions:phoneTicket --non-interactive
