@@ -70,6 +70,7 @@ function lazyScreen<K extends string>(load: () => Promise<Record<K, ComponentTyp
 }
 const AdminScreen = lazyScreen(() => import('./features/admin/AdminScreen'), 'AdminScreen');
 const AiHistoryScreen = lazyScreen(() => import('./features/ai/AiHistoryScreen'), 'AiHistoryScreen');
+const AiActionPage = lazyScreen(() => import('./features/transactions/AiActionEntry'), 'AiActionPage');
 const AiReviewScreen = lazyScreen(() => import('./features/ai/AiReviewScreen'), 'AiReviewScreen');
 const ImportScreen = lazyScreen(() => import('./features/import/ImportScreen'), 'ImportScreen');
 const StandingOrdersScreen = lazyScreen(() => import('./features/standing/StandingOrdersScreen'), 'StandingOrdersScreen');
@@ -203,6 +204,7 @@ export function AppRoutes() {
           <Route path="/:scope/debts" element={<DebtsScreen />} />
           <Route path="/:scope/standing" element={<StandingOrdersScreen />} />
           <Route path="/:scope/ai" element={<AiReviewScreen />} />
+          <Route path="/:scope/ai-actions" element={<AiActionPage />} />
           <Route path="/:scope/ai/history" element={<AiHistoryScreen />} />
           <Route path="/:scope/tasks" element={<TasksScreen />} />
           <Route path="/:scope/shopping" element={<ShoppingScreen />} />

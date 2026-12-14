@@ -7,6 +7,7 @@ import { isAdminEmail } from '../../../src/config/admin';
 import { NotificationsProvider, NotificationsScreen } from '../../../src/features/notifications/Notifications';
 import { AdminMessageHost } from '../../../src/features/admin/AdminMessageHost';
 import { AdminScreen } from '../../../src/features/admin/AdminScreen';
+import { AiActionPage } from '../../../src/features/transactions/AiActionEntry';
 import { AiReviewScreen } from '../../../src/features/ai/AiReviewScreen';
 import { AiHistoryScreen } from '../../../src/features/ai/AiHistoryScreen';
 import { useReadyAuth } from '../../../src/features/auth/AuthContext';
@@ -145,6 +146,7 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           <Route path="/:scope/tasks" element={<TasksScreen />} />
           <Route path="/:scope/shopping" element={<ShoppingScreen />} />
           {!phone && <Route path="/:scope/ai" element={<ConnectedAi />} />}
+          {!phone && <Route path="/:scope/ai-actions" element={<AiActionPage />} />}
           {!phone && <Route path="/:scope/ai/history" element={<ConnectedAi history />} />}
         </Route>
         <Route path="/notifications" element={<NotificationsScreen />} />
