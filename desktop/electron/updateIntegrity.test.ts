@@ -9,6 +9,10 @@ describe('verified desktop updates', () => {
   it('validates metadata of the selected newer release', () => {
     expect(installerMetadata(release, request)).toEqual({ sha256: 'a'.repeat(64), size: 110_000_000 });
   });
+  it('accepts a canonical Windows 2.0.0 installer as an update from 1.0.101', () => {
+    const upgrade = updateRequest(url.replaceAll('1.0.75', '2.0.0'), '1.0.101');
+    expect(upgrade).toMatchObject({ tag: 'desktop-v2.0.0', name: 'finance-desktop-2.0.0-x64.exe' });
+  });
   it('rejects downgrade or mismatched release version', () => {
     expect(() => updateRequest(url, '1.0.75')).toThrow();
     expect(() => updateRequest(url, '1.0.76')).toThrow();

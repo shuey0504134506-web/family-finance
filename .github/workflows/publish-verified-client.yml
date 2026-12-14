@@ -54,7 +54,9 @@ jobs:
           jq -e --arg workflow ".github/workflows/$workflow" '.path == $workflow and .conclusion == "success" and .head_branch == "main"' <<< "$metadata"
           build=$(jq -r '.run_number' <<< "$metadata")
           version="1.0.$build"
-          if [[ "$TARGET" == android && "$build" -ge 100 ]]; then
+          if [[ "$TARGET" == desktop ]]; then
+            version=$(bash desktop/scripts/release-version.sh "$build")
+          elif [[ "$build" -ge 100 ]]; then
             version="2.0.$((build - 100))"
           fi
           sha=$(jq -r '.head_sha' <<< "$metadata")
@@ -62,6 +64,11 @@ jobs:
           gh run download "$RUN_ID" --name "$artifact" --dir candidate
           mapfile -d '' files < <(find candidate -type f -name "*.$extension" -print0)
           (( ${#files[@]} > 0 ))
+          if [[ "$TARGET" == desktop ]]; then
+            (( ${#files[@]} == 2 ))
+            names=$(printf '%s\n' "${files[@]##*/}" | sort)
+            [[ "$names" == "$(printf '%s\n' "finance-desktop-$version-x64.exe" "finance-desktop-portable-$version-x64.exe" | sort)" ]]
+          fi
           expected=$(tr ' ' '\n' <<< "$VERIFIED_HASHES" | sed '/^$/d' | sort)
           actual=$(sha256sum "${files[@]}" | cut -d ' ' -f 1 | sort)
           [[ -n "$expected" && "$expected" == "$actual" ]]

@@ -40,7 +40,8 @@ export function WideShell({
     const onClick = (e: MouseEvent) => {
       if (loc.pathname === '/search' || /\/(list|add|edit)\//.test(loc.pathname)) return;
       const btn = (e.target as Element | null)?.closest('.screen-header-row > .icon-btn:first-child');
-      if (!btn || /[?&]s=/.test(window.location.hash)) return;
+      // Local Back actions (e.g. closing the AI dialog) own their click, not the shell.
+      if (!btn || btn.hasAttribute('data-local-back') || /[?&]s=/.test(window.location.hash)) return;
       e.preventDefault();
       e.stopPropagation();
       navigate(loc.pathname === '/tithes' ? '/household' : `/${key}`);

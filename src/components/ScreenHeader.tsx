@@ -26,7 +26,7 @@ export function ScreenHeader({ title, backTo, search, onBack, backDisabled, titl
   return (
     <header className="app-header screen-header">
       <div className="screen-header-row">
-        <button type="button" className="icon-btn" aria-label="חזרה" disabled={backDisabled} onClick={goBack}>
+        <button type="button" className="icon-btn" aria-label="חזרה" data-local-back={onBack ? true : undefined} disabled={backDisabled} onClick={goBack}>
           <ChevronRight />
         </button>
         <h1 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="screen-title">{title}</h1>
