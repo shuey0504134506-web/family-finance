@@ -1,0 +1,56 @@
+name: Release verified phone handlers
+on:
+  push:
+    branches: [feat/yemot-voice-pilot]
+    paths: ['.github/workflows/phone-release.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  deploy:
+    if: github.event.head_commit.message == 'Release verified phone handlers 49422881395'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 1917d8e3b9cc0dcb8dd6832acf944f74c38c483c
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49422881395
+          name: phone-backend
+          path: ${{ runner.temp }}
+      - name: Verify scanned files against source
+        run: |
+          echo "f168a4c4801093016f9277a352df3b91da5059c07b40b7686da9f02fd5a5c514  $RUNNER_TEMP/phone.tgz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/verified"
+          tar -xzf "$RUNNER_TEMP/phone.tgz" -C "$RUNNER_TEMP/verified"
+          diff -rq functions "$RUNNER_TEMP/verified/functions"
+          npm ci --prefix functions --ignore-scripts
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+      - name: Deploy phone endpoints only
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf %s "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset KEY
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --project "$PROJECT_ID" --only functions:phoneExpense,functions:phoneTicket --non-interactive
+      - name: Confirm public rejection of unauthenticated calls
+        if: ${{ !cancelled() }}
+        env:
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          base="https://europe-west1-$PROJECT_ID.cloudfunctions.net"
+          curl -fsS -d 'ApiPhone=0000000000' "$base/phoneExpense" | grep -q 'לא ניתן לאשר'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"data":{}}' "$base/phoneTicket")" = 401
