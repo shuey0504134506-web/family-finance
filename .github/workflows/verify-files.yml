@@ -1,0 +1,26 @@
+name: Verify release files
+on:
+  push:
+    branches: [verify-android-50]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download and hash exact release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir files
+          until [[ $(gh run view 49216117849 -R "$GITHUB_REPOSITORY" --json status -q .status) == completed ]]; do sleep 15; done
+          gh run download 49216117849 -R "$GITHUB_REPOSITORY" -D files
+          find files -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} +
+      - name: Scan files
+        run: |
+          set -euo pipefail
+          date -u
+          docker run --rm --mount type=bind,src="$PWD/files",dst=/files,readonly --entrypoint clamscan clamav/clamav:stable --bytecode-timeout=120000 --recursive --max-filesize=512M --max-scansize=1800M --max-files=50000 /files
