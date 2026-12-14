@@ -1,10 +1,15 @@
+import {useCategories} from '../../hooks/useCategories';
 import {useEffect, useState} from 'react';
 import {getFunctions, httpsCallable} from 'firebase/functions';
 import {app,auth} from '../../firebase/config';
 import type {Category} from '../../domain/types';
 
 type Ticket={repeat:boolean;pin:string;did:string;until:number;dry:boolean};
-export function PhoneExpense({uid,categories}:{uid:string;categories:Category[]}) {
+export function PhoneSettings({uid}:{uid:string}){
+  const {categories}=useCategories(uid);
+  return <PhoneExpense key={uid} uid={uid} categories={categories} standalone/>;
+}
+export function PhoneExpense({uid,categories,standalone=false}:{uid:string;categories:Category[];standalone?:boolean}) {
   const [categoryId,choose]=useState('');
   const [ticket,setTicket]=useState<Ticket|null>(null);
   const [busy,setBusy]=useState(false);
@@ -28,8 +33,7 @@ export function PhoneExpense({uid,categories}:{uid:string;categories:Category[]}
     }catch{notify(cancel?'הביטול לא אומת. אין לאשר את השיחה.':'לא ניתן להפיק קוד כעת.');}
     finally{setBusy(false);}
   }
-  return <details>
-    <summary>רישום הוצאה בטלפון</summary>
+  const form=<div className="stack">
     {ticket?<p>{ticket.dry?'ניסוי ללא שמירה. השתמשו בנתוני דוגמה בלבד.':'לאחר אישור בשיחה ההוצאה תירשם במשק הבית.'}
       {' '}חייגו <a href={'tel:'+ticket.did}>{ticket.did}</a> והקישו <bdi>{ticket.pin}</bdi>. {ticket.repeat?'קוד אישי ל־90 יום לאותה קטגוריה. שמרו אותו במקום בטוח. הקוד יוסתר בעוד חמש דקות ויבוטל אחרי שלוש טעויות.':'הקוד לשימוש אחד תוך חמש דקות.'}
     </p>:<>
@@ -47,6 +51,7 @@ export function PhoneExpense({uid,categories}:{uid:string;categories:Category[]}
     </>}
     <button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void request(true)}>ביטול קוד ושיחה פעילה</button>
     <p role="status">{message}</p>
-  </details>;
+  </div>;
+  return standalone ? form : <details><summary>רישום הוצאה בטלפון</summary>{form}</details>;
 }
 

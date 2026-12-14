@@ -1,3 +1,4 @@
+import { PhoneSettings } from '../transactions/PhoneExpense';
 import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
@@ -62,6 +63,12 @@ export function SettingsScreen() {
           <SectionItem id="account" title="פרטי חשבון">
             <AccountSection />
           </SectionItem>
+
+          {isAdminEmail(user.email) && (
+            <SectionItem id="phone" title="רישום הוצאה בטלפון">
+              <PhoneSettings key={user.uid} uid={user.uid} />
+            </SectionItem>
+          )}
 
           <SectionItem id="mode" title="ייעוד האפליקציה">
             <PurposeSection />
