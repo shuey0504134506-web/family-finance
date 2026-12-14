@@ -1,3 +1,4 @@
+import {PhoneExpense} from './PhoneExpense';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -281,6 +282,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved}: {uid:s
         <button type="button" className="btn btn-secondary" onClick={()=>{setEditingDescription(false);setReplacement(null);}}>שמור את הטיוטות הקיימות</button>
         <button type="button" className="btn btn-secondary" disabled={!replacement.rows.length} onClick={()=>{setRows(replacement.rows);setUnresolved(replacement.unresolved);setAllowPartial(false);setEditedId(null);setEditingDescription(false);setReplacement(null);}}>החלף בטיוטות המוצעות</button>
       </section>}
+      {space.scope==='household'&&import.meta.env.VITE_PHONE_PILOT==='true'&&<PhoneExpense key={uid} uid={uid} categories={available}/>}
       <button type="button" className="btn btn-secondary ai-action-permissions-link" disabled={busy||listening} onClick={()=>{
         if(lock.current)return;
         setPermissionDraft(permissions??noPermissions);
