@@ -81,3 +81,24 @@ test('disabled category prevents commit',async()=>{
   records['users/demo/categories/food'].active=false;
   await call({choice1:'1'});assert.equal(rows().length,0);
 });
+
+test('repeat PIN is opt-in, each call requires a fresh confirmation and unique call ID',async()=>{
+  const {request,call,rows}=setup(true);
+  const {pin}=await request({categoryId:'food',consent:true,reusable:true});
+  for(const ApiCallId of ['first','second']){
+    assert.match(await call({ApiCallId,pin}),/=agree/);
+    assert.match(await call({ApiCallId,agree:'1'}),/=clip1/);
+    assert.match(await call({ApiCallId,clip1:'ok'}),/=choice1/);
+    assert.match(await call({ApiCallId,choice1:'1'}),/נשמרה/);
+    assert.match(await call({ApiCallId,pin}),/לא ניתן/);
+  }
+  assert.equal(rows().length,2);
+  await request({cancel:true});
+  assert.match(await call({ApiCallId:'third',pin}),/לא ניתן/);
+});
+test('repeat PIN is revoked on three failures across calls',async()=>{
+  const {request,call}=setup(true);
+  const {pin}=await request({categoryId:'food',consent:true,reusable:true});
+  for(const ApiCallId of ['a','b','c'])await call({ApiCallId,pin:'00000000'});
+  assert.match(await call({ApiCallId:'d',pin}),/לא ניתן/);
+});

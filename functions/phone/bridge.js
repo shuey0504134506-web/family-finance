@@ -45,18 +45,19 @@ module.exports=function install({transcribe,region}){
   const phoneTicket=onCall(opts,async req=>{
     const {c,db,ref,hash}=config();
     if(!req.auth||req.auth.uid!==c.uid)throw new HttpsError('permission-denied','אין הרשאה');
-    const {cancel,categoryId,consent}=req.data||{};
+    const {cancel,categoryId,consent,reusable}=req.data||{};
     if(cancel===true){await ref.delete();return {cancelled:true};}
     if(consent!==true||typeof categoryId!=='string'||!categoryId||categoryId.length>100||categoryId.includes('/'))fail();
     const pin=String(randomInt(10000000,100000000));
-    const until=Date.now()+300000;
+    const repeat=reusable===true;
+    const until=Date.now()+(repeat?90*86400000:300000);
     const dry=c.live!==true;
     await db.runTransaction(async t=>{
       await access(t,db,c,categoryId);
-      t.set(ref,{phone:hash(c.phone),pin:hash(pin),until,expiresAt:new Date(until),categoryId,
+      t.set(ref,{phone:hash(c.phone),pin:hash(pin),repeat,until,expiresAt:new Date(until),categoryId,
         phase:'start',dry,errors:0,id:'tel_'+randomBytes(16).toString('hex')});
     });
-    return {pin,until,dry,did:c.did};
+    return {pin,until,repeat,dry,did:c.did};
   });
   const phoneExpense=onRequest(opts,async(req,res)=>{
     res.set('Cache-Control','no-store').type('text/plain');
@@ -67,25 +68,50 @@ module.exports=function install({transcribe,region}){
         !timingSafeEqual(Buffer.from(b.secret),Buffer.from(c.hook))||b.ApiDID!==c.did||b.ApiPhone!==c.phone||
         typeof b.ApiCallId!=='string'||!/^[-\w.]{1,100}$/.test(b.ApiCallId))fail();
       const outcome=await db.runTransaction(async t=>{
-        const s=(await t.get(ref)).data();
-        const next=step(s,b,hash,Date.now());
-        if(s.dry!==(c.live!==true))fail();
+        let s=(await t.get(ref)).data();
+        const now=Date.now();
+        if(!s||s.until<=now||s.dry!==(c.live!==true)||s.phone!==hash(c.phone))fail();
+        function reset(){
+          const {phone,pin,repeat,until,expiresAt,categoryId,dry}=s;
+          return {phone,pin,repeat,until,expiresAt,categoryId,dry,phase:'start',errors:0,
+            id:'tel_'+randomBytes(16).toString('hex')};
+        }
+        function finish(){
+          if(s.repeat)t.set(ref,reset());else t.delete(ref);
+        }
+        if(s.repeat&&s.phase!=='start'&&s.callUntil<=now)s=reset();
+        if(s.repeat&&s.phase==='start'){
+          if(!b.pin)return 'read=t-ניהול כספים הקישו קוד אישי=pin,,8,8,12,Digits';
+          if(typeof b.pin!=='string'||!/^\d{8}$/.test(b.pin)||hash(b.pin)!==s.pin){
+            if(++s.errors>=3)t.delete(ref);else t.set(ref,s);
+            return end('קוד שגוי');
+          }
+          await access(t,db,c,s.categoryId);
+          const marker=db.doc('phoneCallIds/'+hash(c.did+'|'+b.ApiCallId));
+          if((await t.get(marker)).data())fail();
+          t.create(marker,{expiresAt:s.expiresAt});
+          s.callUntil=now+300000;
+        }
+        const savedPin=s.pin;
+        const next=step(s,b,hash,now);
+        if(s.repeat)s.pin=savedPin;
+
         if(next.commit){
           const cat=await access(t,db,c,s.categoryId);
           if(cat.name!==s.row.categoryName||s.row.categoryId!==cat.id||s.row.id!==s.id)fail();
           if(!s.dry)t.create(db.doc('users/'+c.uid+'/householdTransactions/'+s.id),s.row);
-          t.delete(ref);
+          finish();
           return end(s.dry?'הניסוי הצליח לא נשמר דבר':'ההוצאה נשמרה');
         }
         if(next.file)await access(t,db,c,s.categoryId);
-        if(s.phase==='closed')t.delete(ref);else t.set(ref,s);
+        if(s.phase==='closed')finish();else t.set(ref,s);
         return next;
       });
       if(!outcome.file)return res.send(outcome);
       const audio=await download(outcome.file,c.token);
       const check=async t=>{
         const s=(await t.get(ref)).data();
-        if(s?.phase!=='working'||s.file!==outcome.file||s.until<=Date.now()||s.call!==hash(b.ApiCallId))fail();
+        if(s?.phase!=='working'||s.file!==outcome.file||s.until<=Date.now()||(s.repeat&&s.callUntil<=Date.now())||s.call!==hash(b.ApiCallId))fail();
         const cat=await access(t,db,c,s.categoryId);
         return {s,cat};
       };
@@ -95,7 +121,7 @@ module.exports=function install({transcribe,region}){
       return res.send(await db.runTransaction(async t=>{
         const {s,cat}=await check(t);
         if(!draft||!draft.counterparty||!draft.payment){
-          t.delete(ref);return end('חסר סכום שם עסק או אמצעי תשלום לא נשמר דבר');
+          if(s.repeat){s.callUntil=0;t.set(ref,s);}else t.delete(ref);return end('חסר סכום שם עסק או אמצעי תשלום לא נשמר דבר');
         }
         s.row=expense(draft,cat,s.id,Date.now());s.phase='review';
         t.set(ref,s);return review(s.row,s.round,s.dry);
@@ -104,3 +130,4 @@ module.exports=function install({transcribe,region}){
   });
   return {phoneExpense,phoneTicket};
 };
+
