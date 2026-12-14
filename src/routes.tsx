@@ -1,4 +1,4 @@
-import { SyncNoticeProvider } from './features/sync/SyncNotice';
+import { SyncNoticeProvider, useSyncNotice } from './features/sync/SyncNotice';
 import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
@@ -225,13 +225,14 @@ export function AppRoutes() {
 
 /** בטלפון: המסך עצמו. במחשב (מסך רחב): אותה מעטפת עם תפריט צד כמו בתוכנה. */
 function WebShell() {
+  const { reportFailure } = useSyncNotice();
   const wide = useIsWide();
   const { signOutUser } = useAuth();
   const { state } = useAuth();
   if (!wide) return <Outlet />;
   const label = state.status === 'ready' ? `${state.profile.firstName} ${state.profile.lastName}`.trim() : '';
   return (
-    <WideShell userLabel={label} logoutLabel="יציאה מהחשבון" onLogout={() => void signOutUser().catch(error => window.alert(describeError(error)))}>
+    <WideShell userLabel={label} logoutLabel="יציאה מהחשבון" onLogout={() => void signOutUser().catch(error => reportFailure(describeError(error)))}>
       <Outlet />
     </WideShell>
   );

@@ -3,6 +3,8 @@ import { Capacitor } from '@capacitor/core';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
+import { NotificationDialog } from '../notifications/NotificationDialog';
+import { nextMonth, snoozed } from '../notifications/snooze';
 import { Modal } from '../../components/Modal';
 import { detectDevice, installerFor } from '../../domain/device';
 import { pickInstaller, RELEASES_API, RELEASES_PAGE, type ReleaseInfo } from '../../domain/releases';
@@ -10,7 +12,6 @@ import { useIsWide } from '../../hooks/useIsWide';
 import { isInstalledApp, onInstallPromptChange, promptInstall } from '../../native/installPrompt';
 
 const REMINDER_KEY = 'ff.installOffer';
-const MONTH = 30 * 24 * 60 * 60 * 1000;
 let backupPreference: string | null = null;
 
 function preference() {
@@ -72,7 +73,7 @@ function InstallDialog({ options, onClose, reminder }: { options: ReturnType<typ
     setShowHow(true);
   }
 
-  return createPortal(<Modal title="הורדה והתקנה" onClose={onClose}>
+  const content = (
     <div className="stack">
       {web && options.web && <div className="install-option">
         <button type="button" className="btn btn-primary" onClick={() => void installWeb()}>
@@ -93,11 +94,13 @@ function InstallDialog({ options, onClose, reminder }: { options: ReturnType<typ
         <p className="muted">ההורדה מיועדת למי שרוצה לנהל חשבון לא מקוון שנשמר רק במכשיר.</p>
       </div>}
       {reminder ? <>
-        <button type="button" className="btn btn-secondary" onClick={onClose}>הזכר לי מאוחר יותר</button>
         <button type="button" className="btn btn-secondary" onClick={reminder}>אל תציג שוב</button>
       </> : <button type="button" className="btn btn-secondary" onClick={onClose}>סגירה</button>}
     </div>
-  </Modal>, document.body);
+  );
+  return createPortal(reminder
+    ? <NotificationDialog title="הורדה והתקנה" uid="device" ids={['install']} onClose={onClose} onLater={onClose}>{content}</NotificationDialog>
+    : <Modal title="הורדה והתקנה" onClose={onClose}>{content}</Modal>, document.body);
 }
 
 export function InstallReminder() {
@@ -112,10 +115,10 @@ export function InstallReminder() {
     function check() {
       if (document.visibilityState !== 'visible' || document.querySelector('[aria-modal="true"]')) return;
       const current = preference();
-      if (current === 'never') return;
+      if (current === 'never' || snoozed('device', 'install')) return;
       const now = Date.now();
       if (Number(current) > now) return;
-      remember(String(now + MONTH));
+      remember(String(nextMonth(now)));
       record('אפשר להתקין את האפליקציה במסך אודות.', 'install');
       setOffer(true);
     }
@@ -129,6 +132,6 @@ export function InstallReminder() {
     };
   }, [eligible, home, record]);
   if (!offer || !eligible || !home) return null;
-  return <InstallDialog options={options} onClose={() => { remember(String(Date.now() + MONTH)); setOffer(false); }}
+  return <InstallDialog options={options} onClose={() => { remember(String(nextMonth(Date.now()))); setOffer(false); }}
     reminder={() => { remember('never'); setOffer(false); }} />;
 }

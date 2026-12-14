@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
 import { useLang } from '../../../src/i18n/useLang';
 import { Navigate, Outlet, Route, Routes, useParams } from 'react-router-dom';
@@ -11,7 +11,9 @@ import { AiReviewScreen } from '../../../src/features/ai/AiReviewScreen';
 import { AiHistoryScreen } from '../../../src/features/ai/AiHistoryScreen';
 import { useReadyAuth } from '../../../src/features/auth/AuthContext';
 import { useAiAccess } from '../../../src/services/aiService';
-import { useUi } from './useController';
+import { NotificationDialog } from '../../../src/features/notifications/NotificationDialog';
+import { snoozed } from '../../../src/features/notifications/snooze';
+import { useController, useUi } from './useController';
 import { ApprovalGate } from '../../../src/features/auth/ApprovalGate';
 import { useAuth } from '../../../src/features/auth/AuthContext';
 import { CompleteSetupScreen } from '../../../src/features/auth/CompleteSetupScreen';
@@ -165,12 +167,26 @@ function ConnectedAdmin() {
 }
 
 function DeviceNotices() {
+  const { user } = useReadyAuth();
+  const controller = useController();
+  const [closed, setClosed] = useState(false);
   const { saveFailed, needsPasswordSync, sync } = useUi();
-  const { record } = useSyncNotice();
+  const { record, reportFailure } = useSyncNotice();
   useEffect(() => {
+    const onFailure = (event: Event) => reportFailure((event as CustomEvent<string>).detail);
+    window.addEventListener('ff-file-error', onFailure);
+    return () => window.removeEventListener('ff-file-error', onFailure);
+  }, [reportFailure]);
+  useEffect(() => {
+    if (!saveFailed) setClosed(false);
     if (saveFailed) record('השמירה במכשיר נכשלה. אין לסגור את האפליקציה עד שהשמירה תצליח.');
     if (needsPasswordSync) record('הסיסמה שונתה במקום אחר');
     if (sync.kind === 'error') record('חלק מהשינויים לא סונכרנו.');
   }, [saveFailed, needsPasswordSync, sync.kind, record]);
-  return null;
+  if (!saveFailed || closed || snoozed(user.uid, 'save-failed')) return null;
+  return <NotificationDialog title="התראת מערכת" uid={user.uid} ids={['save-failed']}
+    onClose={() => setClosed(true)} onLater={() => setClosed(true)}>
+    <p role="alert">השמירה במכשיר נכשלה. אין לסגור את האפליקציה עד שהשמירה תצליח.</p>
+    <button type="button" className="btn btn-primary" onClick={() => void controller.flushNow().catch(() => undefined)}>נסה לשמור שוב</button>
+  </NotificationDialog>;
 }

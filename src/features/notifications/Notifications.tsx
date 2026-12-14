@@ -5,7 +5,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { type UpdateInfo } from '../../native/appUpdate';
 import { ReleaseChanges, UpdateAction, useUpdateRunner } from '../../native/updateControls';
 import { useDeferredUpdate } from '../../native/deferredUpdate';
-import { Modal } from '../../components/Modal';
+import { NotificationDialog } from './NotificationDialog';
+import { snoozed } from './snooze';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { todayIso } from '../../domain/dates';
 import { balanceAgorot, isGoodsDebt } from '../../domain/debt';
@@ -32,6 +33,7 @@ interface Notice {
   admin?: boolean;
   reply?: boolean;
   popup?: boolean;
+  reminderKey?: string;
   update?: UpdateInfo;
 }
 type Flag = 'read' | 'shown' | 'hidden';
@@ -106,7 +108,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('offline', offline);
     return () => window.removeEventListener('offline', offline);
   }, [record]);
-  const systemItems: Notice[] = notices.filter(n => now - n.date < 30 * DAY).map(n => {
+  const systemItems: Notice[] = notices.filter(n => now - n.date < 60 * DAY).map<Notice>(entry => {
+    const n = { ...entry, reminderKey: JSON.stringify([entry.kind, entry.body]) };
     switch (n.kind) {
       case 'backup': return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage' };
       case 'standing': return { ...n, title: 'הוראות קבע' };
@@ -151,7 +154,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}
-    {flagsReady && <NotificationPopup uid={uid} email={email} />}
+    {flagsReady && <NotificationPopup now={now} uid={uid} email={email} />}
   </Context.Provider>;
 }
 
@@ -185,28 +188,25 @@ function NotificationReply({ notice, uid, email }: { notice: Notice; uid: string
   </div>;
 }
 
-function NotificationPopup({ uid, email }: { uid: string; email: string | null }) {
+function NotificationPopup({ uid, email, now }: { now: number; uid: string; email: string | null }) {
   const { items, flags, mark } = useContext(Context);
   const { pathname } = useLocation();
-  const [closed, setClosed] = useState<string[]>([]);
+  const [, refresh] = useState(0);
   let seen: string | null = null;
   try { seen = privateStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
-  const next = [...items].reverse().find(n => n.popup && !flags[n.id]?.shown && !closed.includes(n.id) &&
+  const next = [...items].reverse().find(n => n.popup && !flags[n.id]?.shown && !snoozed(uid, n.reminderKey ?? n.id, now) &&
     (!n.reply || seen !== n.id.slice(6)));
   if (!next || /\/(edit|add|new|admin|notifications)(\/|$)/.test(pathname)) return null;
   function close() {
     if (!next) return;
-    setClosed(ids => [...ids, next.id]);
     mark(next.id, 'shown');
   }
-  return <Modal key={next.id} title={next.title} onClose={close} animated>
-    {dismiss => <div className="stack">
+  return <NotificationDialog key={next.id} title={next.title} onClose={close}
+    uid={uid} ids={[next.reminderKey ?? next.id]} onLater={() => refresh(n => n + 1)}>
       <p className="notification-body">{next.body}</p>
       {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
       {next.to && <Link className="btn btn-primary" to={next.to} onClick={close}>פתיחה</Link>}
-      <button type="button" className="btn btn-secondary" onClick={dismiss}>אחר כך</button>
-    </div>}
-  </Modal>;
+  </NotificationDialog>;
 }
 
 function NotificationUpdate({ info, onStart }: { info: UpdateInfo; onStart: () => void }) {

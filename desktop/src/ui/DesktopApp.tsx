@@ -10,7 +10,7 @@ import { Controller } from './controller';
 import { DesktopRoutes } from './DesktopRoutes';
 import { EntryFlow } from './EntryFlow';
 import { createStorage } from './storage';
-import { ControllerContext, useController, useUi } from './useController';
+import { ControllerContext, useUi } from './useController';
 import { createFirebaseCloud, type CloudAuth } from '../sync/firebaseCloud';
 import { createNoCloud } from '../sync/noCloud';
 import { IS_PHONE } from './target';
@@ -51,7 +51,6 @@ export function DesktopApp() {
       <ErrorBoundary>
         <UpdatePrompt />
         <Gate />
-        <SaveFailure />
       </ErrorBoundary>
     </ControllerContext.Provider>
   );
@@ -74,15 +73,4 @@ function Gate() {
       </AuthProvider>
     </PrivacyLabelContext.Provider>
   );
-}
-
-
-function SaveFailure() {
-  const ui = useUi();
-  const controller = useController();
-  if (!ui.saveFailed) return null;
-  return <div className="sync-failure" role="alert">
-    <span>השמירה במכשיר נכשלה. אין לסגור את האפליקציה עד שהשמירה תצליח.</span>
-    <button type="button" className="link-btn" onClick={() => void controller.flushNow().catch(() => undefined)}>נסה לשמור שוב</button>
-  </div>;
 }

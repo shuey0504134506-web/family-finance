@@ -1,5 +1,6 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "הזכירו לי בעוד חודש": "Remind me in a month",
   "סיסמת השחזור נשמרת מוצפנת בחשבון. אחרי סנכרון וכניסה באותה סיסמת חשבון הקובץ ייפתח אוטומטית. בחשבון אחר או אחרי איפוס סיסמה נדרשת סיסמת השחזור. שמרו אותה בנפרד.": "Your recovery password is encrypted in your account. After syncing and signing in with the same account password, the file opens automatically. Another account or a password reset requires the recovery password. Keep a separate copy.",
   "לא נמצאה סיסמת שחזור שניתן לפתוח בחשבון זה.": "No recovery password could be unlocked for this account.",
   "האימות נכשל. בדקו את סיסמת החשבון ואת החיבור.": "Authentication failed. Check your account password and connection.",
@@ -219,7 +220,7 @@ export const EN: Record<string, string> = {
   "כותרת (לא חובה)": "Title (optional)",
   "הודעה לכל החשבונות המאושרים": "Message all approved accounts",
   "הודעה ל-{0} החשבונות המסוננים": "Message {0} filtered accounts",
-  "ההודעה קופצת מיד אם האפליקציה פתוחה, או בפתיחה הבאה, ונשארת עד שהמשתמש לוחץ \"הבנתי\".": "The message appears immediately if the app is open, or the next time it opens, and remains until the user selects Got it.",
+  "ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.": "The message appears in Notifications. You can close the dialog or snooze it for one month.",
   "הסרת ההודעה הקיימת": "Remove existing message",
   "המחיקה נכשלה.": "Could not delete.",
   "לא הצלחנו לטעון את ההודעות. ייתכן שכללי Firestore החדשים עוד לא פורסמו.": "Could not load messages. The new Firestore rules might not have been deployed yet.",

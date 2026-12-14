@@ -1,3 +1,4 @@
+import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
 import { Link } from 'react-router-dom';
@@ -23,6 +24,10 @@ import { PasswordForm } from './SecuritySection';
  * פרטי חשבון, ייעוד האפליקציה, ניהול האפליקציה, אבטחה, ובסוף מחיקת חשבון.
  */
 export function SettingsScreen() {
+  const [version, setVersion] = useState(APP_VERSION);
+  useEffect(() => {
+    void installed().then(info => { if (info) setVersion(info.version); });
+  }, []);
   const privacyLabel = usePrivacyLabel();
   const { user } = useReadyAuth();
   const [pending, setPending] = useState(0);
@@ -111,7 +116,7 @@ export function SettingsScreen() {
           <Link to="/privacy">{privacyLabel}</Link> · <Link to="/accessibility">הצהרת נגישות</Link>
         </p>
         <p className="muted center-text">
-          {APP_NAME} · גרסה {APP_VERSION}
+          {APP_NAME} · גרסה {version}
         </p>
         </>
         ) : null}
