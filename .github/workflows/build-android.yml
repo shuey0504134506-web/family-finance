@@ -19,8 +19,9 @@ jobs:
     timeout-minutes: 40
     env:
       APP_VERSION_CODE: ${{ github.run_number }}
-      APP_VERSION_NAME: 2.0.${{ github.run_number }}
     steps:
+      - name: Android version
+        run: echo "APP_VERSION_NAME=2.0.$((GITHUB_RUN_NUMBER - 100))" >> "$GITHUB_ENV"
       - name: הורדת הקוד
         uses: actions/checkout@v4
 
