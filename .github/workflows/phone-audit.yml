@@ -1,0 +1,29 @@
+name: Audit release dependencies and web bundle
+on:
+  push:
+    branches: [checks/phone-v2-deps]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          for part in . desktop functions; do
+            npm audit --prefix "$part" --json > "$RUNNER_TEMP/report.json" || true
+            jq -e '.metadata.vulnerabilities, (.vulnerabilities[] | [.name,.severity,.fixAvailable])' "$RUNNER_TEMP/report.json"
+            npm audit --prefix "$part" --omit=dev --audit-level=high
+          done
+      - run: |
+          npm ci && npm run build
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan -r --infected dist
