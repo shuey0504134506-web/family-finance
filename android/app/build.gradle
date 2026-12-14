@@ -35,15 +35,12 @@ android {
             }
         }
     }
-    // Never include the notification listener in normal debug or release builds.
+    // Keep the offline bank lab isolated from the regular application.
     def bankLab = project.findProperty('bankLab') == 'true'
     sourceSets {
-        release.java.srcDir 'src/noBankLab/java'
-        debug.java.srcDir(bankLab ? 'src/bankLab/java' : 'src/noBankLab/java')
         if (bankLab) {
             debug.manifest.srcFile 'src/bankLab/AndroidManifest.xml'
             debug.res.srcDir 'src/bankLab/res'
-            testDebug.java.srcDir 'src/testBankLab/java'
         }
     }
     buildTypes {

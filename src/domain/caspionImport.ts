@@ -1,3 +1,4 @@
+import { caspionProviders } from './caspionProviders';
 import { isCurrencyCode, type CurrencyCode } from './currency';
 import { isValidIsoDate } from './dates';
 import { MAX_TRANSACTION_AGOROT, parseShekelsToAgorot } from './money';
@@ -5,8 +6,6 @@ import { validBankMovement, type BankMovement, type BankMovementKind } from './b
 
 export const MAX_CASPION_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 10_000;
-const CARDS = ['amex','isracard','visaCal','max','behatsdaa','beyahadBishvilha'];
-const BANKS = ['hapoalim','beinleumi','union','otsarHahayal','discount','mercantile','mizrahi','leumi','massad','yahav','oneZero','pagi'];
 // Strip control characters intentionally from untrusted exporter text.
 // eslint-disable-next-line no-control-regex
 const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f]/g, '').trim();
@@ -46,8 +45,10 @@ export async function parseCaspionExport(text: string, ownerUid: string): Promis
       const date=bookingDate(raw.date);if(!date)return null;
       const account=clean(raw.accountNumber);
       const hash=clean(raw.hash);
-      const company=[...CARDS,...BANKS].find(id=>hash.endsWith('_'+id+'_'+account));
-      if (!company || !account) return null;
+      const provider=caspionProviders.find(([id])=>hash.endsWith('_'+id+'_'+account));
+      if (!provider || !account) return null;
+      const [company,kindOfProvider]=provider;
+      const card=kindOfProvider==='card';
       const amount=integerAmount(raw.chargedAmount);
       if (!amount || Math.abs(amount)>MAX_TRANSACTION_AGOROT) return null;
       // The original currency is not necessarily the charged currency. The latter is authoritative.
@@ -55,14 +56,13 @@ export async function parseCaspionExport(text: string, ownerUid: string): Promis
       let currency: CurrencyCode;
       if (isCurrencyCode(raw.chargedCurrency)) currency=raw.chargedCurrency;
       else if (raw.chargedCurrency==null && isCurrencyCode(raw.originalCurrency)
-        && integerAmount(raw.originalAmount)===amount && BANKS.includes(company)) currency=raw.originalCurrency;
+        && integerAmount(raw.originalAmount)===amount && !card) currency=raw.originalCurrency;
       else return null;
-      const card=CARDS.includes(company);
       const description=clean(raw.description).replace(/\d(?:[ -]?\d){5,}/g,'••••').slice(0,120);
       if (!description) return null;
       let kind: BankMovementKind='unknown';
       if (/כספומט|משיכת מזומן|משיכת כספים|ATM/i.test(description)) kind='withdrawal';
-      else if (!card && /ישראכרט|כאל|ויזה|מסטרקארד|אמריקן אקספרס|\bmax\b|חיוב אשראי|לאומי קארד/i.test(description)) kind='cardSettlement';
+      else if (!card && /ישראכרט|כאל|ויזה|מסטרקארד|אמריקן אקספרס|\bmax\b|חיוב אשראי|לאומי קארד|מקס איט פיננסים|מקס כרטיסי אשראי/i.test(description)) kind='cardSettlement';
       else if (!card && /העברה|העב'|העב״|הפקדת מזומן|הפקדה/i.test(description)) kind='transfer';
       else if (raw.type==='installments') kind='installment';
       else if (card && amount<0 && raw.type==='normal') kind='purchase';

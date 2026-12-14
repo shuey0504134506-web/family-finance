@@ -1,69 +1,104 @@
-// Opt-in offline experiment. Use only a detached, synthetic document: never import the
-// factory (Puppeteer, Node processes) or accept external HTML/credentials here.
-import { BaseScraperWithBrowser } from 'israeli-bank-scrapers-core/lib/scrapers/base-scraper-with-browser.js';
-import { pageEvalAll } from 'israeli-bank-scrapers-core/lib/helpers/elements-interactions.js';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+// Only the two vetted replay drivers are bundled. No login or live transport.
+// The actual institution fetchData() methods run against a closed set of responses.
+import Leumi from 'israeli-bank-scrapers-core/lib/scrapers/leumi/leumi.js';
+import Max from 'israeli-bank-scrapers-core/lib/scrapers/max.js';
 import { parseCaspionExport } from '../../src/domain/caspionImport.ts';
+import { caspionProviders } from '../../src/domain/caspionProviders.ts';
+import { isValidIsoDate } from '../../src/domain/dates.ts';
 
-const examples = {
-  bank: ['leumi', '<table><tr><td>דיירקט לדוגמה</td><td>-42.75</td></tr><tr><td>משכורת לדוגמה</td><td>8500</td></tr></table>'],
-  card: ['max', '<table><tr><td>חנות לדוגמה</td><td>-85.90</td></tr></table>'],
-};
-
-// A minimal offline page adapter for the upstream browser lifecycle. No WebView
-// debugging, navigation, arbitrary JS, credentials or remote browser connection.
-function fixtureContext(source) {
-  return { async newPage() {
-    let doc = new DOMParser().parseFromString(examples[source][1], 'text/html');
-    return {
-      async setCacheEnabled(enabled) { if (enabled) throw Error('cache-disabled'); },
-      async setViewport() {}, // Detached document has no layout.
-      on(event) { if (event !== 'requestfailed') throw Error('no-events'); },
-      async waitForFunction() { if (!doc) throw Error('closed'); },
-      async $$eval(selector, read) {
-        if (!doc || selector !== 'tr') throw Error('not-a-fixture');
-        return read([...doc.querySelectorAll(selector)]);
-      },
-      async close() { doc = null; },
-    };
-  }};
+const reply = value => [JSON.stringify(value), 200];
+function leumiPage(date) {
+  let filtered=false;
+  const doc=new DOMParser().parseFromString(
+    '<button title="חיפוש מתקדם"></button><bll-radio-button></bll-radio-button>'+
+    '<input formcontrolname="txtInputFrom"><button aria-label="סנן"></button>', 'text/html');
+  const element = selector => {
+    const el=doc.querySelector(selector);
+    if(!el) throw Error('unexpected-selector');
+    return el;
+  };
+  return {
+    async goto(url) {
+      if (!url.includes('BusinessAccountTrx')) throw Error('no-forex-fixture');
+      return null;
+    },
+    async evaluate(_callback,url) {
+      if (url===undefined) return ['000/000'];
+      if (url.includes('/Deposits?')) return reply({ depositsAndSavingsItems:[] });
+      throw Error('unexpected-query');
+    },
+    async waitForSelector(selector) { element(selector); },
+    async $eval(selector,fn) {
+      const el=element(selector);
+      if (el.getAttribute('aria-label')==='סנן') filtered=true;
+      return fn(el);
+    },
+    async type(selector,text) { element(selector).value=text; },
+    async focus(selector) { element(selector); },
+    async waitForResponse(matches) {
+      const row=(Description,Amount,ReferenceNumberLong)=>({DateUTC:date, Description, Amount, ReferenceNumberLong});
+      const result={
+        TodayTransactionsItems:[],
+        HistoryTransactionsItems:[
+          row('דיירקט לדוגמה',-42.75,1), row('משכורת לדוגמה',8500,2),
+          row('מקס איט פיננסים',-85.90,3), row('משיכת מזומן לדוגמה',-200,4),
+        ],
+      };
+      const response={
+        url:()=> 'https://hb2.bankleumi.co.il/ChannelWCF/Broker.svc/ProcessRequest?moduleName=UC_SO_27_GetBusinessAccountTrx',
+        request:()=>({method:()=> 'POST'}),
+        json:async()=>({jsonResp:JSON.stringify(result)}),
+      };
+      if(!filtered || !matches(response)) throw Error('unexpected-filter');
+      return response;
+    },
+  };
 }
-
-class FixtureScraper extends BaseScraperWithBrowser {
-  async login() { return { success: true }; } // No authorization is simulated or collected.
-  async fetchData() {
-    const txns = await pageEvalAll(this.page, 'tr', [], rows => rows.map(row => ({
-      date: this.options.day, type:'normal', status:'completed', chargedCurrency:'ILS',
-      description: row.cells[0].textContent, chargedAmount: Number(row.cells[1].textContent),
-    })));
-    return { success:true, accounts:[{ accountNumber:'DEMO', txns }] };
-  }
+function maxPage(date) {
+  return {
+    async evaluate(_callback,url) {
+      const {pathname}=new URL(url);
+      if(pathname.endsWith('/getCategories')) return reply({result:[]});
+      if(pathname.endsWith('/getHomePageData')) return reply({Result:{UserCards:{Cards:[]}}});
+      if(!pathname.endsWith('/getTransactionsAndGraphs')) throw Error('unexpected-query');
+      const sale={
+        shortCardNumber:'0000', purchaseDate:date, paymentDate:date, paymentCurrency:376,
+        planName:'רגילה', planTypeId:5, originalCurrency:'ILS', originalAmount:85.90,
+        actualPaymentAmount:85.90, merchantName:'חנות לדוגמה', dealData:{arn:'demo-sale'},
+      };
+      return reply({result:{transactions:[sale,{...sale,paymentDate:null,originalAmount:25,
+        actualPaymentAmount:25,merchantName:'עסקה בהמתנה לדוגמה',dealData:{arn:'demo-pending'}}]}});
+    },
+  };
 }
+// Import only statically reviewed modules. Do not dispatch by arbitrary module name.
+const adapters=new Map([
+  ['leumi', [Leumi,leumiPage]],
+  ['max', [Max,maxPage]],
+]);
+export const replayIds=caspionProviders.map(([id])=>id).filter(id=>adapters.has(id));
 
-const native = registerPlugin('BankLab');
-export const notificationProbe = Capacitor.getPlatform()==='android' && Capacitor.isPluginAvailable('BankLab')
-  ? { async read(day) {
-      const result=await native.test({confirmed:true});
-      if (result.amountAgorot!==8590) throw Error('unexpected-fixture');
-      // Reuse the card identity: a notification and a pull must not count twice.
-      const rows=await readExample('card',day);
-      if(rows.length!==1 || rows[0].signedAgorot!==-result.amountAgorot) throw Error('fixture-mismatch');
-      return rows;
-    }, cancel() { void native.cancel().catch(()=>{}); } }
-  : undefined;
-
-// Only fixed synthetic data ever crosses the lab boundary. The local account ID
-// and user data are never passed to the third-party package.
-export async function readExample(source, day) {
-  if (source!=='bank' && source!=='card') throw Error('invalid-fixture');
-  const scraper = new FixtureScraper({companyId:source, day, browserContext:fixtureContext(source)});
-  const result = await scraper.scrape({});
-  if (!result.success || !result.accounts?.length) throw Error('failed-fixture');
-  const rows = result.accounts.flatMap(({accountNumber, txns}) => txns.map(tx => ({
-    ...tx, accountNumber,
-    hash: [tx.date,tx.chargedAmount,tx.description,'undefined',examples[source][0],accountNumber].join('_'),
+export async function readExample(id,day) {
+  if(!replayIds.includes(id)||!isValidIsoDate(day)) throw Error('unsupported-fixture');
+  const [Driver,makePage]=adapters.get(id);
+  const date=day+'T10:00:00.000Z';
+  const page={
+    ...makePage(date),
+    async setCacheEnabled(value) { if(value) throw Error('no-cache'); },
+    async setViewport() {}, on() {}, async close() {},
+  };
+  // Call only the post-authentication portion against the fixture; never log in.
+  const scraper=new Driver({companyId:id,browserContext:{newPage:async()=>page},
+    startDate:new Date(),futureMonthsToScrape:0,outputData:{enableTransactionsFilterByDate:false}});
+  let result;
+  await scraper.initialize();
+  try { result=await scraper.fetchData(); }
+  finally { await scraper.terminate(result?.success===true); }
+  if(!result?.success || !result.accounts?.length) throw Error('failed-fixture');
+  const rows=result.accounts.flatMap(({accountNumber,txns})=>txns.map(tx=>({
+    ...tx,accountNumber,hash:[tx.date,tx.chargedAmount,tx.description,String(tx.memo),id,accountNumber].join('_'),
   })));
-  const { movements, skipped } = await parseCaspionExport(JSON.stringify(rows), 'synthetic-lab');
-  if (skipped || movements.length !== rows.length) throw Error('invalid-fixture-result');
-  return movements.map(item => ({...item, provider:'demo', connectionId:'lab-'+source}));
+  const {movements,skipped}=await parseCaspionExport(JSON.stringify(rows),'synthetic-lab');
+  if(skipped||!movements.length||movements.some(m=>m.connectionId!==id)) throw Error('invalid-fixture-result');
+  return movements.map(item=>({...item,provider:'demo'}));
 }

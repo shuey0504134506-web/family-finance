@@ -28,6 +28,9 @@ const phone = process.env.VITE_TARGET === 'phone';
 
 // The optional scraper compatibility lab is not a production dependency.
 const lab = process.env.VITE_EMBEDDED_BANK_LAB === 'true';
+if (lab && process.env.VITE_CASPION_PILOT === 'true') {
+  throw new Error('Do not mix synthetic bank testing with the local ledger pilot');
+}
 function bankLab(): Plugin {
   return {
     name: 'ff-embedded-bank-lab',
@@ -39,7 +42,7 @@ function bankLab(): Plugin {
       return null;
     },
     load(id) {
-      if (id === '\0ff-bank-disabled') return 'export const readExample = undefined, notificationProbe = undefined;';
+      if (id === '\0ff-bank-disabled') return 'export const readExample = undefined, replayIds = [];';
       if (id === '\0ff-no-launch') return 'export default {launch(){throw Error("offline-only")}};';
       return null;
     },

@@ -85,7 +85,7 @@ Limits: Caspion's source hash can change and can collapse identical transactions
 The optional provider reference is used to hold detected corrections, not guaranteed unique.
 The local vault preserves the inbox on normal reopen, but the app's portable financial
 backup currently does not include review decisions; restore/re-import needs reconciliation.
-No native/background banking refresh while the Windows app is closed; no Android/web pilot,
+No native/background banking refresh while the Windows app is closed; no web pilot (Android file pilot added below),
 no live banking test, no public release. Complete the provider-specific reconciliation,
 backup semantics, native UI tests, review licensing/terms and explicit consent before rollout.
 
@@ -174,34 +174,59 @@ duplicate suppression and horizontal overflow. Not an Android device, Windows
 installer, background execution or real-bank verification. Do not expose browser
 debugging ports, collect bank passwords, or treat a local grant as bank consent.
 
-## Phase 5 — Android synthetic notification lab
+## Phase 6 — Leumi/MAX offline replay and provider registry
 
-The embedded fixture now runs BaseScraperWithBrowser and pageEvalAll on a detached
-document via a minimal page adapter. Browser launch is deliberately disabled,
-not ported. No bank login, real issuer notification, unattended capture, actual
-ledger import or synchronization is implemented.
+The phase 5 notification listener, bridge, permission and self-notification experiment
+have been removed. No notification access is needed. The only notifications used
+are the in-app review messages. This replaces the generic phase 4 fixture: the lab
+calls the pinned Leumi and MAX scrapers' initialize, fetchData and terminate methods.
+Authentication is NOT invoked. Only hardcoded synthetic responses are provided.
+There is no live provider transport, background service or bank login. The lab
+does not save financial records. Use only a disposable offline account.
 
-Build only in a disposable checkout with no production configuration or accounts.
-After the normal web build and the **lab** phone renderer build above:
+The registry in src/domain/caspionProviders.ts identifies Caspion exports, including
+the institution kind and display name. Check it against the installed engine using
+Node 22.18+ after the lab dependency install:
+```sh
+node --experimental-strip-types tools/caspion-lab/check-providers.mjs
+```
+A recognized ID does not confer access or promise support. To add a replay,
+register the concrete driver and a local response adapter in the allowlist in
+embedded.mjs; add institution-specific regression cases (signs, currencies,
+pending vs. posted, installments and settlements). Do not auto-enable a new
+provider after a dependency upgrade. Before any live implementation, validate
+a permitted authentication and read-only transport, provider terms, consent,
+revocation, sandbox results and recovery. No user credentials in the renderer.
+
+One-off reads require fresh consent. Repeated checks need separate consent, use
+only the listed fixtures and run sequentially; 60 seconds after a round completes
+another can begin. Hidden document, logout, failure or Stop cancels the session.
+Old responses are ignored and a partial batch is not committed. There is no
+notification-listener dependency or claim of immediate transaction availability.
+
+After the normal web and phase 4 lab renderer builds, in a clean disposable checkout:
 ```sh
 mkdir -p dist/offline
 cp -r desktop/dist-phone/. dist/offline/
 npx cap sync android
-(cd android && ./gradlew -PbankLab=true :app:testDebugUnitTest :app:assembleDebug)
+(cd android && ./gradlew -PbankLab=true :app:assembleDebug)
 ```
-Use a fresh build of normal web and phone assets before any ordinary packaging.
-Only this opt-in debug target includes the service and bridge. Its package suffix
-is .banklab; its manifest removes network, microphone, installer and storage
-permissions. Normal debug and release omit the listener even if the JS is present.
-Never publish the test APK. Use an isolated Android 12+ test device with no
-personal data. Notification access is broad and persists until revoked in Android
-settings; in-app cancellation does not revoke the OS grant.
+The separate .banklab APK removes network, microphone, installer and storage
+permissions. Do not distribute or use personal data. Rebuild ordinary web and
+phone bundles before normal packaging.
 
-Test denied access first. Only on that disposable device, allow notifications and
-notification access for the lab, enter the offline account, and opt in separately
-for each test under bank settings. The plugin posts a fixed fake purchase and
-accepts only its own package, one-use tag, ID and channel before reading text.
-It returns only the known amount. Pause, cancel, disconnection or a five-second
-timeout ends the pending request. Verify rejection and duplicate suppression
-against the sample card, then revoke OS access and uninstall. The browser test
-uses a mocked bridge; Android unit tests cover the filter, not OS delivery.
+### Separate file pilot (disabled by default)
+
+The optional local Caspion JSON file pilot also supports a one-time file picker
+in the offline Android renderer. It requires an existing export from Caspion,
+not a direct connection. Only Windows supports the watch grant. Never mix the
+file pilot (which can write approved entries in the encrypted local ledger) and
+the synthetic lab; the renderer build rejects enabling both. To test the file
+path in Chromium with an in-memory synthetic file:
+```sh
+VITE_TARGET=phone VITE_CASPION_PILOT=true npm --prefix desktop run build:renderer
+# Serve desktop/dist-phone alone at 127.0.0.1:8138 in another terminal
+LAB_CHROME=/absolute/path/to/a/test/chrome node tools/caspion-lab/ui-check.mjs --phone-file
+```
+This does not validate a physical Android file picker, a live bank account, or
+a production rollout. The encryption and portable-backup limitations above apply.

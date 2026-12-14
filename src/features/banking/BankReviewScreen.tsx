@@ -1,3 +1,5 @@
+import { providerLabel } from '../../domain/caspionProviders';
+import { getLang } from '../../i18n/lang';
 import { MAX_CASPION_BYTES } from '../../domain/caspionImport';
 import { tr } from '../../i18n/translate';
 import { useState, useRef } from 'react';
@@ -83,6 +85,7 @@ function BankReviewContent() {
           const payment=choicesFor(draft.type,methods[draft.type]);
           const category=available(row).find(c=>c.id===draft.categoryId && c.type===draft.type);
           const space=spaces.find(s=>s.key===row.spaceKey);
+          const provider=providerLabel(row.source.connectionId,getLang());
           const paymentKey=choiceKey({method:draft.paymentMethod,label:draft.paymentLabel});
           return <li key={row.id} className="txc ai-action-review-row">
             <div className="txc-top"><div className="txc-head">
@@ -91,6 +94,7 @@ function BankReviewContent() {
             </div></div>
             <div className="txc-mid">
               <span className="txc-chips">
+                {provider&&<span className="txc-chip" translate="no">{provider}</span>}
                 <span className="txc-chip">{draft.type==='income'?'הכנסה':'הוצאה'}</span>
                 {category&&<span className="txc-chip" translate="no">{category.name}</span>}
                 <span className="txc-chip">{choiceText({method:draft.paymentMethod,label:draft.paymentLabel})}</span>
@@ -102,7 +106,9 @@ function BankReviewContent() {
               <input type="checkbox" disabled={busy||error} checked={row.manualClassification===true} onChange={e=>{const checked=e.target.checked;change(current=>current.map(r=>r.id===row.id&&r.decision==='waiting'?{...r,manualClassification:checked,selected:checked}:r));}}/>
               בדקתי שזו הכנסה או הוצאה ולא העברה או חיוב שכבר נרשם.
             </label>}
-            {blocked ? <p className="field-error">התנועה דורשת התאמה לפני רישום כדי למנוע ספירה כפולה.</p> : !valid(row)&&<p className="field-error">יש להשלים את השדות החסרים לפני השמירה.</p>}
+            {row.source.status==='pending'?<p className="muted small">עסקה בהמתנה — יש להמתין לחיוב הסופי.</p>
+            :row.source.kind==='cardSettlement'?<p className="muted small">חיוב כרטיס מרוכז — לא נרשם כהוצאה נוספת.</p>
+            :blocked ? <p className="field-error">התנועה דורשת התאמה לפני רישום כדי למנוע ספירה כפולה.</p> : !valid(row)&&<p className="field-error">יש להשלים את השדות החסרים לפני השמירה.</p>}
             <div className="ai-action-row-controls">
               <label className="check-row"><input type="checkbox" checked={row.selected} disabled={blocked||error||busy} onChange={()=>decide(row,'select')}/> אישור הפעולה</label>
               <button type="button" className="btn btn-secondary" aria-expanded={edited===row.id} aria-label={'עריכת פעולה '+(i+1)} onClick={()=>setEdited(edited===row.id?null:row.id)}>{edited===row.id?'סיום עריכה':'עריכת פעולה'}</button>
@@ -133,27 +139,29 @@ function BankReviewContent() {
 }
 
 export function BankDemoSettings() {
-  const { enabled,rows,loadDemo,error,runLab,nativeLab,labBusy,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
+  const { enabled,rows,loadDemo,error,runLab,replayIds,labBusy,pilot,importFile,chooseFile,stopWatch,watching,importStatus,reconciliationRequired } = useBankReview();
   const navigate=useNavigate();
   const [consent,setConsent]=useState(false);
+  const [repeat,setRepeat]=useState(false);
   if (!enabled) return null;
   if(runLab)return <div className="stack">
     <p>ניסוי מקומי בלבד: הפעולות מגיעות ממקור מדומה, ללא כניסה לבנק, התקנה נוספת או שינוי במאזנים. נתוני הניסוי נמחקים בסיום ההפעלה.</p>
-    <label className="check-row"><input type="checkbox" disabled={labBusy} checked={consent} onChange={e=>setConsent(e.target.checked)}/> אישור לקריאת תנועות דוגמה פעם אחת</label>
-    <button className="btn btn-primary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('bank',consent);}}>בדיקת חשבון בנק לדוגמה</button>
-    <button className="btn btn-secondary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('card',consent);}}>בדיקת כרטיס אשראי לדוגמה</button>
-    {nativeLab&&<>
-      <p className="muted small">בדיקת Android 12 ומעלה במכשיר ניסוי בלבד. נדרשות הרשאות הצגה וגישה להתראות בהגדרות המערכת. הגישה רחבה, אך הבדיקה קוראת רק התראה שהיישום יוצר בעצמו. יש לבטל את הגישה בהגדרות בסיום.</p>
-      <button className="btn btn-secondary" type="button" disabled={!consent||labBusy} onClick={()=>{setConsent(false);void runLab('notification',consent);}}>בדיקת התראת עסקה באנדרואיד</button>
-    </>}
-    {labBusy&&<button type="button" className="btn btn-secondary" onClick={stopWatch}>ביטול</button>}
+    <label className="check-row"><input type="checkbox" disabled={labBusy} checked={consent} onChange={e=>setConsent(e.target.checked)} /> {repeat?'אישור לקריאה חוזרת של נתוני הדוגמה':'אישור לקריאת תנועות דוגמה פעם אחת'}</label>
+    {!repeat&&replayIds?.map(id=><button key={id} className="btn btn-secondary" type="button" disabled={!consent||labBusy}
+      onClick={()=>{setConsent(false);void runLab(id,consent);}}>
+      {tr(`בדיקת תנועות לדוגמה: ${providerLabel(id,getLang())}`)}
+    </button>)}
+    {!labBusy&&<label className="check-row"><input type="checkbox" checked={repeat} onChange={e=>{setConsent(false);setRepeat(e.target.checked);}}/> בדיקה חוזרת של כל מקורות הדוגמה בכל דקה, עד מעבר לרקע או עצירה</label>}
+    {repeat&&!labBusy&&<button type="button" className="btn btn-primary" disabled={!consent} onClick={()=>{setConsent(false);setRepeat(false);runLab('repeat',consent);}}>התחלת בדיקה חוזרת</button>}
+    {labBusy&&<p role="status">{watching?'בדיקה חוזרת פעילה':'קורא תנועות לדוגמה…'}</p>}
+    {labBusy&&<button type="button" className="btn btn-secondary" onClick={stopWatch}>{watching?'הפסקת הבדיקה':'ביטול'}</button>}
     {importStatus&&<p role="status">{tr(`פעולות חדשות: ${importStatus.count}, שורות שלא נקלטו: ${importStatus.skipped}`)}</p>}
     {error&&<p role="alert">לא ניתן לקרוא את נתוני הדוגמה.</p>}
     {rows.some(r=>r.decision==='waiting')&&<button className="btn btn-secondary" type="button" onClick={()=>navigate('/notifications')}>התראות והודעות</button>}
   </div>;
   if(pilot)return <div className="stack">
     <p>כספיון הוא יישום נפרד שמייצא תנועות מהבנק ומחברות האשראי. ניהול כספים קוראת רק את הקובץ שבחרתם, ללא גישה ישירה לחשבון הבנק.</p>
-    <p className="muted small">עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לאשר ולבחור שוב את הקובץ.</p>
+    {chooseFile&&<p className="muted small">עדכונים אוטומטיים כל דקה כשהתוכנה פתוחה; לאחר הפעלה מחדש יש לאשר ולבחור שוב את הקובץ.</p>}
     <p className="muted small">הנתונים המיובאים נשמרים בחשבון המקומי המוצפן בלבד, ללא העלאה לענן או ל-AI. קובץ המקור של כספיון עלול להיות קריא ללא הצפנה. אין למסור כאן סיסמת בנק או פרטי כרטיס. יש לוודא שהגישה לכספיון מותרת לפי תנאי הבנק וחברת האשראי.</p>
     <label className="check-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> אני מורשה/ית להשתמש במידע שבקובץ ומאשר/ת קריאה מקומית לצורך סקירת הפעולות בלבד.</label>
     {chooseFile&&<button type="button" className="btn btn-primary" disabled={!consent||reconciliationRequired} onClick={()=>{setConsent(false);void chooseFile(consent);}}>חיבור לקובץ כספיון</button>}

@@ -1,4 +1,4 @@
-import { readExample, notificationProbe } from 'ff-embedded-bank-lab';
+import { readExample, replayIds } from 'ff-embedded-bank-lab';
 import { BankReviewProvider } from '../../../src/features/banking/BankReviewContext';
 import { BankReviewScreen } from '../../../src/features/banking/BankReviewScreen';
 import { useEffect, useMemo } from 'react';
@@ -59,8 +59,8 @@ function RequireAccount({ phone }: { phone: boolean }) {
   const lang = useLang();
   const controller=useController();
   const uid=state.status==='ready'?state.user.uid:'';
-  const pilot=useMemo(()=>!phone&&uid.startsWith('local-')&&import.meta.env.VITE_CASPION_PILOT==='true'
-    ?activeCaspionStore(uid,()=>controller.getState().me?.uid===uid&&controller.getState().me?.kind==='offline',()=>controller.flushNow()):undefined,[uid,phone,controller]);
+  const pilot=useMemo(()=>uid.startsWith('local-')&&import.meta.env.VITE_CASPION_PILOT==='true'
+    ?activeCaspionStore(uid,()=>controller.getState().me?.uid===uid&&controller.getState().me?.kind==='offline',()=>controller.flushNow()):undefined,[uid,controller]);
   switch (state.status) {
     case 'loading':
     case 'signedOut':
@@ -87,7 +87,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
                       <RemindersHost />
-                      <BankReviewProvider key={state.user.uid} pilot={pilot} file={window.desktopCaspion} embedded={readExample} notification={phone ? notificationProbe : undefined}>
+                      <BankReviewProvider key={state.user.uid} pilot={pilot} file={phone?undefined:window.desktopCaspion} embedded={readExample} replayIds={replayIds}>
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />
                         {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
