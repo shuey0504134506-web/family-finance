@@ -27,7 +27,7 @@ export function PhoneExpense({uid,categories}:{uid:string;categories:Category[]}
     }catch{notify(cancel?'הביטול לא אומת. אין לאשר את השיחה.':'לא ניתן להפיק קוד כעת.');}
     finally{setBusy(false);}
   }
-  return <details dir="rtl">
+  return <details>
     <summary>רישום הוצאה בטלפון</summary>
     {ticket?<p>{ticket.dry?'ניסוי ללא שמירה. השתמשו בנתוני דוגמה בלבד.':'לאחר אישור בשיחה ההוצאה תירשם במשק הבית.'}
       {' '}חייגו <a href={'tel:'+ticket.did}>{ticket.did}</a> והקישו <bdi>{ticket.pin}</bdi>. הקוד לשימוש אחד תוך חמש דקות.
