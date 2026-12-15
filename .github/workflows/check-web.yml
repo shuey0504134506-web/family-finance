@@ -1,0 +1,60 @@
+name: Verify phone web release
+
+# רצה ידנית בלבד: לשונית Actions ← שם ה-workflow ← Run workflow.
+# משתמשת באותם סודות של פריסת הפונקציות (FIREBASE_SERVICE_ACCOUNT) ובסודות Firebase של האתר.
+# לחשבון השירות נדרש התפקיד "Firebase Hosting Admin".
+
+on:
+  push:
+    branches: [checks/batch-v4-final]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: התקנת חבילות
+        run: npm ci
+
+      - name: בדיקות (lint ובדיקות יחידה) לפני הפריסה
+        run: |
+          npm run lint
+          npm run test
+
+      - name: בניית האפליקציה
+        run: npm run build
+        env:
+          VITE_BASE_PATH: /
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+
+      - name: Check frontend and archive the candidate
+        run: |
+          grep -rq "רישום פעולות בטלפון" dist/assets
+          grep -rq "phoneTicket" dist/assets
+          npm audit --omit=dev --audit-level=high
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan -r --infected dist
+          tar czf "$RUNNER_TEMP/site.tgz" dist
+          sha256sum "$RUNNER_TEMP/site.tgz" dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          path: ${{ runner.temp }}/site.tgz
+          name: web-verified
+          retention-days: 2
