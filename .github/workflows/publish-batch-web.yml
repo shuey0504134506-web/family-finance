@@ -1,0 +1,46 @@
+name: Publish verified Firebase site
+on:
+  push:
+    branches: [checks/web-batch-v4-live]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 99bdf293536eef91ba3b9d35cb55676cd30285ea
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49621084169
+          name: web-verified
+          path: ${{ runner.temp }}
+      - run: |
+          echo "07b1b142c584e1a313d843a41be9a1f3b7946ea9db3c68661a75e1497a733904  $RUNNER_TEMP/site.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/site.tgz"
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+      - name: Publish verified web files and verify the served index
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf %s "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset KEY
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --project "$PROJECT_ID" --only hosting --non-interactive
+          for i in {1..8}; do
+            if curl -fsS "https://$PROJECT_ID.web.app/?v=$GITHUB_RUN_ID" | cmp - dist/index.html; then sha256sum dist/index.html; exit 0; fi
+            sleep 4
+          done
+          exit 1
