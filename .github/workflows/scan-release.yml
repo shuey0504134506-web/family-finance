@@ -1,0 +1,32 @@
+name: Scan matched release artifacts
+on:
+  push:
+    branches: [checks/phone-v3-scan-long]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Acquire scanner and inspect candidate SHA256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          for id in 49473039587 49473043283; do
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            jq -e '.head_sha=="6e22032bd1f5c8a3101e3030696a49fe989bc4cb" and .head_branch=="main" and .conclusion=="success"' <<< "$meta"
+            gh run download "$id" -R "$GITHUB_REPOSITORY" --dir "candidate/$id"
+          done
+          test "$(find candidate -name '*.apk' | wc -l)" = 1
+          test "$(find candidate -name '*.exe' | wc -l)" = 2
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} +
+          clamscan --version
+          clamscan --max-scantime=900000 -r --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes candidate/49473043283/finance-desktop-windows/finance-desktop-2.0.2-x64.exe
+          date -u
