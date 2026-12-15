@@ -113,6 +113,7 @@ export function AiActionPage(){
 
 export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=false}: {uid:string;space:Space;categories:Category[];onClose:()=>void;onSaved:()=>void;inline?:boolean}) {
   const {nameOf}=useSpaces();
+  const [phoneMode,setPhoneMode]=useState(false);
   const [text,setText]=useState('');
   const [rows,setRows]=useState<Row[]>([]);
   const [editingDescription,setEditingDescription]=useState(false);
@@ -148,7 +149,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   const canRecord=typeof MediaRecorder!=='undefined'&&typeof navigator.mediaDevices?.getUserMedia==='function';
   const voice=SpeechApi&&permissions?.dictation?'dictation':canRecord&&permissions?.recording?'recording':null;
   const reviewing=rows.length>0&&!editingDescription;
-  const stage=showPermissions?'permissions':reviewing?'review':'capture';
+  const stage=phoneMode?'phone':showPermissions?'permissions':reviewing?'review':'capture';
   useEffect(()=>{
     const element=dialog.current;
     element?.showModal();
@@ -315,10 +316,14 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   const ScrollArea=inline?'main':'div';
   const body=<>
     <ScreenHeader titleId="ai-action-title" titleRef={stageTitle} onBack={close} backDisabled={busy||saving||listening}
-      title={showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
+      title={phoneMode ? 'רישום פעולות בטלפון' : showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <ScrollArea ref={scroll} className={inline?'content ai-action-page-content':'ai-action-scroll'}>
     <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'}>
-    {!reviewing&&<PhoneExpense key={uid} uid={uid}/>}
+    {!reviewing&&<div role="group" aria-label="הוספת פעולות באמצעות AI" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 8rem),1fr))',gap:'0.5rem'}}>
+      <button type="button" aria-pressed={!phoneMode} className={phoneMode?'btn btn-secondary':'btn btn-primary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
+      <button type="button" aria-pressed={phoneMode} className={phoneMode?'btn btn-primary':'btn btn-secondary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
+    </div>}
+    {phoneMode?<PhoneExpense key={uid} uid={uid}/>:<>
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
@@ -409,6 +414,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
     })}
     </ol>}
     {error&&<p role="alert" className="field-error">{error}</p>}
+    </>}
     </div>
     </ScrollArea>
     {reviewing&&<footer className="ai-action-review-footer">

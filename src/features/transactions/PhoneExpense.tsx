@@ -7,7 +7,7 @@ import type {Category} from '../../domain/types';
 import {useAiActionAccess} from '../../services/aiService';
 import {useReadyAuth} from '../auth/AuthContext';
 
-type Ticket={pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string};
+type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string};
 const call=async (uid:string,data:unknown)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
   const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket')(data);
@@ -15,7 +15,7 @@ const call=async (uid:string,data:unknown)=>{
   return result.data;
 };
 export function PhoneSettings({uid}:{uid:string}){
-  return <PhoneExpense key={uid} uid={uid} standalone/>;
+  return <PhoneExpense key={uid} uid={uid}/>;
 }
 export function PhoneAccess(){
   const {user}=useReadyAuth();
@@ -30,60 +30,88 @@ function CategoryField({categories,value,change,income}:{income:boolean;categori
     </select>
   </label>;
 }
-export function PhoneExpense({uid,standalone=false}:{uid:string;standalone?:boolean}) {
+export function PhoneExpense({uid}:{uid:string}) {
   const [ticket,setTicket]=useState<Ticket|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,notify]=useState('');
   const [consent,approve]=useState(false);
-  const [open,setOpen]=useState(standalone);
-  const [disconnect,setDisconnect]=useState(false);
+  const [disconnect,setDisconnect]=useState('');
   useEffect(()=>{
-    if(!open||busy||ticket)return;
+    if(busy)return;
     let active=true;
-    void call(uid,{status:true}).then(r=>{if(active)setTicket(r);}).catch(()=>{if(active)notify('לא ניתן לאמת את מצב הקו.');});
-    return ()=>{active=false;};
-  },[open,busy,ticket,uid]);
-  useEffect(()=>{
-    if(!ticket?.until)return;
-    const timer=setTimeout(()=>setTicket(null),Math.max(0,ticket.until-Date.now()));
-    return ()=>clearTimeout(timer);
-  },[ticket]);
-  async function request(cancel:boolean){
+    let timer:number|undefined;
+    async function refresh(){
+      try{
+        const r=await call(uid,{status:true});
+        if(!active)return;
+        setTicket(old=>r.pending&&old?.pin&&old.until===r.until?{...r,pin:old.pin}:r);
+        if(r.pending)timer=window.setTimeout(refresh,7000);
+      }catch{
+        if(active)notify('לא ניתן לאמת את מצב הקו.');
+      }
+    }
+    if(!ticket)void refresh();
+    else if(ticket.pending)timer=window.setTimeout(refresh,Math.min(7000,Math.max(500,(ticket.until??Date.now()+7000)-Date.now())));
+    return ()=>{active=false;window.clearTimeout(timer);};
+  },[busy,ticket,uid]);
+  async function request(mode:'issue'|'cancelCode'|'disconnect'|'refresh'){
     if(busy)return;
     setBusy(true);notify('');
-    try {
-      const r=await call(uid,cancel?{cancel:true}:{consent,defaults:phoneDefaults()});
-      setTicket(cancel?null:r);setDisconnect(false);
-      if(cancel){approve(false);notify('המספר נותק והקוד בוטל.');}
-    }catch(e){notify((e as {code?:string}).code==='functions/already-exists'?'המספר כבר משויך. יש לנתק אותו בחשבון הקודם.':cancel?'הביטול לא אומת. אין לאשר את השיחה.':'לא ניתן להפיק קוד כעת.');}
-    finally{setBusy(false);}
+    try{
+      if(mode==='issue'){
+        const r=await call(uid,{consent,additional:true,defaults:phoneDefaults()});
+        setTicket(r);approve(false);
+      }else{
+        if(mode==='disconnect')await call(uid,{cancel:true,lineId:disconnect});
+        if(mode==='cancelCode')await call(uid,{cancelCode:true});
+        const r=await call(uid,{status:true});
+        setTicket(old=>r.pending&&old?.pin&&old.until===r.until?{...r,pin:old.pin}:r);
+        if(mode==='disconnect')notify('המספר נותק והקוד בוטל.');
+      }
+      setDisconnect('');
+    }catch{
+      notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לאמת את מצב הקו.');
+    }finally{setBusy(false);}
   }
-  const form=<div className="stack">
+  return <div className="stack">
     <a className="btn btn-secondary" href="tel:0772293354"><bdi>077-229-3354</bdi></a>
+    <section className="stack" aria-live="polite">
+      <h3 className="subhead">מספרים מחוברים</h3>
+      {ticket&&!ticket.linked&&<p className="muted">עדיין אין מספר מחובר לחשבון הזה.</p>}
+      {ticket?.lines?.map(line=><div key={line.id} className="card stack">
+        <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'0.5rem'}}>
+          <span className="chip tone-income">מחובר</span>
+          <strong dir="ltr" translate="no">{line.phone?.replace(/^(0[0-9]{1,2})([0-9]{3})([0-9]{4})$/,'$1-$2-$3')??'•••-•••-'+line.last}</strong>
+        </div>
+        {!line.phone&&<small>המספר המלא יוצג אחרי השיחה הבאה ממנו.</small>}
+        {disconnect===line.id?<><button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void request('disconnect')}>אישור ניתוק המספר וביטול הקוד</button>
+          <button className="link-btn" type="button" onClick={()=>setDisconnect('')}>ביטול</button></>:
+          <button type="button" className="link-btn" disabled={busy} onClick={()=>setDisconnect(line.id)}>ניתוק המספר</button>}
+      </div>)}
+    </section>
+    <h3 className="subhead">{ticket?.linked?'חיבור מספר נוסף':'חיבור מספר טלפון'}</h3>
     <strong>מקישים את הקוד רק פעם אחת. בשיחות הבאות מאותו מספר לא צריך קוד נוסף.</strong>
+    <p>הפיקו קוד כאן והתקשרו לקו מהמספר החדש עם זיהוי מתקשר גלוי. הקשת הקוד תחבר את המספר לחשבון הזה ותשאיר את שאר המספרים מחוברים.</p>
+    {ticket?.pin?<div className="card stack" role="status">
+      <strong style={{fontSize:'1.35rem',textAlign:'center',overflowWrap:'anywhere'}} translate="no" dir="ltr">{ticket.pin}</strong>
+      <p>הקוד תקף לחמש דקות ולשימוש אחד. אל תשתפו אותו.</p>
+    </div>:ticket&&<>
+      {ticket.pending&&<p>הפקת קוד חדש תבטל את הקוד הקודם.</p>}
+      <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות למשק הבית.</p>
+      <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
+        אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.</label>
+      <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request('issue')}>{ticket.linked?'הפקת קוד למספר נוסף':'הפקת קוד חד־פעמי'}</button>
+    </>}
+    {ticket?.pending&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void request('cancelCode')}>ביטול הקוד</button>}
+    <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>
+    <p role="status">{message}</p>
     <ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
       <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
       <li>אמרו את שם הקטגוריה. אם לא ציינתם אמצעי תשלום, הקו ישתמש בברירת המחדל הרגילה שהגדרתם למשק הבית. אפשר לומר גם משימה להתקשר לבנק, חוב מצרכים לדוד שלוש ביצים, חוב כספי לדוד עשרה שקלים או תוסיף לרשימת קניות חלב, ביצים וגבינה.</li>
       <li>הקשיבו לתמלול ולפירוט. הקישו 1 פעם אחת לאישור כל הפעולות, 2 להקלטה מחדש או 3 לביטול. אם חסרים פרטים, 1 ישמור את הפעולות המלאות וישלח רק את החסרות להשלמה במרכז ההודעות.</li>
     </ol>
-    {ticket?.linked&&<p role="status">הקו פעיל למספר שמסתיים בספרות <bdi>{ticket.last}</bdi>. <a href={'tel:'+ticket.did}>{ticket.did}</a></p>}
-    {ticket?.pin?<div role="status" className="stack">
-      <p>הקוד תקף לחמש דקות ולשימוש אחד. אל תשתפו אותו.</p>
-      <a href={'tel:'+ticket.did}>{ticket.did}</a><strong dir="ltr">{ticket.pin}</strong>
-      <button type="button" className="btn btn-secondary" onClick={()=>setTicket(null)}>בדיקת השיוך</button>
-    </div>:!ticket?.linked&&<>
-      <p>אחרי ההפעלה הקו יזהה את המספר ללא קוד עד לניתוק או ביטול הרשאה. כל מי שמתקשר מהמספר יוכל לרשום הוצאות.</p>
-      <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
-        אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.</label>
-      <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request(false)}>הפקת קוד חד־פעמי</button>
-    </>}
-    {disconnect?<><button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void request(true)}>אישור ניתוק המספר וביטול הקוד</button>
-    <button type="button" className="link-btn" onClick={()=>setDisconnect(false)}>ביטול</button></>:
-    <button className="link-btn" type="button" disabled={busy} onClick={()=>setDisconnect(true)}>ניתוק מספר או ביטול קוד</button>}
-    <p role="status">{message}</p>
   </div>;
-  return standalone?form:<details className="card" onToggle={e=>setOpen(e.currentTarget.open)}><summary>רישום פעולות בטלפון</summary>{open&&form}</details>;
 }
 
 export type PhoneDraft={kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};

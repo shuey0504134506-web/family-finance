@@ -2,6 +2,7 @@
 const {onCall,onRequest,HttpsError}=require('firebase-functions/v2/https');
 const {getFirestore}=require('firebase-admin/firestore');
 const {randomInt,randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
+const {linesOf,linkedState,seal,display}=require('./lines');
 const {extract,prepare,preview}=require('./batch');
 const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
@@ -58,11 +59,25 @@ module.exports=function install({transcribe,region,draftActions}){
     const owner=db.doc('phoneOwners/'+hash('uid:'+uid));
     return db.runTransaction(async t=>{
       const old=(await t.get(owner)).data();
+      const stored=linesOf(old);
       if(b.cancel===true){
-        if(old?.linked)t.delete(db.doc('phoneLinks/'+old.number));
+        // Old clients can only see the primary number. Never remove hidden siblings.
+        const target=b.lineId===undefined?stored[0]:stored.find(line=>display(line,uid,hash).id===b.lineId);
+        if(b.lineId!==undefined&&!target)fail();
+        if(target)t.delete(db.doc('phoneLinks/'+target.number));
         if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
-        t.delete(owner);
+        const keep=stored.filter(line=>line!==target);
+        if(keep.length)t.set(owner,linkedState(keep,old.epoch,old.defaults||{}));
+        else t.delete(owner);
         t.delete(db.doc('phoneSessions/'+hash(uid)));
+        return {cancelled:true};
+      }
+      if(b.cancelCode===true){
+        if(old?.pending){
+          t.delete(db.doc('phoneCodes/'+old.pending));
+          if(stored.length)t.set(owner,linkedState(stored,old.epoch,old.defaults||{}));
+          else t.delete(owner);
+        }
         return {cancelled:true};
       }
       if(b.resolve){
@@ -95,17 +110,20 @@ module.exports=function install({transcribe,region,draftActions}){
         }
         if((old?.linked&&old.epoch===epoch)||old?.pending)t.set(owner,{...old,defaults});
       }
-      if(b.status)return {linked:!!old?.linked&&old.epoch===epoch,last:old?.last||'',did:c.did};
+      const lines=old?.epoch===epoch?stored:[];
+      const info={linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
+        lines:lines.map(line=>display(line,uid,hash)),pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+      if(b.status)return info;
       if(b.consent!==true)fail();
-      if(old?.linked&&old.epoch===epoch)return {linked:true,did:c.did,last:old.last};
-      if(old?.linked)t.delete(db.doc('phoneLinks/'+old.number));
+      if(lines.length&&b.additional!==true)return info;
+      if(old?.epoch!==epoch)for(const line of stored)t.delete(db.doc('phoneLinks/'+line.number));
       if(old?.issued>Date.now()-10000)throw new HttpsError('resource-exhausted','Please wait');
       const pin=String(randomInt(1000000000,10000000000)),until=Date.now()+300000;
       const pending=hash('code:'+pin);
       if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
       t.create(db.doc('phoneCodes/'+pending),{uid,epoch,until,expiresAt:new Date(until)});
-      t.set(owner,{pending,defaults,issued:Date.now()});
-      return {pin,until,did:c.did,dry:c.live!==true};
+      t.set(owner,{...linkedState(lines,epoch,defaults),pending,until,issued:Date.now()});
+      return {...info,pending:true,pin,until,dry:c.live!==true};
     });
   });
   const phoneExpense=onRequest(opts,async(req,res)=>{
@@ -145,10 +163,21 @@ module.exports=function install({transcribe,region,draftActions}){
             const owner=db.doc('phoneOwners/'+hash('uid:'+code.uid)),old=(await t.get(owner)).data();
             if(old?.pending!==key||code.epoch!==await access(t,db,code.uid))fail();
             link={uid:code.uid,epoch:code.epoch,version:random()};
-            if(old.linked&&old.number!==number)t.delete(db.doc('phoneLinks/'+old.number));
-            t.set(owner,{linked:true,defaults:old.defaults||{},number,last:b.ApiPhone.slice(-4),epoch:code.epoch});
+            const lines=linesOf(old);
+            lines.push(seal(b.ApiPhone,number,code.uid,hash));
+            t.set(owner,linkedState(lines,code.epoch,old.defaults||{}));
             t.create(linkRef,link);t.delete(codeRef);t.delete(guard);
-          }else if(link.epoch!==await access(t,db,link.uid))return end('יש לשייך מחדש באפליקציה');
+          }else{
+            if(link.epoch!==await access(t,db,link.uid))return end('יש לשייך מחדש באפליקציה');
+            const owner=db.doc('phoneOwners/'+hash('uid:'+link.uid));
+            const old=(await t.get(owner)).data(),lines=linesOf(old);
+            const index=lines.findIndex(line=>line.number===number);
+            if(index<0||old.epoch!==link.epoch)fail();
+            if(!lines[index].sealed){
+              lines[index]=seal(b.ApiPhone,number,link.uid,hash);
+              t.set(owner,{...old,lines});
+            }
+          }
           t.create(ref,{...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
           return read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
         }
