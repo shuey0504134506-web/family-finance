@@ -131,6 +131,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [state]);
 
+  const readyUid = state.status === 'ready' ? state.user.uid : '';
+  useEffect(() => {
+    if (readyUid && auth.currentUser?.uid === readyUid) {
+      void import('../../services/phoneDefaults').then(({syncPhoneDefaults}) => syncPhoneDefaults(readyUid)).catch(() => undefined);
+    }
+  }, [readyUid]);
+
   const register = useCallback(async (input: NewAccountInput, password: string) => {
     setRegistering(true);
     try {

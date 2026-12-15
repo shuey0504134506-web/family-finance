@@ -24,6 +24,12 @@ export function FormDefaultsSection() {
   const change = (next: FormDefaults) => {
     setDefaults(next);
     writeFormDefaults(next);
+    for (const type of ['expense','income'] as const) {
+      const key = defaultsKey('household', type);
+      if (defaults[key]?.payment !== next[key]?.payment) {
+        void import('../../services/phoneDefaults').then(({syncPhoneDefaults}) => syncPhoneDefaults(user.uid, type)).catch(() => undefined);
+      }
+    }
   };
 
   return (

@@ -249,3 +249,57 @@ test('one press during either later option confirms exactly once',async()=>{
    assert.equal(rows().length,2);
  }
 });
+
+const mixedSpeech='סכום 250 שקלים. עסק מרכול. קטגוריה מזון. צורת תשלום דיינקט. הוצאה נוספת. סכום 350 שקלים. קטגוריה מזון. שם עסק מאפייה. צורת תשלום אשראי. חוב למשפחת דוגמה שלוש ביצים חוב כספי למשפחת בדיקה עשר שקלים. משימה להתקשר לבנק. תוסיף לרשימת קניות חלב, ביצים, גבינה ועוד כמה דברים';
+const saved=(records,collection)=>Object.entries(records).filter(([key])=>key.startsWith('users/demo/'+collection+'/')).map(([,r])=>r);
+test('one approval posts both labelled expenses, two kinds of debt, a task and three shopping items',async()=>{
+ const {start,call,records}=setup(true,()=>{},mixedSpeech,async(req,segments)=>{
+   assert.equal(segments.length,6);
+   return {drafts:segments.map(({id,text})=>({sourceId:id,evidence:text,kind:'transaction',type:'expense',payment:'',counterparty:text})),unresolved:segments.map(x=>x.text)};
+ });
+ const prompt=await start();
+ assert.match(prompt,/250 שקלים מרכול דיירקט.*350 שקלים מאפייה אשראי/);
+ assert.doesNotMatch(prompt,/חסרים פרטים|אגורות/);
+ assert.match(await call({choice1:'1'}),/נשמרו 8/);
+ await call({choice1:'1'});
+ const debts=saved(records,'debts');
+ assert.equal(debts[0].category,'מצרכים / חפצים');assert.equal(debts[0].note,'שלוש ביצים');
+ assert.equal(debts[0].name,'משפחת דוגמה');assert.equal(debts[0].amountAgorot,1);
+ assert.equal(debts[1].amountAgorot,1000);assert.equal(debts[1].name,'משפחת בדיקה');
+ assert.deepEqual(saved(records,'shoppingItems').map(r=>r.name),['חלב','ביצים','גבינה']);
+ assert.equal(saved(records,'tasks')[0].title,'להתקשר לבנק');
+ assert.deepEqual(saved(records,'householdTransactions').map(r=>r.paymentMethod),['direct','credit']);
+ assert.equal(saved(records,'notificationEvents').length,8);
+ assert.ok(saved(records,'notificationEvents').every(n=>n.popup===false));
+});
+test('saved default is per account, seed cannot override, explicit payment wins',async()=>{
+ const {request,call,rows}=setup(true,()=>{},'הוצאתי 50 שקל בחנות קטגוריה מזון ושילמתי 80 שקל בחנות באשראי קטגוריה מזון');
+ const {pin}=await request({consent:true,defaults:{expense:'cash'}});
+ await call({pin});await request({status:true,defaults:{expense:'direct'}});
+ await request({status:true,defaults:{expense:'cash'},seed:true});
+ await assert.rejects(request({status:true,defaults:{expense:'made-up'}}));
+ await call({agree:'1'});const prompt=await call({clip1:'ok'});
+ assert.match(prompt,/דיירקט.*אשראי/);
+ await call({choice1:'1'});
+ assert.deepEqual(rows().map(([,r])=>r.paymentMethod),['direct','credit']);
+});
+test('item loan with missing details never delays the expense and can be corrected',async()=>{
+ const {request,start,call,records,rows}=setup(true,()=>{},'הוצאתי 80 שקל במכולת במזומן קטגוריה מזון חוב מצרכים לדוד');
+ assert.match(await start(),/להשלמה/);await call({choice1:'1'});
+ assert.equal(rows().length,1);
+ const pending=Object.entries(records).find(([,r])=>r.phoneDraft);
+ assert.equal(pending[1].phoneDraft.kind,'goods');
+ await request({resolve:pending[0].split('/').pop(),kind:'goods',counterparty:'דוד',direction:'owe',title:'כוס קמח'});
+ assert.equal(saved(records,'debts')[0].note,'כוס קמח');
+});
+test('payment near matches are bounded and conflicting choices cannot use a default',()=>{
+ const {spokenPayment,settle}=require('../functions/phone/spoken');
+ for(const s of ['דירקט','דיירקט','דיינקט','בדינקט','צורת תשלום דיירקת'])assert.equal(spokenPayment(s),'direct');
+ for(const s of ['צורת תשלום לא ידועה','באשראי או במזומן','בביט'])assert.equal(settle({kind:'expense'},s,{expense:'direct'}).payment,'');
+});
+test('shopping aliases and task intent work without model routing',async()=>{
+ const {start,call,records}=setup(true,()=>{},'קנייה חלב, ביצים וגבינה. משימה לקנות לחם. תוסיפי לרשימת הקניות סוכר ומלח');
+ await start();await call({choice1:'1'});
+ assert.deepEqual(saved(records,'shoppingItems').map(r=>r.name),['חלב','ביצים','גבינה','סוכר','מלח']);
+ assert.equal(saved(records,'tasks')[0].title,'לקנות לחם');
+});

@@ -23,7 +23,7 @@ async function download(file,token,send=fetch){
 
   return wav.toString('base64');
 }
-const {read}=require('./core');
+const {read,payments}=require('./core');
 const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');
@@ -83,6 +83,18 @@ module.exports=function install({transcribe,region,draftActions}){
         return {resolved:true};
       }
       const epoch=await access(t,db,uid);
+      const defaults=old?.defaults||{};
+      if(b.defaults){
+        for(const type of ['expense','income']){
+          if(!Object.hasOwn(b.defaults,type)||(b.seed===true&&Object.hasOwn(defaults,type)))continue;
+          const value=b.defaults[type];
+          if(value===''){delete defaults[type];continue;}
+          if(typeof value!=='string'||!Object.hasOwn(payments,value)||
+            (type==='income'&&!['cash','transfer','check'].includes(value)))fail();
+          defaults[type]=value;
+        }
+        if((old?.linked&&old.epoch===epoch)||old?.pending)t.set(owner,{...old,defaults});
+      }
       if(b.status)return {linked:!!old?.linked&&old.epoch===epoch,last:old?.last||'',did:c.did};
       if(b.consent!==true)fail();
       if(old?.linked&&old.epoch===epoch)return {linked:true,did:c.did,last:old.last};
@@ -92,7 +104,7 @@ module.exports=function install({transcribe,region,draftActions}){
       const pending=hash('code:'+pin);
       if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
       t.create(db.doc('phoneCodes/'+pending),{uid,epoch,until,expiresAt:new Date(until)});
-      t.set(owner,{pending,issued:Date.now()});
+      t.set(owner,{pending,defaults,issued:Date.now()});
       return {pin,until,did:c.did,dry:c.live!==true};
     });
   });
@@ -134,7 +146,7 @@ module.exports=function install({transcribe,region,draftActions}){
             if(old?.pending!==key||code.epoch!==await access(t,db,code.uid))fail();
             link={uid:code.uid,epoch:code.epoch,version:random()};
             if(old.linked&&old.number!==number)t.delete(db.doc('phoneLinks/'+old.number));
-            t.set(owner,{linked:true,number,last:b.ApiPhone.slice(-4),epoch:code.epoch});
+            t.set(owner,{linked:true,defaults:old.defaults||{},number,last:b.ApiPhone.slice(-4),epoch:code.epoch});
             t.create(linkRef,link);t.delete(codeRef);t.delete(guard);
           }else if(link.epoch!==await access(t,db,link.uid))return end('יש לשייך מחדש באפליקציה');
           t.create(ref,{...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
@@ -183,13 +195,16 @@ module.exports=function install({transcribe,region,draftActions}){
       const audio=await download(outcome.file,c.token);
       const {s}=await db.runTransaction(check);
       const {text}=await transcribe({auth:{uid:s.uid},data:{audio,consent:true,mime:'audio/wav',lang:'he'}},true);
-      const cats=await db.runTransaction(async t=>{
+      const {cats,defaults}=await db.runTransaction(async t=>{
         await check(t);
-        return (await t.get(db.collection('users/'+s.uid+'/categories'))).docs.map(d=>({...d.data(),id:d.id})).filter(catOK);
+        const owner=(await t.get(db.doc('phoneOwners/'+hash('uid:'+s.uid)))).data();
+        const cats=(await t.get(db.collection('users/'+s.uid+'/categories'))).docs.map(d=>({...d.data(),id:d.id})).filter(catOK);
+        return {cats,defaults:owner?.defaults||{}};
+
       });
       // Provider calls and ID generation stay outside retryable transactions.
       const spokenDate=today();
-      const drafts=await extract(text,spokenDate,cats,s.uid,draftActions);
+      const drafts=await extract(text,spokenDate,cats,s.uid,draftActions,defaults);
       const items=drafts.map((d,i)=>prepare(d,i?'tel_'+random():s.id,cats,Date.now()));
       return res.send(await db.runTransaction(async t=>{
         const {s}=await check(t);

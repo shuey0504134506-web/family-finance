@@ -1,19 +1,16 @@
 'use strict';
+const {fields,settle,spokenPayment}=require('./spoken');
 const {recognize,build,notice}=require('./actions');
 const {payments,safe,confirmation,fail}=require('./core');
 
-// Keep the original wording for evidence. A single segment may still produce several drafts.
-function segmentsOf(text){
-  return text.trim().split(/(?:[;!?\n]+|[.,]\s+|\s+)(?:ו)?(?=(?:הוצאתי|שילמתי|קיבלתי|הכנסתי|קניתי|הכנסה|הוצאה|משימה|רשימת קניות|אני חייבת?|הוראת קבע)\s)/u)
-    .map(x=>x.trim()).filter(Boolean).map((text,i)=>({id:i+1,text}));
-}
+const {segmentsOf,listItems,debtItem}=require('./commands');
 const methods=Object.entries(payments).flatMap(([key,name])=>['expense','income'].map(type=>({name,key,type})));
 function protect(d){
   const name=d.counterparty||'';
   if(name&&(name===d.text||/(?:הוצאתי|שילמתי|קיבלתי|קטגוריה|קטגוריית|במזומן|באשראי|בדיירקט|בהעברה|בשיק|שקלים|\d+\s*שקל)/u.test(name)))d.counterparty='';
   return d;
 }
-async function extract(text,date,cats,uid,analyze){
+async function extract(text,date,cats,uid,analyze,defaults={}){
   const segments=segmentsOf(text);
   if(!segments.length||segments.length>20)fail();
   let result;
@@ -29,12 +26,18 @@ async function extract(text,date,cats,uid,analyze){
   for(const segment of segments){
     const rows=result?.drafts.filter(d=>d.sourceId===segment.id)||[];
     const local=recognize(segment.text,date,cats);
+    const labelled=fields(segment.text,cats);
+    const list=listItems(segment.text,local,rows);
+    if(list){out.push(...list);continue;}
+    const debt=debtItem(segment.text,local,rows,defaults);
+    if(debt){out.push(debt);continue;}
     const nums=segment.text.match(/\d+(?:[.,]\d+)?\s*(?:שקל(?:ים)?|₪)/g)||[];
     if(!rows.length){
+      if(labelled.kind)Object.assign(local,labelled);
       if(nums.length>1||/ועוד\s+\d/.test(segment.text)){
         local.counterparty='';local.amountText='';
       }
-      out.push(protect(local));continue;
+      out.push(protect(settle(local,segment.text,defaults)));continue;
     }
     const uncertain=result.unresolved.includes(segment.text)||nums.length>rows.length;
     for(const row of rows){
@@ -47,7 +50,15 @@ async function extract(text,date,cats,uid,analyze){
       if(rows.length===1&&local.kind===kind&&local.categoryId)d.categoryId=local.categoryId;
       const cat=cats.find(c=>c.id===d.categoryId);
       if(cat&&!segment.text.includes(cat.name)&&local.categoryId!==cat.id)d.categoryId='';
-      if(uncertain)d.review=true;
+      const single=rows.length===1;
+      const evidence=single?segment.text:row.evidence;
+      if(single&&labelled.kind===kind&&nums.length<=1)Object.assign(d,labelled);
+      const missingPayment=!d.payment;
+      settle(d,evidence,defaults);
+      const repaired=single&&nums.length<=1&&d.payment&&(
+        labelled.kind===kind||((missingPayment||spokenPayment(evidence)==='direct')&&
+        local.amountText===d.amountText&&local.counterparty===d.counterparty&&local.categoryId===d.categoryId));
+      if(uncertain&&!repaired)d.review=true;
       out.push(protect(d));
     }
     // Preserve unparsed words for manual completion without posting an extra transaction.
