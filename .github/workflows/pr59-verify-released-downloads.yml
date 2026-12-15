@@ -1,0 +1,28 @@
+name: Verify all published PR 59 downloads
+on:
+  push:
+    branches: [checks/pr59-verify-downloads]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Compare every public download to the scanned SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          mkdir release-files
+          cd release-files
+          for entry in android-v2.0.5 desktop-v2.0.5; do
+            for i in {1..40}; do
+              if gh release view "$entry" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx false; then break; fi
+              sleep 10
+            done
+            gh release download "$entry" --pattern '*.apk' --pattern '*.exe'
+          done
+          test "$(find . -type f | wc -l)" = 3
+          printf '%s\n' 'e6f6740fe9d94b88588872f861f73115ed91b060322377b9a4e2d45f3742bca4  family-finance-2.0.5.apk' '41047d03dcb49a8a41965a3ce2b3b6221115629152326a3a1e9a8acf42d9507b  finance-desktop-2.0.5-x64.exe' '5b1f7f4413f10d58f65ddd10462d9275e66f736ca20afc9729df7d29b5a1bd3e  finance-desktop-portable-2.0.5-x64.exe' | sha256sum -c
