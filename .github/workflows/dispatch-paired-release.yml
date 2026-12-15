@@ -1,0 +1,19 @@
+name: Run approved releases for verified revision
+on:
+  push:
+    branches: [checks/publish-phone-batch-v4]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "c0a51d80e4836341bc528c062d78cfa1ca40e763"
+          gh workflow run publish-verified-client.yml --ref main -f target=android -f run_id=49621783958 -f verified_hashes='a627ef1fa422cc97871e585ccdef84877e9b2fc60fde86ba6c9af8950dc25f86' -f release_notes='אפשר לומר כמה פעולות בהקלטה אחת. הקו מקריא את התמלול ואת פירוט הפעולות לאישור אחד. רק פעולות חסרות נשלחות להשלמה. קוד ההפעלה נדרש רק בפעם הראשונה מאותו מספר.' -f release_notes_en='Record several actions at once and confirm the transcript and itemized breakdown with a single keypress. Only incomplete actions go to the inbox for completion. Pair your number once.'
+          gh workflow run publish-verified-client.yml --ref main -f target=desktop -f run_id=49621791984 -f verified_hashes='8e0d42bf7e1b6f21f4b310c6fc52f75573a613ddd5df2bf2b244b730a28d9ec0 6198f6a6e643cc81f0e49d2edb8f026d3fb43c2adec19ae87d7333a5ff88cb82' -f release_notes='אפשר לומר כמה פעולות בהקלטה אחת. הקו מקריא את התמלול ואת פירוט הפעולות לאישור אחד. רק פעולות חסרות נשלחות להשלמה. קוד ההפעלה נדרש רק בפעם הראשונה מאותו מספר.' -f release_notes_en='Record several actions at once and confirm the transcript and itemized breakdown with a single keypress. Only incomplete actions go to the inbox for completion. Pair your number once.'
