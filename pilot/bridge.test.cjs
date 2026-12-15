@@ -303,3 +303,53 @@ test('shopping aliases and task intent work without model routing',async()=>{
  assert.deepEqual(saved(records,'shoppingItems').map(r=>r.name),['חלב','ביצים','גבינה','סוכר','מלח']);
  assert.equal(saved(records,'tasks')[0].title,'לקנות לחם');
 });
+
+test('pair another number without breaking the first, unlink only the selected number',async()=>{
+ const {start,call,request,records}=setup(true);
+ await start();await call({choice1:'3'});
+ const owner=Object.values(records).find(r=>r.linked);
+ owner.issued=0;
+ const second='0501111111';
+ const ticket=await request({consent:true,additional:true});
+ assert.match(ticket.pin,/^\d{10}$/);
+ assert.equal(ticket.lines[0].phone,env.phone);
+ assert.match(await call({ApiPhone:second,ApiCallId:'b',pin:ticket.pin}),/=agree/);
+ const status=await request({status:true});
+ assert.deepEqual(status.lines.map(x=>x.phone),[env.phone,second]);
+ assert.equal(status.pending,false);
+ assert.ok(!JSON.stringify(records).includes(second));
+ assert.match(await call({ApiCallId:'first'}),/=agree/);
+ await assert.rejects(request({cancel:true,lineId:'not-a-number'}));
+ await request({cancel:true,lineId:status.lines[1].id});
+ assert.match(await call({ApiPhone:second,ApiCallId:'c'}),/=pin/);
+ assert.match(await call({ApiPhone:second,ApiCallId:'b',agree:'1'}),/לא ניתן/);
+ assert.match(await call({ApiCallId:'still'}),/=agree/);
+ assert.equal((await request({status:true})).lines.length,1);
+});
+test('cancel only the unclaimed code and preserve a linked line',async()=>{
+ const {start,request,call}=setup(true);
+ await start();
+ const {pin}=await request({consent:true,additional:true});
+ await request({cancelCode:true});
+ assert.match(await call({ApiPhone:'0501111111',ApiCallId:'b',pin}),/שגוי/);
+ assert.match(await call({ApiCallId:'c'}),/=agree/);
+});
+test('legacy ownership is displayed masked until the next authorized call',async()=>{
+ const {start,records,request,call}=setup(true);await start();
+ const owner=Object.values(records).find(r=>r.linked);
+ delete owner.lines;
+ const status=await request({status:true});
+ assert.equal(status.lines[0].last,env.phone.slice(-4));assert.equal(status.lines[0].phone,undefined);
+ assert.match(await call({ApiCallId:'legacy'}),/=agree/);
+ assert.equal((await request({status:true})).lines[0].phone,env.phone);
+});
+test('an account cannot transfer an already linked number using another account code',async()=>{
+ const {start,records,call,request}=setup(true);await start();
+ for(const key of ['approvals','aiAccess'])records[key+'/different']=records[key+'/demo'];
+ const {pin}=await request({consent:true},'different');
+ await call({ApiCallId:'attempt',pin});
+ assert.equal((await request({status:true},'different')).linked,false);
+ const first=(await request({status:true})).lines[0];
+ await assert.rejects(request({cancel:true,lineId:first.id},'different'));
+ assert.equal((await request({status:true})).lines[0].phone,env.phone);
+});
