@@ -1,12 +1,13 @@
 import type { Space } from '../../domain/spaces';
 
-export function menuRows(space: Space, { allowAi = false, allowRecovery = false } = {}) {
+export function menuRows(space: Space, { allowAi = false, allowAiActions = false, allowRecovery = false } = {}) {
   const key = space.key;
-  const rows: { to: string; label: string; state?: { spaceKey: string } }[] = [
+  const rows: { to: string; label: string; state?: { spaceKey: string } | { fromAiActionMenu: true } }[] = [
     { to: '/search', label: 'חיפוש' },
     { to: `/${key}/list/income`, label: 'הכנסות' },
     { to: `/${key}/list/expense`, label: 'הוצאות' },
     ...(allowAi ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
+    ...(allowAiActions ? [{ to: `/${key}/ai-actions`, label: 'הוספת פעולות באמצעות AI', state: { fromAiActionMenu: true as const } }] : []),
     { to: `/${key}/budget`, label: 'תקציב' },
     { to: '/summary', label: 'סיכומים והשוואות', state: { spaceKey: key } },
     { to: `/${key}/debts`, label: 'חובות' },

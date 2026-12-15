@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import type { AiMessage } from "../../domain/aiChats";
+import { answerMerchantExpenses, merchantExpenseQuestion } from "../../domain/aiMerchantReview";
 import { buildAiData, type MonthTotals } from "../../domain/aiSummary";
 import { effectiveSavingsGoal } from "../../domain/budget";
 import { addMonths, todayIso } from "../../domain/dates";
@@ -40,6 +42,7 @@ export function useAiSummaryData(): {
   ready: boolean;
   error: boolean;
   build: (question?: string) => Record<string, unknown>;
+  merchantAnswer: (question: string, history: readonly AiMessage[], lang: string) => string | null;
 } {
   const { user } = useReadyAuth();
   const space = useSpace();
@@ -84,6 +87,10 @@ export function useAiSummaryData(): {
   const error = Boolean(business.error || household.error || budgetsError || debtsError || ordersError);
   const name = nameOf(space);
 
+  const counted = new Set(countedIds);
+  const rawBusiness = business.all.filter(t => isBusiness ? businessIdOf(t) === space.businessId : counted.has(businessIdOf(t)));
+  const omittedForeignTransactions = Math.max(0, uniqueRecords(rawBusiness).length - businessForCalc.length)
+    + (isBusiness ? 0 : Math.max(0, uniqueRecords(household.all).length - householdItems.length));
   const build = (question = "") => {
     const present = new Set<string>([month.selected]);
     for (const t of scopeItems) present.add(t.yearMonth);
@@ -115,10 +122,6 @@ export function useAiSummaryData(): {
       };
     });
     const catName = new Map(categories.map((c) => [c.id, c.name]));
-    const counted = new Set(countedIds);
-    const rawBusiness = business.all.filter(t => isBusiness ? businessIdOf(t) === space.businessId : counted.has(businessIdOf(t)));
-    const omittedForeignTransactions = Math.max(0, uniqueRecords(rawBusiness).length - businessForCalc.length)
-      + (isBusiness ? 0 : Math.max(0, uniqueRecords(household.all).length - householdItems.length));
     return buildAiData(
       {
         currency: getCurrency(),
@@ -181,5 +184,9 @@ export function useAiSummaryData(): {
       question,
     );
   };
-  return { ready, error, build };
+  const merchantAnswer = (question: string, history: readonly AiMessage[], lang: string) => {
+    const query = merchantExpenseQuestion(question, history);
+    return query ? answerMerchantExpenses(query, scopeItems, month.selected, todayIso(), getCurrency(), lang, omittedForeignTransactions > 0) : null;
+  };
+  return { ready, error, build, merchantAnswer };
 }

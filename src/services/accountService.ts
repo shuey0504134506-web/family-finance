@@ -26,6 +26,7 @@ import { getLang } from '../i18n/lang';
 import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/export';
 import type { RestorePlan } from '../domain/restore';
 import type { AccountMode, Category, Transaction, UserSettings } from '../domain/types';
+import { prepareRecoveryPasswordChange } from './recoveryStore';
 import { forgetDeviceUser } from './deviceUser';
 import { isLocalAccount } from './localAccount';
 
@@ -90,11 +91,21 @@ export function syncProfileEmail(uid: string, email: string): Promise<void> {
 
 // ---------- אבטחה ----------
 
-export async function changePassword(user: User, currentPassword: string, newPassword: string): Promise<void> {
-  if (!isLocalAccount(user)) requireOnline();
+export async function changePassword(user: User, currentPassword: string, newPassword: string): Promise<boolean> {
+  const local = isLocalAccount(user);
+  if (!local) requireOnline();
+  if (auth.currentUser?.uid !== user.uid) throw appError('auth/invalid-credential');
   await reauthenticate(user, currentPassword);
-  await updatePassword(auth.currentUser ?? user, newPassword);
+  // Older recovery records may be inaccessible to this client. Account
+  // security changes remain available, with a backup warning in the form.
+  const persist = currentPassword === newPassword ? undefined
+    : await prepareRecoveryPasswordChange(user.uid, currentPassword, newPassword, local).catch(() => null);
+  const activeUser = auth.currentUser;
+  if (activeUser?.uid !== user.uid) throw appError('auth/invalid-credential');
+  await updatePassword(activeUser, newPassword);
+  if (auth.currentUser?.uid !== user.uid) return false;
   beginRecoverySession(user.uid, newPassword);
+  return persist === undefined || (persist !== null && await persist());
 }
 
 /**

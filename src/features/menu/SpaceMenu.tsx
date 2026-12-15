@@ -4,10 +4,10 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import type { Space } from '../../domain/spaces';
 import { menuRows } from './menuRows';
 
-export function SpaceMenu({ space, name, allowAi, onLogout }: {
-  space: Space; name: string; allowAi?: boolean; onLogout?: () => void;
+export function SpaceMenu({ space, name, allowAi, allowAiActions, onLogout }: {
+  space: Space; name: string; allowAi?: boolean; allowAiActions?: boolean; onLogout?: () => void;
 }) {
-  const rows = menuRows(space, { allowAi, allowRecovery: !!onLogout });
+  const rows = menuRows(space, { allowAi, allowAiActions, allowRecovery: !!onLogout });
   return (
     <div className="app-shell">
       <ScreenHeader title={`תפריט · ${name}`} />

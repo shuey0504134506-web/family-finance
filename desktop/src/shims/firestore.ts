@@ -103,15 +103,20 @@ export async function runTransaction<T>(
 ): Promise<T> {
   const db = activeDb();
   for (let attempt = 0; attempt < 5; attempt++) {
-    const additions: { ref: DocumentReference; data: object }[] = [];
+    const reads = new Map<string, string | undefined>();
+    const writes: { ref: DocumentReference; data: object }[] = [];
     const result = await update({
-      get: async ref => new DocumentSnapshot(ref, db.get(ref.path)),
-      set: (ref, data) => { additions.push({ ref, data }); },
+      get: async ref => {
+        const entry = db.get(ref.path);
+        reads.set(ref.path, JSON.stringify(entry?.data));
+        return new DocumentSnapshot(ref, entry);
+      },
+      set: (ref, data) => { writes.push({ ref, data }); },
     });
     if (activeDb() !== db) throw Object.assign(new Error('Account changed'), { code: 'auth/user-mismatch' });
     // A separate local write may have won while the callback awaited reads.
-    if (additions.some(({ ref }) => db.get(ref.path))) continue;
-    db.batch(additions.map(({ ref, data }) => () => db.set(ref.path, data as Record<string, unknown>)));
+    if ([...reads].some(([path, value]) => JSON.stringify(db.get(path)?.data) !== value)) continue;
+    db.batch(writes.map(({ ref, data }) => () => db.set(ref.path, data as Record<string, unknown>)));
     return result;
   }
   throw new Error('Concurrent local restore');

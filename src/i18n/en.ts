@@ -82,6 +82,8 @@ export const EN: Record<string, string> = {
   "שמירת הסיסמה והפעלת גיבוי שבועי": "Save password and enable weekly backup",
   "הורדת גיבוי מוצפן עכשיו": "Download encrypted backup now",
   "הוספת פעולות באמצעות AI": "Add transactions with AI",
+  "לפני שינוי הסיסמה, ודאו שיש לכם עותק של הגיבוי ואת סיסמת השחזור המקורית שלו. אם העדכון של הפתיחה האוטומטית ייכשל, עדיין תוכלו לפתוח את הקובץ עם סיסמת השחזור.": "Before changing your password, make sure you have a copy of your backup and its original recovery password. If the automatic unlock update fails, you can still open the file with the recovery password.",
+  "הסיסמה שונתה. ייתכן שחלק מהגיבויים ידרשו את סיסמת השחזור המקורית.": "Your password was changed. Some backups may require their original recovery password.",
   "התראת מערכת": "System notification",
   "אפשר להתקין את האפליקציה במסך אודות.": "Install the app from the About screen.",
   "אפשר לקרוא את ההודעה ולהשיב במסך הניהול.": "Read and reply to the message in Admin.",

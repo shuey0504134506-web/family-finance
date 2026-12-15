@@ -1,9 +1,12 @@
 import type { AiMessage } from './aiChats';
+import { merchantExpenseQuestion } from './aiMerchantReview';
 
 // Retrieval is intentionally conservative: only carry older search terms into
 // a likely follow-up, never into an explicitly new question about another topic.
 export function retrievalQuestion(question: string, history: readonly AiMessage[]): string {
   const q = question.trim();
+  const merchant = merchantExpenseQuestion(q, history);
+  if (merchant) return merchant.merchant;
   if (/^(?:מה (?:המצב|חדש)(?: היום)?|מה קורה(?: היום)?|עדכון יומי|מה קרה היום|what(?:'s| is) (?:new|the status)(?: today)?|how are things|daily update)[?!.\s]*$/iu.test(q)) return '';
   if (/^(?:לא הבנתי|לא ברור|תסביר(?: לי)?|תסבירי(?: לי)?|explain|i don.t understand)[?!.\s]*$/iu.test(q)) return history.filter(m => m.role === 'user').slice(-1)[0]?.text ?? '';
   const followup = /^(?:ו?מה|ו?איזה|ו?אילו|ו?כמה|למה|מדוע|איך|תן לי|תני לי|סכם|סכמי|פרט|פרטי|which|what|how|why|and|summari[sz]e|list)(?:\s|[?!.]|$)/iu.test(q)

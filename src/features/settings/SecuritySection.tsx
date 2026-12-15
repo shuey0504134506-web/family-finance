@@ -13,24 +13,24 @@ export function PasswordForm() {
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    setDone(false);
+    setDone(null);
     if (next.length < MIN_PASSWORD_LENGTH) return setError(`הסיסמה החדשה חייבת להכיל ${MIN_PASSWORD_LENGTH} תווים לפחות.`);
     if (next !== again) return setError('הסיסמאות החדשות אינן זהות.');
     setBusy(true);
     setError('');
     try {
-      await changePassword(user, current, next);
+      const recoveryUpdated = await changePassword(user, current, next);
       rememberPasswordForLock(user.uid, next);
       setCurrent('');
       setNext('');
       setAgain('');
-      setDone(true);
+      setDone(recoveryUpdated);
     } catch (caught) {
       setError(describeError(caught));
     } finally {
@@ -41,6 +41,7 @@ export function PasswordForm() {
   return (
     <form className="settings-form" onSubmit={onSubmit} noValidate>
       <h3 className="subhead">שינוי סיסמה</h3>
+      <p className="muted">לפני שינוי הסיסמה, ודאו שיש לכם עותק של הגיבוי ואת סיסמת השחזור המקורית שלו. אם העדכון של הפתיחה האוטומטית ייכשל, עדיין תוכלו לפתוח את הקובץ עם סיסמת השחזור.</p>
       <Field label="סיסמה נוכחית" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
       <Field label="סיסמה חדשה" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
       <Field label="סיסמה חדשה, שוב" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
@@ -49,9 +50,9 @@ export function PasswordForm() {
           {error}
         </div>
       )}
-      {done && (
+      {done !== null && (
         <div className="form-success" role="status">
-          הסיסמה שונתה.
+          {done ? 'הסיסמה שונתה.' : 'הסיסמה שונתה. ייתכן שחלק מהגיבויים ידרשו את סיסמת השחזור המקורית.'}
         </div>
       )}
       <button type="submit" className="btn btn-secondary" disabled={busy}>

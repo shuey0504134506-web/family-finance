@@ -971,6 +971,14 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
       if (!delta) return;
       titleStream.push(delta);
     };
+    const handleLine = (line) => {
+      if (!line.startsWith('data:')) return;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') return;
+      let event;
+      try { event = JSON.parse(payload); } catch { return; }
+      handle(event);
+    };
     try {
       for (;;) {
         const { done, value } = await reader.read();
@@ -980,22 +988,15 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
         while (newline >= 0) {
           const line = buffer.slice(0, newline).trim();
           buffer = buffer.slice(newline + 1);
-          if (line.startsWith('data:')) {
-            const payload = line.slice(5).trim();
-            if (payload && payload !== '[DONE]') {
-              let event;
-              try { event = JSON.parse(payload); } catch { /* malformed event */ }
-              if (event) handle(event);
-            }
-          }
+          handleLine(line);
           newline = buffer.indexOf('\n');
         }
       }
+      handleLine((buffer + decoder.decode()).trim());
     } catch {
       // נקטע באמצע (זמן או רשת): אם כבר יש תשובה חלקית, מחזירים אותה עם סימון במקום לזרוק הכול
       if (!text.trim()) { text=''; timing.close(); await attempt.report(false, usageTokens(lastUsage ?? {}), 'stream'); recordProviderFailure(candidate,0); failures.push({model,status:0,detail:'stream failed before answer'}); continue; }
       interrupted = true;
-      text += lang === 'en' ? '\n\n(The answer was cut off.)' : '\n\n(התשובה נקטעה.)';
     }
     generatedTitle = titleStream.finish();
     timing.close();
@@ -1051,8 +1052,11 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
   } catch {
     // המונה הוא עזר בלבד
   }
-  const output = { answer: text.slice(0, 6000), ...(generatedTitle ? { title: generatedTitle } : {}), model: usedModel };
-  if (cacheEnabled && !interrupted && /^(stop|end_turn)$/i.test(finishReason) && text.length <= 6000) reviewCache.set(cacheKey, output);
+  const cutOff = interrupted || /^(max_tokens|length)$/i.test(finishReason) || text.length > 6000;
+  const cutOffNotice = lang === 'en' ? '\n\n(The answer was cut off.)' : '\n\n(התשובה נקטעה.)';
+  const answer = cutOff ? text.slice(0, 6000 - cutOffNotice.length).trimEnd() + cutOffNotice : text;
+  const output = { answer, ...(generatedTitle ? { title: generatedTitle } : {}), model: usedModel };
+  if (cacheEnabled && !cutOff && /^(stop|end_turn)$/i.test(finishReason)) reviewCache.set(cacheKey, output);
   return { ...output, source: activeProvider, remaining: quota.remaining, limit: cfg.perUserDaily };
 });
 
