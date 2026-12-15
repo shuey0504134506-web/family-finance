@@ -604,7 +604,8 @@ async function aiConfig() {
   return { ...AI_DEFAULTS, ...(snap.exists ? snap.data() : {}) };
 }
 
-exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, async request => {
+exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, request => draftActions(request));
+async function draftActions(request,phoneSegments) {
   const uid = await requireAiAccount(request);
   const [access,cfg]=await Promise.all([getFirestore().collection('aiAccess').doc(uid).get(),aiConfig()]);
   if (!canDraftActions(access.data(), cfg)) throw new HttpsError('permission-denied','אין לך גישה ליצירת פעולות באמצעות AI.');
@@ -619,7 +620,7 @@ exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '
     ? rows.slice(0, max).filter(x => x && ['income','expense'].includes(x.type) && typeof x[key] === 'string' && typeof x.name === 'string')
       .map(x => ({ type:x.type, [key]:cleanText(x[key],150), name:cleanText(x.name,120) })) : [];
   const input = { text, date:raw.date, currency:raw.currency, categories:cleanList(raw.categories,'id',500), payments:cleanList(raw.payments,'key',50) };
-  const local = prepareActionInput(input);
+  const local = phoneSegments ? {drafts:[], segments:phoneSegments} : prepareActionInput(input);
   if (local.overLimit) throw new HttpsError('invalid-argument', 'אפשר להכין עד 20 פעולות בכל בקשה.');
   if (!local.segments.length) return { drafts:local.drafts, unresolved:[], provider:'local' };
 
@@ -640,12 +641,12 @@ exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '
   let best = null;
   const requestInput = { ...input, segments:local.segments };
   for (const candidate of candidates) {
-    if (calls >= 3) break;
+    if (calls >= (phoneSegments ? 2 : 3)) break;
     if (!availableCandidate(candidate)) continue;
     try {
       const attempt = await providerMeter().run(candidate, () => {
         calls++;
-        return requestDrafts(candidate, requestInput, AbortSignal.timeout(12000));
+        return requestDrafts(candidate, requestInput, AbortSignal.timeout(phoneSegments ? 7000 : 12000));
       });
       if (!attempt) continue;
       const { result } = attempt;
@@ -677,10 +678,10 @@ exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '
   const drafts = [...local.drafts, ...best.result.drafts].sort((a,b) => a.sourceId - b.sourceId);
   if (drafts.length > MAX_DRAFTS) throw new HttpsError('invalid-argument', 'זוהו יותר מ־20 פעולות. יש לפצל את התיאור.');
   return { drafts, unresolved:best.result.unresolved.map(s => s.text), provider:best.candidate.provider, model:best.candidate.model, remaining:quota.remaining };
-});
+}
 
 exports.aiTranscribeAction = onCall({region:REGION,timeoutSeconds:60,maxInstances:5},request=>transcribeAction(request,false));
-Object.assign(exports,require('./phone/bridge')({region:REGION,transcribe:transcribeAction}));
+Object.assign(exports,require('./phone/bridge')({region:REGION,transcribe:transcribeAction,draftActions}));
 async function transcribeAction(request,internalWav){
   const uid = await requireAiAccount(request);
   const [access,cfg]=await Promise.all([getFirestore().collection('aiAccess').doc(uid).get(),aiConfig()]);
@@ -700,7 +701,7 @@ async function transcribeAction(request,internalWav){
   const attempt = await providerMeter().run(groq, async () => {
     const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST', headers: { authorization: 'Bearer ' + groq.apiKey }, body: data,
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(internalWav ? 16000 : 45000),
     });
     return { status: res.status, text: res.ok ? cleanText((await res.json()).text, 3000) : '' };
   });

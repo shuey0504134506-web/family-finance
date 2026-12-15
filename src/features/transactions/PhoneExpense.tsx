@@ -59,11 +59,12 @@ export function PhoneExpense({uid,standalone=false}:{uid:string;standalone?:bool
   }
   const form=<div className="stack">
     <a className="btn btn-secondary" href="tel:0772293354"><bdi>077-229-3354</bdi></a>
+    <strong>מקישים את הקוד רק פעם אחת. בשיחות הבאות מאותו מספר לא צריך קוד נוסף.</strong>
     <ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
-      <li>הקישו 1 להקלטה. אמרו פעולה אחת וסיימו בסולמית. לדוגמה, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון.</li>
+      <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
       <li>אמרו את שם הקטגוריה כפי שהוא מופיע במשק הבית. אפשר גם לומר רשימת קניות חלב, משימה לקנות לחם או אני חייב לדוד 80 שקל במזומן.</li>
-      <li>הקשיבו לפרטים. הקישו 1 לאישור, 2 להקלטה מחדש או 3 לביטול. אם חסרים פרטים, 1 ישלח טיוטה להשלמה במרכז ההודעות.</li>
+      <li>הקשיבו לתמלול ולפירוט. הקישו 1 פעם אחת לאישור כל הפעולות, 2 להקלטה מחדש או 3 לביטול. אם חסרים פרטים, 1 ישמור את הפעולות המלאות וישלח רק את החסרות להשלמה במרכז ההודעות.</li>
     </ol>
     {ticket?.linked&&<p role="status">הקו פעיל למספר שמסתיים בספרות <bdi>{ticket.last}</bdi>. <a href={'tel:'+ticket.did}>{ticket.did}</a></p>}
     {ticket?.pin?<div role="status" className="stack">
@@ -73,7 +74,7 @@ export function PhoneExpense({uid,standalone=false}:{uid:string;standalone?:bool
     </div>:!ticket?.linked&&<>
       <p>אחרי ההפעלה הקו יזהה את המספר ללא קוד עד לניתוק או ביטול הרשאה. כל מי שמתקשר מהמספר יוכל לרשום הוצאות.</p>
       <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
-        אני מסכים להקלטה בימות המשיח ולתמלול באמצעות Groq. עותקים עשויים להישמר גם לאחר ביטול.</label>
+        אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.</label>
       <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request(false)}>הפקת קוד חד־פעמי</button>
     </>}
     {disconnect?<><button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void request(true)}>אישור ניתוק המספר וביטול הקוד</button>
