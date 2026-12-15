@@ -1,0 +1,54 @@
+name: Publish verified phone function
+on:
+  push:
+    branches: [checks/multiphone-server]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 9bd4ed698c99dbde8f53a11944aeaa7616e2ee84
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49654389702
+          name: phone-backend
+          path: ${{ runner.temp }}
+      - run: |
+          echo "1ed00b4e74b71e1ad2d671ed962d620c1d23f0b239a39ea438c96ef52d106557  $RUNNER_TEMP/phone.tgz" | sha256sum --check
+          mkdir verified
+          tar -C verified -xzf "$RUNNER_TEMP/phone.tgz"
+          diff -qr functions verified/functions
+          npm ci --prefix functions --omit=dev --ignore-scripts
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+      - name: Publish verified phoneExpense and verify unauthenticated rejection
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf %s "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset KEY
+          cli="$RUNNER_TEMP/cli/node_modules/.bin/firebase"
+          set +e
+          "$cli" deploy --project "$PROJECT_ID" --only functions:phoneExpense,functions:phoneTicket --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          grep -iE 'phoneExpense.*Successful update' "$RUNNER_TEMP/deploy.log"
+          grep -iE 'phoneTicket.*Successful update' "$RUNNER_TEMP/deploy.log"
+          if ((rc)); then
+            grep -iE 'cleanup policy|clean up policy' "$RUNNER_TEMP/deploy.log"
+          fi
+          curl -fsS --max-time 40 "https://europe-west1-$PROJECT_ID.cloudfunctions.net/phoneExpense" | grep -F 'לא ניתן לאשר'
