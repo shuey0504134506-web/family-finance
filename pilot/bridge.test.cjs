@@ -353,3 +353,19 @@ test('an account cannot transfer an already linked number using another account 
  await assert.rejects(request({cancel:true,lineId:first.id},'different'));
  assert.equal((await request({status:true})).lines[0].phone,env.phone);
 });
+test('one confirmation posts a dated expense and allows repair of only the ambiguous date',async()=>{
+ const {start,call,records,rows,request}=setup(true,()=>{},'ב-15/12/2025 הוצאתי 50 שקל בחנות במזומן קטגוריה מזון וב-31/02 הוצאתי 20 שקל במכולת במזומן קטגוריה מזון');
+ const preview=await start();
+ assert.match(preview,/חמישה עשר בדצמבר/);
+ assert.match(preview,/התאריך לא ברור/);
+ await call({choice1:'1'});
+ assert.deepEqual(rows().map(([,r])=>r.date),['2025-12-15']);
+ const [key,pending]=Object.entries(records).find(([,r])=>r.phoneDraft);
+ assert.equal(pending.phoneDraft.date,'');
+ const data={resolve:key.split('/').pop(),kind:'expense',categoryId:'food',amountText:'20',counterparty:'מכולת',payment:'cash'};
+ await assert.rejects(request({...data,date:'2025-02-29'}));
+ assert.equal(rows().length,1);
+ await request({...data,date:'2024-02-29'});
+ assert.equal(rows()[1][1].yearMonth,'2024-02');
+ assert.equal(records[key].popup,false);
+});

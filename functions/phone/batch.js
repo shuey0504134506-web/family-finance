@@ -1,4 +1,5 @@
 'use strict';
+const {datedSegments,sayDate}=require('./dates');
 const {fields,settle,spokenPayment}=require('./spoken');
 const {recognize,build,notice}=require('./actions');
 const {payments,safe,confirmation,fail}=require('./core');
@@ -11,13 +12,13 @@ function protect(d){
   return d;
 }
 async function extract(text,date,cats,uid,analyze,defaults={}){
-  const segments=segmentsOf(text);
+  const segments=datedSegments(text,date,segmentsOf);
   if(!segments.length||segments.length>20)fail();
   let result;
   if(analyze){
     try{
       result=await analyze({auth:{uid},data:{text,date,currency:'ILS',consent:true,payments:methods,
-        categories:cats.map(({id,type,name})=>({id,type,name}))}},segments);
+        categories:cats.map(({id,type,name})=>({id,type,name}))}},segments.map(({id,text})=>({id,text})));
     }catch(error){
       if(!['unavailable','resource-exhausted'].includes(error.code))throw error;
     }
@@ -25,19 +26,28 @@ async function extract(text,date,cats,uid,analyze,defaults={}){
   const out=[];
   for(const segment of segments){
     const rows=result?.drafts.filter(d=>d.sourceId===segment.id)||[];
-    const local=recognize(segment.text,date,cats);
+    const local=recognize(segment.text,segment.date,cats);
+    const append=(d,conflict=false)=>{
+      d.date=conflict===true?'':segment.date;
+      if(segment.explicit){
+        d.text=segment.raw.slice(0,300);
+        if(!segment.date)d.review=true;
+        if(d.kind==='task')d.datedTask=true;
+      }
+      out.push(d);
+    };
     const labelled=fields(segment.text,cats);
     const list=listItems(segment.text,local,rows);
-    if(list){out.push(...list);continue;}
+    if(list){list.forEach(d=>append(d));continue;}
     const debt=debtItem(segment.text,local,rows,defaults);
-    if(debt){out.push(debt);continue;}
+    if(debt){append(debt);continue;}
     const nums=segment.text.match(/\d+(?:[.,]\d+)?\s*(?:שקל(?:ים)?|₪)/g)||[];
     if(!rows.length){
       if(labelled.kind)Object.assign(local,labelled);
       if(nums.length>1||/ועוד\s+\d/.test(segment.text)){
         local.counterparty='';local.amountText='';
       }
-      out.push(protect(settle(local,segment.text,defaults)));continue;
+      append(protect(settle(local,segment.text,defaults)));continue;
     }
     const uncertain=result.unresolved.includes(segment.text)||nums.length>rows.length;
     for(const row of rows){
@@ -46,7 +56,9 @@ async function extract(text,date,cats,uid,analyze,defaults={}){
         amountText:row.amountText||'',counterparty:row.counterparty||'',title:row.title||'',
         payment:row.payment||'',categoryId:row.categoryId||'',direction:row.direction||''};
       if(kind==='standing'&&row.type!=='expense'||row.currency&&row.currency!=='ILS')fail();
-      if(row.date)d.date=row.date;
+      // Never let a provider's guess override the date read to the caller.
+      const conflict=!!(!segment.explicit&&row.date&&row.date!==date);
+      if(conflict)d.review=true;
       if(rows.length===1&&local.kind===kind&&local.categoryId)d.categoryId=local.categoryId;
       const cat=cats.find(c=>c.id===d.categoryId);
       if(cat&&!segment.text.includes(cat.name)&&local.categoryId!==cat.id)d.categoryId='';
@@ -59,7 +71,7 @@ async function extract(text,date,cats,uid,analyze,defaults={}){
         labelled.kind===kind||((missingPayment||spokenPayment(evidence)==='direct')&&
         local.amountText===d.amountText&&local.counterparty===d.counterparty&&local.categoryId===d.categoryId));
       if(uncertain&&!repaired)d.review=true;
-      out.push(protect(d));
+      append(protect(d),conflict);
     }
     // Preserve unparsed words for manual completion without posting an extra transaction.
     if(uncertain&&rows.length>1)out[out.length-1].text=segment.text.slice(0,300);
@@ -68,13 +80,16 @@ async function extract(text,date,cats,uid,analyze,defaults={}){
   return out;
 }
 function prepare(d,id,cats,now){
-  const row=build(d,cats.find(c=>c.id===d.categoryId),id,now);
+  const row=d.date&&build(d,cats.find(c=>c.id===d.categoryId),id,now);
   if(row&&!d.review)return {id,kind:d.kind,row};
   return {id,kind:d.kind,partial:d};
 }
 function preview(s,text){
   const parts=s.items.map(({kind,row,partial},i)=>{
-    const label=(s.items.length>1?'פעולה '+(i+1)+' ':'')+(row?.date&&row.date!==s.spokenDate?'בתאריך '+row.date.split('-').reverse().join(' ')+' ':'');
+    const when=row?.date||row?.nextDue||row?.remindDate||partial?.date;
+    const dated=!['shopping','task'].includes(kind)||row?.remindDate||partial?.datedTask;
+    const label=(s.items.length>1?'פעולה '+(i+1)+' ':'')+
+      (dated?sayDate(when,s.spokenDate)+' ':'');
     return label+(row?safe(notice(kind,row,Date.now()).event.body):
       'חסרים פרטים '+safe(partial.text));
   });

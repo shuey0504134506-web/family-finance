@@ -28,7 +28,8 @@ const {read,payments}=require('./core');
 const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');
-const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
+const {israelToday}=require('./dates');
+const {validDate}=require('../ai/action-drafts');
 module.exports=function install({transcribe,region,draftActions}){
   const opts={region,maxInstances:2,minInstances:0,concurrency:8,timeoutSeconds:60};
   async function config(){
@@ -87,7 +88,11 @@ module.exports=function install({transcribe,region,draftActions}){
         const n=(await t.get(ref)).data();
         if(!n?.phoneDraft)fail();
         if(b.discard!==true){
-          const d={...b,kind:b.kind||n.phoneDraft.kind||'expense',date:n.phoneDraft.date};
+          const kind=b.kind||n.phoneDraft.kind||'expense';
+          const date=b.date===undefined?n.phoneDraft.date:b.date;
+          const datedTask=kind==='task'&&(b.datedTask===true||n.phoneDraft.datedTask===true);
+          if((kind!=='shopping'&&(kind!=='task'||datedTask))&&(!validDate(date)||date.startsWith('0000')))fail();
+          const d={...b,kind,date,datedTask};
           const cat=d.categoryId?await category(t,db,uid,d.categoryId):null;
           const row=build(d,cat,b.resolve,Date.now());
           if(!row)fail();
@@ -178,7 +183,7 @@ module.exports=function install({transcribe,region,draftActions}){
               t.set(owner,{...old,lines});
             }
           }
-          t.create(ref,{...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
+          t.create(ref,{...link,call,phone:number,startedDate:israelToday(new Date(now)),phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
           return read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
         }
         if(s.phase==='closed')return end('השיחה הסתיימה');
@@ -232,7 +237,7 @@ module.exports=function install({transcribe,region,draftActions}){
 
       });
       // Provider calls and ID generation stay outside retryable transactions.
-      const spokenDate=today();
+      const spokenDate=s.startedDate||israelToday();
       const drafts=await extract(text,spokenDate,cats,s.uid,draftActions,defaults);
       const items=drafts.map((d,i)=>prepare(d,i?'tel_'+random():s.id,cats,Date.now()));
       return res.send(await db.runTransaction(async t=>{
