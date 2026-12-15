@@ -1,6 +1,6 @@
 'use strict';
 const {recognize,build,notice}=require('./actions');
-const {payments,safe,read,fail}=require('./core');
+const {payments,safe,confirmation,fail}=require('./core');
 
 // Keep the original wording for evidence. A single segment may still produce several drafts.
 function segmentsOf(text){
@@ -68,9 +68,8 @@ function preview(s,text){
       'חסרים פרטים '+safe(partial.text));
   });
   const pending=s.items.filter(x=>x.partial).length;
-  const choice=!pending?'לאישור אחת':pending===parts.length?'לשליחה להשלמה באפליקציה אחת':
-    'לאישור הפעולות המלאות ושליחת החסרות להשלמה באפליקציה אחת';
-  return read([(s.dry?'ניסוי ללא שמירה ':'')+'שמעתי',safe(text.replace(/(\d)\.(\d)/g,'$1 נקודה $2')),'פירוט',...parts,choice,
-    s.round<3?'להקלטה מחדש שתיים':'','לביטול שלוש'].join(' '),'choice'+s.round);
+  const choice=!pending?'לאישור':pending===parts.length?'לשליחה להשלמה באפליקציה':
+    'לאישור הפעולות המלאות ושליחת החסרות להשלמה באפליקציה';
+  return confirmation([(s.dry?'ניסוי ללא שמירה ':'')+'שמעתי',safe(text.replace(/(\d)\.(\d)/g,'$1 נקודה $2')),'פירוט',...parts].join(' '),choice,s.round);
 }
 module.exports={extract,prepare,preview};

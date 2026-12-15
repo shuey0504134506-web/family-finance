@@ -130,7 +130,7 @@ test('invalid code rejected, retries limited, revocation checked on each call',a
 for(const [speech,col] of [['רשימת קניות חלב','shoppingItems'],['משימה להתקשר למנהל','tasks'],['אני חייב לדוד 80 שקל במזומן','debts'],['דוד חייב לי 120 שקל בהעברה','debts'],['הוראת קבע 50 שקל עבור חנות במזומן קטגוריה מזון','standingOrders']]){
  test('voice write '+col+' '+speech,async()=>{
  const {start,call,records}=setup(true,()=>{},speech);
- assert.match(await start(),/לאישור אחת/);
+ assert.match(await start(),/לאישור הקישו אחת/);
  assert.match(await call({choice1:'1'}),/נשמרה/);
  const path=Object.keys(records).find(k=>k.startsWith('users/demo/'+col+'/'));
  assert.ok(path);const event=records['users/demo/notificationEvents/'+path.split('/').pop()];
@@ -169,7 +169,7 @@ test('single keystrokes and one atomic confirmation for two AI transactions',asy
   assert.match(await call({pin}),/=agree,,1,1,8,No$/);
   assert.match(await call({agree:'1'}),/record,\/9,\w+,no,no,no,1,45$/);
   const prompt=await call({clip1:'ok'});
-  assert.match(prompt,/שמעתי .*פירוט .*50 שקלים מכולת מזומן בקטגוריה מזון .*80 שקלים תחנה אשראי בקטגוריה תחבורה .*choice1,,1,1,8,No$/);
+  assert.match(prompt,/שמעתי .*פירוט .*50 שקלים מכולת מזומן בקטגוריה מזון .*80 שקלים תחנה אשראי בקטגוריה תחבורה.*choice1,,1,1,1,No,,,,,1,Ok,next$/);
   assert.doesNotMatch(prompt,/להשלמה/);
   assert.equal(rows().length,0);
   assert.match(await call({choice1:'1'}),/נשמרו 2/);
@@ -207,4 +207,45 @@ test('AI extracts two expenses from one continuous phrase with one verb',async()
    return [{...row,evidence:first},{...row,evidence:second,amount:'80',counterparty:'תחנה',payment:'credit',categoryId:'fuel'}];
  });
  assert.doesNotMatch(await start(),/להשלמה/);await call({choice1:'1'});assert.equal(rows().length,2);
+});
+
+test('new and paired callers hear the short menu and a single digit starts recording',async()=>{
+ const {call,request}=setup(true);
+ const {pin}=await request({consent:true});
+ assert.match(await call({}),/הפיקו קוד חד פעמי.*בשיחות הבאות.*=pin,,10,10,18,No$/);
+ const greeting=await call({pin});
+ assert.match(greeting,/ברוכים הבאים לניהול כספים.*הקישו אחת=agree,,1,1,8,No$/);
+ assert.equal(await call({ApiCallId:'second'}),greeting);
+ assert.match(await call({agree:'1'}),/הקליטו את הפעולות.*בסיום הקישו סולמית=clip1/);
+});
+test('one-second pauses advance choices, never commit on timeout or require another key',async()=>{
+ for(const speech of [two,'הוצאתי 20 שקל',two+' ושילמתי 30 שקל']){
+   const {call,start,rows}=batch(speech);
+   let prompt=await start();
+   for(let i=1;i<=3;i++){
+     assert.ok(prompt.endsWith('הקישו אחת=choice'+i+',,1,1,1,No,,,,,1,Ok,next'));
+     let next=await call({['choice'+i]:'next'});
+     if(i<3){
+       assert.equal(next,'read=t-להקלטה מחדש הקישו שתיים=again'+i+',,1,1,1,No,,,,,1,Ok,next');
+       next=await call({['choice'+i]:'next',['again'+i]:'next'});
+     }
+     assert.equal(next,'read=t-לביטול הקישו שלוש=cancel'+i+',,1,1,8,No');
+     assert.equal(rows().length,0);
+     if(i<3){
+       assert.match(await call({['cancel'+i]:'2'}),/record,/);
+       prompt=await call({['clip'+(i+1)]:'ok'});
+     }else assert.match(await call({cancel3:'3'}),/בוטל/);
+   }
+   assert.equal(rows().length,0);
+ }
+});
+test('one press during either later option confirms exactly once',async()=>{
+ for(const last of [false,true]){
+   const {call,start,rows}=batch();
+   await start();await call({choice1:'next'});
+   if(last)await call({again1:'next'});
+   const data={choice1:'next',again1:last?'next':'1',...(last?{cancel1:'1'}:{})};
+   assert.match(await call(data),/נשמרו 2/);await call(data);
+   assert.equal(rows().length,2);
+ }
 });

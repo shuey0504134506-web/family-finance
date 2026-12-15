@@ -119,7 +119,7 @@ module.exports=function install({transcribe,region,draftActions}){
         if(!s){
           let link=(await t.get(linkRef)).data();
           if(!link){
-            if(!b.pin)return 'read=t-ניהול כספים הקישו קוד הפעלה חד פעמי ממסך הוספת פעולות=pin,,10,10,18,No';
+            if(!b.pin)return 'read=t-ברוכים הבאים לניהול כספים.t-כדי לחבר את מספר הטלפון לחשבון שלכם פתחו באפליקציה את מסך הוספת פעולות באמצעות בינה מלאכותית ובחרו ברישום פעולות בטלפון.t-הפיקו קוד חד פעמי והקישו אותו כעת.t-בשיחות הבאות מהמספר הזה לא תצטרכו להקיש קוד נוסף=pin,,10,10,18,No';
             const guard=db.doc('phoneAttempts/'+number),attempt=(await t.get(guard)).data();
             const count=attempt?.until>now?attempt.count:0;
             if(count>=5)return end('נסו שוב בעוד רבע שעה');
@@ -138,7 +138,7 @@ module.exports=function install({transcribe,region,draftActions}){
             t.create(linkRef,link);t.delete(codeRef);t.delete(guard);
           }else if(link.epoch!==await access(t,db,link.uid))return end('יש לשייך מחדש באפליקציה');
           t.create(ref,{...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
-          return read((dry?'בדיקה ללא שמירה ':'')+'להקלטה תמלול בגרוק וניתוח התמלול והקטגוריות בבינה מלאכותית הקישו אחת לביטול שתיים','agree');
+          return read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
         }
         if(s.phase==='closed')return end('השיחה הסתיימה');
         await verify(t,s);
