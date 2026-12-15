@@ -1,0 +1,23 @@
+name: Check compatible tools
+on:
+  push:
+    branches: [checks/phone-tool-patch]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm pkg set overrides.tar=8.1.8 overrides.cross-spawn=7.1.2
+          npm install --package-lock-only --ignore-scripts --no-audit
+          node -e "const {execSync}=require('child_process'),prev=JSON.parse(execSync('git show HEAD:package-lock.json')),next=require('./package-lock.json'); for (const k of new Set([...Object.keys(prev.packages),...Object.keys(next.packages)]))if(JSON.stringify(prev.packages[k])!==JSON.stringify(next.packages[k]))console.log('UPD '+JSON.stringify([k,next.packages[k]]))"
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npx cap --version
