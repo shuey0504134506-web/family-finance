@@ -17,7 +17,7 @@
 .side-space.is-active.scope-tab-household { background: var(--household-soft); border-color: var(--household); color: var(--household); }
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
 .side-link {
-  display: block; padding: 9px 14px; border-radius: 14px; color: var(--text); text-decoration: none; font-size: 0.97rem;
+  display: block; padding: 9px 14px; border-radius: var(--control-radius); color: var(--text); text-decoration: none; font-size: 0.97rem;
 }
 .side-link:hover { background: var(--bg); }
 .side-link.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
@@ -76,7 +76,8 @@
 
 /* סרגל הצד: הכותרת עם הלוגו נשארת קבועה בגלילה, וסרגל הגלילה בצד ימין */
 .side { direction: ltr; padding-top: 0; scrollbar-width: thin; }
-.side > * { direction: rtl; }
+.side > * { direction: ltr; }
+:root[dir='rtl'] .side > * { direction: rtl; }
 .side > .side-brand {
   position: sticky; top: 0; z-index: 3; margin-inline: -16px; padding: 22px 24px 12px;
   background: rgba(252, 250, 245, 0.96); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);

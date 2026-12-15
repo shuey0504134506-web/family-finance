@@ -4,6 +4,25 @@
   --surface: #ffffff;
   --accent: var(--business);
   --accent-soft: var(--business-soft);
+  /* Layout, surfaces and controls: shared by the web and both native renderers. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --screen-gap: var(--space-4);
+  --panel-padding-block: 18px;
+  --panel-padding-inline: 20px;
+  --row-padding: 12px;
+  --panel-title-size: 1.125rem;
+  --panel-title-weight: 700;
+  --panel-title-gap: var(--space-3);
+  --control-height: 52px;
+  --control-radius: 14px;
+  --pill-radius: 999px;
+  --control-bg: #fbf9f3;
+  --control-border: #988d78;
+  --focus-color: #0b5f58;
+  --focus-halo: rgba(11, 95, 88, 0.2);
   --tap: 48px;
   --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
@@ -37,5 +56,13 @@
 @media (max-width: 380px), (max-height: 700px) {
   :root {
     --tap: 44px;
+    --screen-gap: 10px;
+    --panel-padding-block: var(--space-3);
+    --panel-padding-inline: var(--space-3);
+    --control-height: 46px;
   }
+}
+
+@media (max-width: 340px), (max-height: 600px) {
+  :root { --screen-gap: var(--space-2); }
 }

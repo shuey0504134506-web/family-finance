@@ -118,8 +118,8 @@
 .screen-title {
   flex: 1;
   text-align: center;
-  font-size: 1.125rem;
-  font-weight: 600;
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
 }
 
 .screen-header-spacer {
@@ -135,7 +135,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--screen-gap);
 }
 
 .scope-title {
@@ -353,7 +353,6 @@
 
 @media (max-width: 380px), (max-height: 700px) {
   .content {
-    gap: 10px;
     padding-top: 10px;
     padding-bottom: calc(88px + var(--safe-bottom));
     padding-right: calc(12px + var(--safe-right));
@@ -371,7 +370,6 @@
 
 @media (max-width: 340px), (max-height: 600px) {
   .content {
-    gap: 8px;
     padding-right: calc(10px + var(--safe-right));
     padding-left: calc(10px + var(--safe-left));
   }

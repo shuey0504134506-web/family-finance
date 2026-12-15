@@ -132,7 +132,7 @@
 .form-actions .btn,
 .delete-confirm .btn,
 .dialog-actions .btn {
-  min-height: 52px;
+  min-height: var(--control-height);
   margin-top: 0;
   box-sizing: border-box;
 }
