@@ -2,7 +2,8 @@
 const {onCall,onRequest,HttpsError}=require('firebase-functions/v2/https');
 const {getFirestore}=require('firebase-admin/firestore');
 const {randomInt,randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
-const {recognize,build,notice}=require('./actions');
+const {extract,prepare,preview}=require('./batch');
+const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
 async function download(file,token,send=fetch){
   const signal=AbortSignal.timeout(10000);
@@ -27,7 +28,7 @@ const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
-module.exports=function install({transcribe,region}){
+module.exports=function install({transcribe,region,draftActions}){
   const opts={region,maxInstances:2,minInstances:0,concurrency:8,timeoutSeconds:60};
   async function config(){
     const db=getFirestore(),c=(await db.doc('phoneConfig/paired').get()).data();
@@ -111,14 +112,14 @@ module.exports=function install({transcribe,region}){
         if(!s||s.phone!==number||s.call!==call||s.until<=Date.now()||s.dry!==dry)fail();
         const link=(await t.get(linkRef)).data();
         if(link?.uid!==s.uid||link.version!==s.version||link.epoch!==await access(t,db,s.uid))fail();
-        return s.row?.categoryId?category(t,db,s.uid,s.row.categoryId):null;
+        return true;
       }
       const outcome=await db.runTransaction(async t=>{
         const now=Date.now(),s=(await t.get(ref)).data();
         if(!s){
           let link=(await t.get(linkRef)).data();
           if(!link){
-            if(!b.pin)return 'read=t-ניהול כספים הקישו קוד הפעלה חד פעמי ממסך הוספת פעולות=pin,,10,10,18,Digits';
+            if(!b.pin)return 'read=t-ניהול כספים הקישו קוד הפעלה חד פעמי ממסך הוספת פעולות=pin,,10,10,18,No';
             const guard=db.doc('phoneAttempts/'+number),attempt=(await t.get(guard)).data();
             const count=attempt?.until>now?attempt.count:0;
             if(count>=5)return end('נסו שוב בעוד רבע שעה');
@@ -137,25 +138,37 @@ module.exports=function install({transcribe,region}){
             t.create(linkRef,link);t.delete(codeRef);t.delete(guard);
           }else if(link.epoch!==await access(t,db,link.uid))return end('יש לשייך מחדש באפליקציה');
           t.create(ref,{...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
-          return read((dry?'בדיקה ללא שמירה ':'')+'להקלטת פעולה ותמלול בגרוק הקישו אחת לביטול שתיים','agree');
+          return read((dry?'בדיקה ללא שמירה ':'')+'להקלטה תמלול בגרוק וניתוח התמלול והקטגוריות בבינה מלאכותית הקישו אחת לביטול שתיים','agree');
         }
         if(s.phase==='closed')return end('השיחה הסתיימה');
-        const cat=await verify(t,s);
+        await verify(t,s);
         const next=step(s,{...b,ApiPhone:number,ApiCallId:call},x=>x,now);
         const close=()=>t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
         if(next.commit){
-          if(!s.partial&&s.row.categoryId&&(!cat||cat.name!==s.row.categoryName||cat.type!==s.row.type))fail();
-          if(!dry){
-            const base='users/'+s.uid+'/';
-            if(s.partial)t.create(db.doc(base+'notificationEvents/'+s.id),{
-              title:'פעולה מהטלפון ממתינה להשלמה',body:s.partial.text,date:now,popup:true,phoneDraft:s.partial});
+          const items=s.items;
+          if(!items?.length)fail();
+          // Firestore transactions require all reads before the first write.
+          for(const {row} of items){
+            if(!row?.categoryId)continue;
+            const cat=await category(t,db,s.uid,row.categoryId);
+            if(!cat||cat.name!==row.categoryName||cat.type!==row.type)fail();
+          }
+          const base='users/'+s.uid+'/';
+          if(!dry)for(const {id,kind,row,partial} of items){
+            const refEvent=db.doc(base+'notificationEvents/'+id);
+            if(partial)t.create(refEvent,{
+              title:'פעולה מהטלפון ממתינה להשלמה',body:partial.text,date:now,popup:true,phoneDraft:partial});
             else{
-              const {collection,event}=notice(s.kind,s.row,now);
-              t.create(db.doc(base+collection+'/'+s.id),s.row);
-              t.create(db.doc(base+'notificationEvents/'+s.id),event);
+              const {collection,event}=notice(kind,row,now);
+              t.create(db.doc(base+collection+'/'+id),row);
+              t.create(refEvent,event);
             }
           }
-          close();return end(dry?'לא נשמר דבר':s.partial?'הטיוטה נשלחה להשלמה במרכז ההודעות':'הפעולה נשמרה');
+          close();
+          const pending=items.filter(x=>x.partial).length;
+          if(dry)return end('לא נשמר דבר');
+          if(items.length===1)return end(pending?'הטיוטה נשלחה להשלמה במרכז ההודעות':'הפעולה נשמרה');
+          return end('נשמרו '+(items.length-pending)+' פעולות'+(pending?' ונשלחו להשלמה '+pending:''));
         }
         if(s.phase==='closed')close();else t.set(ref,s);
         return next;
@@ -164,26 +177,25 @@ module.exports=function install({transcribe,region}){
       const check=async t=>{
         const s=(await t.get(ref)).data();
         if(s?.phase!=='working'||s.file!==outcome.file)fail();
-        const cat=await verify(t,s);
-        return {s,cat};
+        await verify(t,s);
+        return {s};
       };
       const audio=await download(outcome.file,c.token);
       const {s}=await db.runTransaction(check);
       const {text}=await transcribe({auth:{uid:s.uid},data:{audio,consent:true,mime:'audio/wav',lang:'he'}},true);
+      const cats=await db.runTransaction(async t=>{
+        await check(t);
+        return (await t.get(db.collection('users/'+s.uid+'/categories'))).docs.map(d=>({...d.data(),id:d.id})).filter(catOK);
+      });
+      // Provider calls and ID generation stay outside retryable transactions.
+      const spokenDate=today();
+      const drafts=await extract(text,spokenDate,cats,s.uid,draftActions);
+      const items=drafts.map((d,i)=>prepare(d,i?'tel_'+random():s.id,cats,Date.now()));
       return res.send(await db.runTransaction(async t=>{
         const {s}=await check(t);
-        const cats=(await t.get(db.collection('users/'+s.uid+'/categories'))).docs.map(d=>({...d.data(),id:d.id})).filter(catOK);
-        const draft=recognize(text,today(),cats);
-        s.phase='review';s.kind=draft.kind;
-        const row=build(draft,cats.find(x=>x.id===draft.categoryId),s.id,Date.now());
-        const retry=s.round<3?' להקלטה מחדש שתיים ':' ';
-        if(!row){
-          s.partial=draft;
-          t.set(ref,s);
-          return read('חסרים פרטים זוהה '+safe(text).slice(0,110)+' לשליחה להשלמה באפליקציה הקישו אחת'+retry+'לביטול שלוש','choice'+s.round);
-        }
-        s.row=row;t.set(ref,s);
-        return read((dry?'ניסוי ללא שמירה ':'')+safe(notice(s.kind,row,Date.now()).event.body)+' לאישור אחת'+retry+'לביטול שלוש','choice'+s.round);
+        s.phase='review';s.items=items;s.spokenDate=spokenDate;
+        t.set(ref,s);
+        return preview(s,text);
       }));
     }catch{return res.send(end('לא ניתן לאשר את הפעולה בדקו באפליקציה לפני ניסיון נוסף'));}
   });

@@ -17,9 +17,9 @@ function parse(text,allowIncome=false) {
 const fail=()=>{throw Error('invalid phone session')};
 const end=t=>'id_list_message=t-'+t+'&go_to_folder=hangup';
 const safe=t=>t.replace(/[^א-תa-zA-Z0-9 ]/gu,' ').trim();
-const read=(t,key)=>'read=t-'+t+'='+key+',,1,1,8,Digits';
+const read=(t,key)=>'read=t-'+t+'='+key+',,1,1,8,No';
 function record(s){
-  return 'read=t-אמרו פעולה אחת לפעולה כספית ציינו סכום עסק אמצעי תשלום ובסוף קטגוריה ושמה לסיום סולמית=clip'+s.round+',,record,/9,'+s.file+',no,no,no,1,15';
+  return 'read=t-אמרו פעולה אחת או כמה פעולות לכל הוצאה ציינו סכום עסק אמצעי תשלום וקטגוריה בסיום הקישו סולמית=clip'+s.round+',,record,/9,'+s.file+',no,no,no,1,45';
 }
 function expense(d,category,id,time){
   if(!d || !Object.hasOwn(payments,d.payment) || !safe(d.counterparty) ||
@@ -39,7 +39,7 @@ function review(row,round,dry){
 function step(s,b,hash,time){
   if(!s||s.until<=time||s.phone!==hash(b.ApiPhone)) fail();
   if(s.phase==='start'){
-    if(!b.pin)return 'read=t-ניהול כספים הקישו את הקוד החד פעמי=pin,,8,8,12,Digits';
+    if(!b.pin)return 'read=t-ניהול כספים הקישו את הקוד החד פעמי=pin,,8,8,12,No';
     if(!/^\d{8}$/.test(b.pin)||hash(b.pin)!==s.pin){
       if(++s.errors>=3)s.phase='closed';
       return end('קוד שגוי');
@@ -58,7 +58,7 @@ function step(s,b,hash,time){
     const choice=b['choice'+s.round];
     if(choice==='1')return {commit:true};
     if(choice==='2'&&s.round<3){
-      delete s.row;delete s.partial;s.round++;s.file=randomBytes(16).toString('hex');s.phase='record';return record(s);
+      delete s.items;delete s.row;delete s.partial;s.round++;s.file=randomBytes(16).toString('hex');s.phase='record';return record(s);
     }
   }
   if(!['agree','review'].includes(s.phase))fail();

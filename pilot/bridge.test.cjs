@@ -12,7 +12,7 @@ Module._load=function(name,...args){
 const install=require('../functions/phone/bridge');
 Module._load=original;
 const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'a'.repeat(64)};
-function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט קטגוריה מזון'){
+function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט קטגוריה מזון',draftActions){
 
   const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
@@ -24,7 +24,7 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
         delete:r=>delete records[path(r)]});
     }};
   global.fetch=async()=>{const wav=Buffer.alloc(75);wav.write('RIFF');wav.write('WAVE',8);return new Response(wav)};
-  const {phoneTicket,phoneExpense}=install({transcribe:async()=>{await callback(records);return {text:speech}}});
+  const {phoneTicket,phoneExpense}=install({draftActions,transcribe:async()=>{await callback(records);return {text:speech}}});
   const request=(data,uid='demo')=>phoneTicket({auth:{uid},data});
   async function call(args){
     let result;
@@ -146,4 +146,65 @@ test('first caller consumes a code once only',async()=>{
  const {pin}=await request({consent:true});
  assert.match(await call({pin}),/=agree/);
  assert.match(await call({pin,ApiCallId:'another',ApiPhone:'0502222222'}),/שגוי/);
+});
+
+const two='הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנה באשראי בקטגוריה תחבורה';
+function batch(speech=two,transform=x=>x){
+  const mock=setup(true,()=>{},speech,async({auth,data},segments)=>{
+    assert.equal(auth.uid,'demo');
+    assert.ok(data.categories.some(c=>c.id==='fuel'));
+    assert.ok(data.payments.some(p=>p.key==='credit'));
+    const {decodeDrafts}=require('../functions/ai/action-drafts');
+    const drafts=segments.map(({id,text},i)=>({sourceId:id,evidence:text,kind:'transaction',type:'expense',currency:'ILS',
+      amount:i?'80':'50',counterparty:i?'תחנה':'מכולת',payment:i?'credit':'cash',categoryId:i?'fuel':'food'}));
+    return {drafts:decodeDrafts(JSON.stringify(transform(drafts)),data.categories,data.payments,segments),unresolved:[]};
+  });
+  mock.records['users/demo/categories/fuel']={scope:'household',name:'תחבורה',type:'expense',active:true};
+  return mock;
+}
+test('single keystrokes and one atomic confirmation for two AI transactions',async()=>{
+  const {request,call,rows,records}=batch();
+  const {pin}=await request({consent:true});
+  assert.match(await call({}),/=pin,,10,10,18,No$/);
+  assert.match(await call({pin}),/=agree,,1,1,8,No$/);
+  assert.match(await call({agree:'1'}),/record,\/9,\w+,no,no,no,1,45$/);
+  const prompt=await call({clip1:'ok'});
+  assert.match(prompt,/שמעתי .*פירוט .*50 שקלים מכולת מזומן בקטגוריה מזון .*80 שקלים תחנה אשראי בקטגוריה תחבורה .*choice1,,1,1,8,No$/);
+  assert.doesNotMatch(prompt,/להשלמה/);
+  assert.equal(rows().length,0);
+  assert.match(await call({choice1:'1'}),/נשמרו 2/);
+  await call({choice1:'1'});
+  assert.deepEqual(rows().map(([,x])=>[x.counterparty,x.amountAgorot,x.paymentMethod,x.categoryId]),[['מכולת',5000,'cash','food'],['תחנה',8000,'credit','fuel']]);
+  assert.equal(Object.keys(records).filter(k=>k.includes('notificationEvents/')&&!records[k].popup).length,2);
+});
+test('never post the transcript as merchant, only incomplete item triggers popup',async()=>{
+  const {start,call,records,rows}=batch(two,a=>{a[1].counterparty=a[1].evidence;return a});
+  assert.match(await start(),/להשלמה/);
+  await call({choice1:'1'});
+  assert.equal(rows().length,1);
+  const pending=Object.values(records).filter(v=>v.popup);
+  assert.equal(pending.length,1);assert.equal(pending[0].phoneDraft.counterparty,'');
+  assert.equal(pending[0].phoneDraft.amountText,'80');
+});
+test('revoking second category stops the whole batch',async()=>{
+  const {start,call,records,rows}=batch();await start();
+  records['users/demo/categories/fuel'].active=false;
+  await call({choice1:'1'});assert.equal(rows().length,0);
+});
+test('rerecord invalidates prior choices',async()=>{
+  const {start,call,rows}=batch();await start();
+  await call({choice1:'2'});await call({clip2:'ok'});
+  await call({choice1:'1',choice2:'3'});assert.equal(rows().length,0);
+});
+test('local fallback for separate explicit purchases',async()=>{
+  const {start,call,rows}=setup(true,()=>{},two.replace('תחבורה','מזון'));
+  await start();await call({choice1:'1'});assert.equal(rows().length,2);
+});
+test('AI extracts two expenses from one continuous phrase with one verb',async()=>{
+ const text='הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ועוד 80 שקל בתחנה באשראי בקטגוריה תחבורה';
+ const {start,call,rows}=batch(text,([row])=>{
+   const [first,second]=text.split(' ועוד ');
+   return [{...row,evidence:first},{...row,evidence:second,amount:'80',counterparty:'תחנה',payment:'credit',categoryId:'fuel'}];
+ });
+ assert.doesNotMatch(await start(),/להשלמה/);await call({choice1:'1'});assert.equal(rows().length,2);
 });
