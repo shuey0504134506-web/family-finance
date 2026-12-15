@@ -1,3 +1,4 @@
+import {phoneDefaults} from '../../services/phoneDefaults';
 import {useCategories} from '../../hooks/useCategories';
 import {useEffect, useState} from 'react';
 import {getFunctions, httpsCallable} from 'firebase/functions';
@@ -51,7 +52,7 @@ export function PhoneExpense({uid,standalone=false}:{uid:string;standalone?:bool
     if(busy)return;
     setBusy(true);notify('');
     try {
-      const r=await call(uid,cancel?{cancel:true}:{consent});
+      const r=await call(uid,cancel?{cancel:true}:{consent,defaults:phoneDefaults()});
       setTicket(cancel?null:r);setDisconnect(false);
       if(cancel){approve(false);notify('המספר נותק והקוד בוטל.');}
     }catch(e){notify((e as {code?:string}).code==='functions/already-exists'?'המספר כבר משויך. יש לנתק אותו בחשבון הקודם.':cancel?'הביטול לא אומת. אין לאשר את השיחה.':'לא ניתן להפיק קוד כעת.');}
@@ -63,7 +64,7 @@ export function PhoneExpense({uid,standalone=false}:{uid:string;standalone?:bool
     <ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
       <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
-      <li>אמרו את שם הקטגוריה כפי שהוא מופיע במשק הבית. אפשר גם לומר רשימת קניות חלב, משימה לקנות לחם או אני חייב לדוד 80 שקל במזומן.</li>
+      <li>אמרו את שם הקטגוריה. אם לא ציינתם אמצעי תשלום, הקו ישתמש בברירת המחדל הרגילה שהגדרתם למשק הבית. אפשר לומר גם משימה להתקשר לבנק, חוב מצרכים לדוד שלוש ביצים, חוב כספי לדוד עשרה שקלים או תוסיף לרשימת קניות חלב, ביצים וגבינה.</li>
       <li>הקשיבו לתמלול ולפירוט. הקישו 1 פעם אחת לאישור כל הפעולות, 2 להקלטה מחדש או 3 לביטול. אם חסרים פרטים, 1 ישמור את הפעולות המלאות וישלח רק את החסרות להשלמה במרכז ההודעות.</li>
     </ol>
     {ticket?.linked&&<p role="status">הקו פעיל למספר שמסתיים בספרות <bdi>{ticket.last}</bdi>. <a href={'tel:'+ticket.did}>{ticket.did}</a></p>}
@@ -89,6 +90,7 @@ export type PhoneDraft={kind?:string;title?:string;direction?:string;amountText:
 export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:PhoneDraft}){
   const {categories}=useCategories(uid);
   const [data,set]=useState({kind:'expense',title:'',direction:'',...draft});
+  const goods=data.kind==='goods';
   const list=data.kind==='task'||data.kind==='shopping';
   const [busy,wait]=useState(false);
   const [error,report]=useState(false);
@@ -103,19 +105,19 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
   return <form className="stack" onSubmit={e=>{e.preventDefault();void resolve(false);}}>
     <p>הפעולה עדיין לא נשמרה.</p><time>{draft.date}</time>
     <label>סוג פעולה<select className="input" value={data.kind} onChange={e=>set({...data,kind:e.target.value,categoryId:''})}>
-      <option value="expense">הוצאה</option><option value="income">הכנסה</option><option value="debt">חוב</option><option value="standing">הוראת קבע</option><option value="task">משימה</option><option value="shopping">רשימת קניות</option>
+      <option value="expense">הוצאה</option><option value="income">הכנסה</option><option value="debt">חוב כספי</option><option value="goods">מצרכים / חפצים</option><option value="standing">הוראת קבע</option><option value="task">משימה</option><option value="shopping">רשימת קניות</option>
     </select></label>
     {list?<label>תיאור<input className="input" required maxLength={data.kind==='task'?200:120} value={data.title} onChange={e=>change('title',e.target.value)}/></label>:<>
-    <label>סכום בשקלים<input className="input" inputMode="decimal" required pattern="[0-9]{1,6}([.,][0-9]{1,2})?" value={data.amountText} onChange={e=>change('amountText',e.target.value)}/></label>
-    <label>שם העסק או האדם<input className="input" required maxLength={100} value={data.counterparty} onChange={e=>change('counterparty',e.target.value)}/></label>
-    {data.kind==='debt'?<label>כיוון החוב<select required className="input" value={data.direction} onChange={e=>change('direction',e.target.value)}>
+    {goods?<label>תיאור<input className="input" required maxLength={1000} value={data.title} onChange={e=>change('title',e.target.value)}/></label>:<label>סכום בשקלים<input className="input" inputMode="decimal" required pattern="[0-9]{1,6}([.,][0-9]{1,2})?" value={data.amountText} onChange={e=>change('amountText',e.target.value)}/></label>}
+    <label>שם העסק או האדם<input className="input" required maxLength={goods||data.kind==='debt'?80:100} value={data.counterparty} onChange={e=>change('counterparty',e.target.value)}/></label>
+    {goods||data.kind==='debt'?<label>כיוון החוב<select required className="input" value={data.direction} onChange={e=>change('direction',e.target.value)}>
       <option value="">בחירה</option><option value="owe">אני חייב</option><option value="owed">חייבים לי</option></select></label>:
     <CategoryField income={data.kind==='income'} categories={categories} value={data.categoryId} change={v=>change('categoryId',v)}/>}
-    <label>אמצעי תשלום<select required className="input" value={data.payment} onChange={e=>change('payment',e.target.value)}>
+    {!goods&&<label>אמצעי תשלום<select required className="input" value={data.payment} onChange={e=>change('payment',e.target.value)}>
       <option value="">בחירת אמצעי תשלום</option><option value="cash">מזומן</option><option value="direct">דיירקט</option><option value="credit">אשראי</option><option value="transfer">העברה</option><option value="check">שיק</option>
-    </select></label>
+    </select></label>}
     </>}
-    <button type="submit" className="btn btn-primary" disabled={busy||(list?!data.title.trim():!data.counterparty.trim()||!(Number(data.amountText.replace(',','.'))>0))}>אישור ושמירת הפעולה</button>
+    <button type="submit" className="btn btn-primary" disabled={busy||(goods?(!data.title.trim()||!data.counterparty.trim()):list?!data.title.trim():!data.counterparty.trim()||!(Number(data.amountText.replace(',','.'))>0))}>אישור ושמירת הפעולה</button>
     {discard?<><button disabled={busy} type="button" className="btn btn-secondary" onClick={()=>void resolve(true)}>מחיקת הטיוטה ללא רישום</button>
     <button type="button" className="link-btn" onClick={()=>ask(false)}>ביטול</button></>:<button type="button" disabled={busy} className="link-btn" onClick={()=>ask(true)}>מחיקת טיוטה</button>}
     {error&&<p role="alert">לא ניתן לעדכן את הטיוטה. בדקו את החיבור ואת הפרטים.</p>}

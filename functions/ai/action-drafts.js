@@ -291,4 +291,4 @@ async function requestDrafts(candidate, input, signal) {
     return { status: 422, usage };
   }
 }
-module.exports = { decodeDrafts, requestDrafts, canDraftActions, prepareActionInput, structuredCandidate, validDate, MAX_DRAFTS };
+module.exports = { spokenAmount, decodeDrafts, requestDrafts, canDraftActions, prepareActionInput, structuredCandidate, validDate, MAX_DRAFTS };
