@@ -1,0 +1,18 @@
+name: Run approved releases for verified revision
+on:
+  push:
+    branches: [checks/phone-desktop-6e22032]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "6e22032bd1f5c8a3101e3030696a49fe989bc4cb"
+          gh workflow run publish-verified-client.yml --ref main -f target=desktop -f run_id=49473043283 -f verified_hashes='6eb27a9aa87c61a8b233f4d9de080354636a51c70a90608357d2031e56f09142 852eda69258ab705e80d4c21295e480b3e8fcebabe018c091b59cb443fc9e8e3' -f release_notes='רישום פעולות בטלפון 077-229-3354 למורשי הוספת פעולות ב־AI. הקוד נדרש רק בחיבור הראשון. אומרים את הקטגוריה בהקלטה. פעולות שנשמרו מופיעות בשקט במרכז ההודעות עם קישור, ופרטים חסרים שנשלחו להשלמה יופיעו גם בהתראה.' -f release_notes_en='Pair your phone once from AI actions and call 077-229-3354. Say the category while recording. Saved items have a silent link in the message center. Incomplete items sent for review also show a pop-up.'
