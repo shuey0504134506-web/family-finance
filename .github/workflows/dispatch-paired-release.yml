@@ -1,0 +1,19 @@
+name: Run approved releases for verified revision
+on:
+  push:
+    branches: [checks/publish-phone-goods]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "c81e8396bd1ab30fd4510e6a597a1f67ceb7918f"
+          gh workflow run publish-verified-client.yml --ref main -f target=android -f run_id=49655122346 -f verified_hashes='b93ba6235d1dc3cfabc967eb94f28e88f2b28a0669eda370c53f7897dab3d836' -f release_notes='שני מסכים נפרדים להוספה באפליקציה ובטלפון, חיבור מספרים נוספים לאותו חשבון וניתוק נפרד לכל מספר. הקו הטלפוני מפריד הוצאות, חובות כספיים וחובות מצרכים, משימות ופריטי קניות באותה הקלטה. אפשר להשתמש באמצעי התשלום שהוגדר למשק הבית. אמצעי שנאמר במפורש מקבל עדיפות.' -f release_notes_en='Separate app and phone screens. Connect and disconnect multiple numbers independently. Record expenses, cash debts, borrowed items, tasks and separate shopping items in one call. Spoken payment methods take precedence over household defaults.'
+          gh workflow run publish-verified-client.yml --ref main -f target=desktop -f run_id=49655127926 -f verified_hashes='64921b639b6bcf33e7fa96679d25ab03629d34089189540a224b732ce45fe150 4f61eae2a8287b8a1a07cf2d17a44e73c2a53fba94bfbba441e35f5ea6c717b6' -f release_notes='שני מסכים נפרדים להוספה באפליקציה ובטלפון, חיבור מספרים נוספים לאותו חשבון וניתוק נפרד לכל מספר. הקו הטלפוני מפריד הוצאות, חובות כספיים וחובות מצרכים, משימות ופריטי קניות באותה הקלטה. אפשר להשתמש באמצעי התשלום שהוגדר למשק הבית. אמצעי שנאמר במפורש מקבל עדיפות.' -f release_notes_en='Separate app and phone screens. Connect and disconnect multiple numbers independently. Record expenses, cash debts, borrowed items, tasks and separate shopping items in one call. Spoken payment methods take precedence over household defaults.'
