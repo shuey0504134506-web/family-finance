@@ -1,0 +1,69 @@
+name: Verify live aiAsk and publish scanned PR 59 Hosting
+on:
+  push:
+    branches: [checks/pr59-verify-ai-publish-hosting]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hosting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b870758d1eb1e5628d891f5f385be7c841f37e62
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49658888238
+          name: pr59-verified-candidates
+          path: ${{ runner.temp }}/verified
+      - name: Verify authentication on the successfully updated aiAsk and match scanned archives
+        env:
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 'HEAD^{tree}')" = "0d6418d09b6e0ec7bdee33274847d5bee8d4f887"
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          status=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/ai-auth.json" -w '%{http_code}' -H 'Content-Type: application/json' --data '{"data":{}}' "https://europe-west1-$PROJECT_ID.cloudfunctions.net/aiAsk")
+          echo "Unauthenticated response: HTTP $status"
+          test "$status" = "401"
+          jq -e '.error.status == "UNAUTHENTICATED"' "$RUNNER_TEMP/ai-auth.json"
+          (
+            cd "$RUNNER_TEMP/verified"
+            printf '%s  %s\n' '82600eaab03fedb197efe912c4046cb5033f2ce6d8ae5e38d528c2e485cc0dfc' firebase-site.tgz '45226ce1c0c07bc4326e8f23ae0923b6a68c8127ff11859d2e0e43abe2a35786' pages-site.tgz | sha256sum -c
+          )
+          mkdir -p "$RUNNER_TEMP/pages"
+          tar -xzf "$RUNNER_TEMP/verified/firebase-site.tgz"
+          tar -xzf "$RUNNER_TEMP/verified/pages-site.tgz" -C "$RUNNER_TEMP/pages"
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+      - name: Publish exact scanned Firebase files and verify both live sites
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$PROJECT_ID" = "family-finance-b29f5"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf %s "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset KEY
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --project "$PROJECT_ID" --only hosting --non-interactive
+          verify_index() {
+            for i in {1..12}; do
+              if curl -fsS "$1/?v=$GITHUB_RUN_ID" | cmp - "$2"; then
+                sha256sum "$2"
+                return
+              fi
+              sleep 5
+            done
+            return 1
+          }
+          verify_index "https://$PROJECT_ID.web.app" dist/index.html
+          verify_index 'https://shuey0504134506-web.github.io/family-finance' "$RUNNER_TEMP/pages/dist/index.html"
