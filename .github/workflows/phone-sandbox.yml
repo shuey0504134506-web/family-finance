@@ -1,7 +1,7 @@
 name: Phone integration and server package
 on:
   push:
-    branches: [feat/yemot-voice-pilot]
+    branches: [checks/voice-menu-spacing]
     paths: ['.github/workflows/phone-sandbox.yml','functions/phone/**','pilot/**']
 permissions:
   contents: read
@@ -70,6 +70,12 @@ jobs:
             assert.equal((await db.collection('users/fictional/notificationEvents').get()).docs.filter(d=>d.data().popup).length,0);
             const rows=await db.collection('users/fictional/householdTransactions').get();
             assert.equal(rows.size,2);assert.equal(rows.docs.reduce((n,d)=>n+d.data().amountAgorot,0),26500);
+            speech='הוצאתי 20 שקל במכולת במזומן קטגוריה מזון ושילמתי 30 שקל במאפייה באשראי קטגוריה מזון';
+            const third=data=>call({ApiCallId:'three',...data});
+            await third({});await third({agree:'1'});
+            assert.match(await third({clip1:'ok'}),/פעולה 2/);
+            await Promise.all([third({choice1:'1'}),third({choice1:'1'})]);
+            assert.equal((await db.collection('users/fictional/householdTransactions').get()).size,4);
           }
           run().then(()=>process.exit(0),e=>{console.error(e);process.exit(1)});
           TEST
