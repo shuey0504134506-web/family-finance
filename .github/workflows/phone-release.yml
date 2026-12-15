@@ -8,26 +8,26 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: github.event.head_commit.message == 'Release verified phone handlers 49422881395'
+    if: github.event.head_commit.message == 'Release verified phone handlers 49472139026'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 1917d8e3b9cc0dcb8dd6832acf944f74c38c483c
+          ref: 9c920c6f56a8ba52502015c0090a754f485e3106
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49422881395
+          run-id: 49472139026
           name: phone-backend
           path: ${{ runner.temp }}
       - name: Verify scanned files against source
         run: |
-          echo "f168a4c4801093016f9277a352df3b91da5059c07b40b7686da9f02fd5a5c514  $RUNNER_TEMP/phone.tgz" | sha256sum --check
+          echo "749117e0546235ad1e485bdb8e8600e4d1202d86dde2d59e0590cd458b647fde  $RUNNER_TEMP/phone.tgz" | sha256sum --check
           mkdir "$RUNNER_TEMP/verified"
           tar -xzf "$RUNNER_TEMP/phone.tgz" -C "$RUNNER_TEMP/verified"
           diff -rq functions "$RUNNER_TEMP/verified/functions"
