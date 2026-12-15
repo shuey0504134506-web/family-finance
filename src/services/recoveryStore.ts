@@ -1,7 +1,7 @@
 import { isLocalAccount } from './localAccount';
-import { collection, doc, getDoc, getDocFromServer, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, runTransaction, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
-import { unwrapRecovery, wrapRecovery, type RecoveryBox } from '../domain/recoverySession';
+import { rewrapRecoveryBoxes, unwrapRecovery, wrapRecovery, type RecoveryBox } from '../domain/recoverySession';
 import { isSharedDevice } from './devicePrivacy';
 
 function check(uid: string) {
@@ -52,4 +52,43 @@ export async function listRecovery(uid: string) {
   const docs = await getDocs(collection(db, 'users', uid, 'backupSecrets'));
   check(uid);
   return docs.docs.map(d => ({ id: d.id, box: d.data() as RecoveryBox })).sort((a,b) => b.box.createdAt - a.box.createdAt);
+}
+
+/** Read and encrypt replacements before changing auth. Persist only after auth succeeds. */
+export async function prepareRecoveryPasswordChange(uid: string, currentPassword: string, newPassword: string, local: boolean) {
+  const snapshot = await (local ? getDocs : getDocsFromServer)(collection(db, 'users', uid, 'backupSecrets'));
+  if (!local && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) throw Error('Unconfirmed recovery records');
+  const rows = await rewrapRecoveryBoxes(uid, currentPassword, newPassword,
+    snapshot.docs.map(d => ({ id: d.id, box: d.data() as RecoveryBox })));
+  return async () => {
+    let incomplete = false;
+    // Limit each Firestore transaction and read before writing. A concurrent
+    // deletion or replacement must win over a stale password-change snapshot.
+    for (let start = 0; start < rows.length; start += 100) {
+      const group = rows.slice(start, start + 100);
+      try {
+        const updated = await runTransaction(db, async transaction => {
+          if (auth.currentUser?.uid !== uid) throw Error('Account changed');
+          const entries = await Promise.all(group.map(async row => ({
+            row, snapshot: await transaction.get(doc(db, 'users', uid, 'backupSecrets', row.id)),
+          })));
+          let count = 0;
+          for (const { row, snapshot } of entries) {
+            const existing = snapshot.data();
+            if (!existing) { count++; continue; }
+            if (row.replacement && existing.iv === row.box.iv && existing.ciphertext === row.box.ciphertext
+              && existing.createdAt === row.box.createdAt) {
+              transaction.set(snapshot.ref, row.replacement);
+              count++;
+            }
+          }
+          return count;
+        });
+        incomplete ||= updated !== group.length;
+      } catch {
+        incomplete = true;
+      }
+    }
+    return !incomplete;
+  };
 }

@@ -99,7 +99,8 @@ export function AiActionPage(){
   const location=useLocation();
   const navigate=useNavigate();
   const back=()=>{
-    if((location.state as {fromAiActionHome?: boolean}|null)?.fromAiActionHome) navigate(-1);
+    const origin = location.state as { fromAiActionHome?: boolean; fromAiActionMenu?: boolean } | null;
+    if(origin?.fromAiActionHome || origin?.fromAiActionMenu) navigate(-1);
     else navigate(`/${space.key}`,{replace:true});
   };
   if(!AI_SUPPORTED||!allowed||loading){

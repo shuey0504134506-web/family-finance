@@ -177,9 +177,9 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
 
   const ask = (raw: string) => {
     const q = raw.trim();
-    if (!q || busy || !readReviewConsent(user.uid) || (calculateQuestion(q, getLang()) === null && (!data.ready || data.error || (quota !== null && quota.remaining <= 0)))) return;
+    if (!q || busy || !readReviewConsent(user.uid) || (calculateQuestion(q, getLang()) === null && (!data.ready || data.error))) return;
     setDraft("");
-    askInSession(user.uid, q, data.build, { saved }, { deep, lang: getLang(), remoteConsent: consent });
+    askInSession(user.uid, q, data.build, { saved, merchantAnswer: data.merchantAnswer }, { deep, lang: getLang(), remoteConsent: consent });
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -240,7 +240,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
         )}
 
         {messages.length === 0 && !busy && consent && (
-          <section className="ai-welcome"><h2>שלום{profile.firstName ? `, ${profile.firstName}` : ""}</h2><p>{address.question}</p><div className="ai-welcome-prompt">{suggestion && <button type="button" className="ai-welcome-suggestion" disabled={!canAsk || exhausted || typed !== suggestion} onFocus={() => setSuggestionFocused(true)} onBlur={() => setSuggestionFocused(false)} onClick={() => ask(suggestion)} aria-label={suggestion}><span aria-hidden="true">{typed}{typed !== suggestion && <span className="ai-type-cursor">|</span>}</span>{typed === suggestion && <small className="ai-suggestion-hint">{address.hint}</small>}</button>}</div></section>
+          <section className="ai-welcome"><h2>שלום{profile.firstName ? `, ${profile.firstName}` : ""}</h2><p>{address.question}</p><div className="ai-welcome-prompt">{suggestion && <button type="button" className="ai-welcome-suggestion" disabled={!canAsk || typed !== suggestion} onFocus={() => setSuggestionFocused(true)} onBlur={() => setSuggestionFocused(false)} onClick={() => ask(suggestion)} aria-label={suggestion}><span aria-hidden="true">{typed}{typed !== suggestion && <span className="ai-type-cursor">|</span>}</span>{typed === suggestion && <small className="ai-suggestion-hint">{address.hint}</small>}</button>}</div></section>
         )}
         {error && (
           <div className="card error-card" role="alert">
@@ -304,7 +304,7 @@ export function AiReviewScreen({ initialHistory = false }: { initialHistory?: bo
               <option value="normal">חשיבה רגילה</option><option value="deep">חשיבה מעמיקה</option>
             </select>
             </div>
-            <button type="submit" className="btn btn-primary ai-send" aria-label="שליחה" disabled={(!canCalculate && (!canAsk || exhausted)) || !draft.trim()}><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+            <button type="submit" className="btn btn-primary ai-send" aria-label="שליחה" disabled={(!canCalculate && !canAsk) || !draft.trim()}><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
           </div>
           {(!data.ready || exhausted || data.error) && <p className="muted small" role="status">{data.error ? "טעינת הנתונים נכשלה" : exhausted ? "המכסה היומית נגמרה" : "טוען נתונים…"}</p>}
         </form>

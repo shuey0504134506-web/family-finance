@@ -124,6 +124,7 @@ export function openChat(uid: string, chat: AiChat): void {
 
 export interface AskContext {
   saved: readonly AiChat[];
+  merchantAnswer?: (question: string, history: readonly AiMessage[], lang: string) => string | null;
 }
 
 export function askInSession(
@@ -165,9 +166,10 @@ export function askInSession(
     try {
       validateConsent();
       const arithmetic = calculateQuestion(q, options.lang);
-      const summary = arithmetic === null ? build(retrievalQuestion(q, before)) : null;
-      const local = arithmetic ?? exactReview(summary, q, options.lang);
-      const result = local !== null ? { answer: local, title: before.length === 0 ? (arithmetic === null ? (options.lang === 'en' ? 'Monthly summary' : 'סיכום חודשי') : options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, summary, before, {
+      const merchant = arithmetic === null ? ctx.merchantAnswer?.(q, before, options.lang ?? "he") : null;
+      const summary = arithmetic === null && merchant == null ? build(retrievalQuestion(q, before)) : null;
+      const local = arithmetic ?? merchant ?? exactReview(summary, q, options.lang);
+      const result = local !== null ? { answer: local, title: before.length === 0 && merchant == null ? (arithmetic === null ? (options.lang === 'en' ? 'Monthly summary' : 'סיכום חודשי') : options.lang === 'en' ? 'Calculation' : 'חישוב') : undefined, remaining: s.quota?.remaining, limit: s.quota?.limit } : await askAi(q, summary, before, {
         ...options,
         generateTitle: before.length === 0,
         validateConsent,

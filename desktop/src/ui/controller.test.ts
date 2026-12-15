@@ -5,6 +5,7 @@ import { auth_probe } from './probe';
 import { Controller } from './controller';
 import { createProfile } from './createRecords';
 import { verifyAdminEmail } from '../shims/auth';
+import { readRecovery, saveRecovery } from '../../../src/services/recoveryStore';
 import { changePassword, deleteAccountAndData } from '../../../src/services/accountService';
 import { deleteBusinessAndData } from '../../../src/services/businessService';
 
@@ -190,7 +191,7 @@ describe('Controller', () => {
     }
   });
 
-  it('changes the local vault password from settings while offline', async () => {
+  it('changes the local vault password and keeps backup recovery available after signing in again', async () => {
     const { c, cloud } = make(undefined, false);
     const cloudChangePassword = vi.spyOn(cloud, 'changePassword');
     const oldPassword = 'offline-password-123';
@@ -200,15 +201,20 @@ describe('Controller', () => {
     const user = auth_probe.user()!;
     const path = `users/${user.uid}/householdTransactions/test`;
     c.db!.set(path, { amount: 5 });
+    const salt = btoa('synthetic-salt01');
+    const backupPassword = 'synthetic-backup-password';
     vi.stubGlobal('navigator', { onLine: false });
     try {
+      await saveRecovery(user.uid, salt, backupPassword);
       await expect(changePassword(user, 'wrong-password', newPassword)).rejects.toMatchObject({ code: 'auth/invalid-credential' });
-      await changePassword(user, oldPassword, newPassword);
+      await expect(readRecovery(user.uid, salt)).resolves.toBe(backupPassword);
+      await expect(changePassword(user, oldPassword, newPassword)).resolves.toBe(true);
       expect(cloudChangePassword).not.toHaveBeenCalled();
       await c.logout();
       await expect(c.unlock(local.meta.id, oldPassword)).rejects.toThrow();
       await c.unlock(local.meta.id, newPassword);
       expect(c.db!.get(path)?.data.amount).toBe(5);
+      await expect(readRecovery(user.uid, salt)).resolves.toBe(backupPassword);
     } finally {
       vi.unstubAllGlobals();
       await c.logout();
