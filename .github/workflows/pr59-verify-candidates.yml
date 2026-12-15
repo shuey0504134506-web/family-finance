@@ -1,0 +1,62 @@
+name: Verify PR 59 web and backend candidates
+on:
+  push:
+    branches: [checks/pr59-web-backend]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      VITE_PRIVACY_CONTACT_EMAIL: ${{ secrets.VITE_PRIVACY_CONTACT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4aefa2b277d63f948da25092dd62f669de63b29e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify frozen source and runtime dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4aefa2b277d63f948da25092dd62f669de63b29e"
+          test "$VITE_FIREBASE_PROJECT_ID" = "family-finance-b29f5"
+          test -n "$VITE_FIREBASE_API_KEY"
+          npm ci
+          npm ci --prefix functions --omit=dev --ignore-scripts
+          npm audit --omit=dev --audit-level=high
+          npm audit --prefix functions --omit=dev --audit-level=high
+          npm audit --prefix desktop --omit=dev --audit-level=high
+          node --check functions/index.js
+          node --test functions/ai/*.test.cjs functions/ai/*.test.mjs
+      - name: Build private candidates and scan them
+        run: |
+          set -euo pipefail
+          npm run lint
+          npm run test
+          VITE_BASE_PATH=/ npm run build
+          mkdir "$RUNNER_TEMP/verified"
+          tar -czf "$RUNNER_TEMP/verified/firebase-site.tgz" dist
+          VITE_BASE_PATH=/${GITHUB_REPOSITORY#*/}/ npm run build
+          tar -czf "$RUNNER_TEMP/verified/pages-site.tgz" dist
+          tar --exclude=node_modules -czf "$RUNNER_TEMP/verified/backend.tgz" functions
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan --version
+          clamscan -r --infected "$RUNNER_TEMP/verified"
+          (cd "$RUNNER_TEMP/verified" && sha256sum *.tgz | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr59-verified-candidates
+          path: ${{ runner.temp }}/verified/*
+          retention-days: 5
