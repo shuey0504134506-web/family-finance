@@ -1,3 +1,4 @@
+import { PhoneCorrection, type PhoneDraft } from '../transactions/PhoneExpense';
 import { privateStorage } from '../../services/devicePrivacy';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { collection, doc, setDoc } from 'firebase/firestore';
@@ -33,6 +34,7 @@ interface Notice {
   admin?: boolean;
   reply?: boolean;
   popup?: boolean;
+  phoneDraft?: PhoneDraft;
   reminderKey?: string;
   update?: UpdateInfo;
 }
@@ -150,7 +152,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     date: deferredUpdate.date,
     update: deferredUpdate.info,
   }] : [];
-  const items = [...systemItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => now - n.date < 30 * DAY)]
+  const items = [...systemItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => n.phoneDraft || now - n.date < 30 * DAY)]
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}
@@ -190,7 +192,22 @@ function NotificationReply({ notice, uid, email }: { notice: Notice; uid: string
 
 function NotificationPopup({ uid, email, now }: { now: number; uid: string; email: string | null }) {
   const { items, flags, mark } = useContext(Context);
-  const { pathname } = useLocation();
+  const { pathname,hash } = useLocation();
+  useEffect(()=>{
+    if(!/^#(shopping-|task-|debt-)tel_[a-f0-9]{32}$/.test(hash))return;
+    const reveal=()=>{
+      const node=document.getElementById(hash.slice(1));
+      if(!node)return false;
+      node.scrollIntoView({block:'center'});
+      node.animate?.([{outline:'2px solid currentColor'},{outline:'2px solid transparent'}],{duration:2400});
+      return true;
+    };
+    if(reveal())return;
+    const obs=new MutationObserver(()=>{if(reveal())obs.disconnect();});
+    obs.observe(document.body,{subtree:true,childList:true});
+    const timer=setTimeout(()=>obs.disconnect(),10000);
+    return ()=>{clearTimeout(timer);obs.disconnect();};
+  },[pathname,hash]);
   const [, refresh] = useState(0);
   let seen: string | null = null;
   try { seen = privateStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
@@ -201,9 +218,10 @@ function NotificationPopup({ uid, email, now }: { now: number; uid: string; emai
     if (!next) return;
     mark(next.id, 'shown');
   }
-  return <NotificationDialog key={next.id} title={next.title} onClose={close}
+  return <NotificationDialog key={next.id} title={next.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):next.title} onClose={close}
     uid={uid} ids={[next.reminderKey ?? next.id]} onLater={() => refresh(n => n + 1)}>
       <p className="notification-body">{next.body}</p>
+      {next.phoneDraft && <Link className="btn btn-primary" to={"/notifications#"+next.id} onClick={close}>השלמת הפעולה</Link>}
       {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
       {next.to && <Link className="btn btn-primary" to={next.to} onClick={close}>פתיחה</Link>}
   </NotificationDialog>;
@@ -220,8 +238,11 @@ function NotificationUpdate({ info, onStart }: { info: UpdateInfo; onStart: () =
 export function NotificationsScreen() {
   const { items, flags, mark } = useContext(Context);
   const { user } = useReadyAuth();
+  const {hash}=useLocation();
   const [filter, setFilter] = useState('all');
   const visible = items.filter(n => filter === 'all' || (filter === 'admin' ? n.admin : !n.admin));
+  const focus=items.find(n=>n.phoneDraft&&hash==="#"+n.id)?.id;
+  useEffect(()=>{if(focus)document.getElementById(focus)?.scrollIntoView();},[focus]);
   return <div className="app-shell">
     <ScreenHeader title="התראות והודעות" />
     <main className="content stack">
@@ -229,15 +250,16 @@ export function NotificationsScreen() {
         <option value="all">הכול</option><option value="system">מערכת</option><option value="admin">מנהל</option>
       </select>
       {!visible.length && <p className="muted">אין התראות להצגה.</p>}
-      {visible.map(n => <article className="card stack" key={n.id}>
-        <h2 className="card-title">{n.title}</h2>
+      {visible.map(n => <article className="card stack" id={n.id} key={n.id}>
+        <h2 className="card-title">{n.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):n.title}</h2>
         <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
+        {n.phoneDraft&&<PhoneCorrection uid={user.uid} id={n.id} draft={n.phoneDraft}/>}
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}
         {n.to && <Link to={n.to} onClick={() => mark(n.id, 'read')}>פתיחה</Link>}
         {n.reply && <details><summary>השב</summary><NotificationReply uid={user.uid} email={user.email} notice={n} /></details>}
         <div className="form-actions">
           {!flags[n.id]?.read && <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'read')}>סימון כנקראה</button>}
-          <button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'hidden')}>הסרה</button>
+          {!n.phoneDraft&&<button type="button" className="btn btn-secondary" onClick={() => mark(n.id, 'hidden')}>הסרה</button>}
         </div>
       </article>)}
     </main>

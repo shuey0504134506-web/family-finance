@@ -80,7 +80,7 @@ export function LoginScreen() {
     <AuthShell>
       <div className="auth-column">
         <header className="auth-header">
-          <h1>{remembered ? `שלום ${remembered.firstName}` : 'כניסה לחשבון'}</h1>
+          <h1>{import.meta.env.VITE_PHONE_ENTRY==='true' ? 'רישום הוצאה בטלפון' : remembered ? `שלום ${remembered.firstName}` : 'כניסה לחשבון'}</h1>
           {remembered ? (
             <p className="muted" dir="ltr">
               {remembered.email}

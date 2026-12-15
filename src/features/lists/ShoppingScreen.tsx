@@ -69,7 +69,7 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
         ) : (
           <ul className="task-list" aria-label="לקנות">
             {toBuy.map((item) => (
-              <li key={item.id} className="task-row">
+              <li id={`shopping-${item.id}`} key={item.id} className="task-row">
                 <span className="task-main task-title">{item.name}</span>
                 <button type="button" className="btn btn-secondary btn-small" onClick={() => toggle(item)}>
                   נקנה
@@ -84,7 +84,7 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
             <h2 className="section-title">נקנו ({bought.length})</h2>
             <ul className="task-list" aria-label="נקנו">
               {bought.map((item) => (
-                <li key={item.id} className="task-row is-done">
+                <li id={`shopping-${item.id}`} key={item.id} className="task-row is-done">
                   <span className="task-main task-title">{item.name}</span>
                   <button type="button" className="btn btn-secondary btn-small" onClick={() => toggle(item)}>
                     החזרה

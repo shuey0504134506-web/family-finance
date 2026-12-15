@@ -1,3 +1,5 @@
+import {useAiActionAccess} from '../../services/aiService';
+import { PhoneSettings } from '../transactions/PhoneExpense';
 import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
 import { usePrivacyLabel } from '../privacy/privacyLabel';
@@ -30,6 +32,7 @@ export function SettingsScreen() {
   }, []);
   const privacyLabel = usePrivacyLabel();
   const { user } = useReadyAuth();
+  const phoneAllowed=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
   const [pending, setPending] = useState(0);
   const [unanswered, setUnanswered] = useState(0);
   const [newAccounts, setNewAccounts] = useState(0);
@@ -62,6 +65,12 @@ export function SettingsScreen() {
           <SectionItem id="account" title="פרטי חשבון">
             <AccountSection />
           </SectionItem>
+
+          {phoneAllowed && (
+            <SectionItem id="phone" title="רישום פעולות בטלפון">
+              <PhoneSettings key={user.uid} uid={user.uid} />
+            </SectionItem>
+          )}
 
           <SectionItem id="mode" title="ייעוד האפליקציה">
             <PurposeSection />

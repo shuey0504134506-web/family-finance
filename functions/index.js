@@ -679,12 +679,14 @@ exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '
   return { drafts, unresolved:best.result.unresolved.map(s => s.text), provider:best.candidate.provider, model:best.candidate.model, remaining:quota.remaining };
 });
 
-exports.aiTranscribeAction = onCall({region:REGION,timeoutSeconds:60,maxInstances:5},async request=>{
+exports.aiTranscribeAction = onCall({region:REGION,timeoutSeconds:60,maxInstances:5},request=>transcribeAction(request,false));
+Object.assign(exports,require('./phone/bridge')({region:REGION,transcribe:transcribeAction}));
+async function transcribeAction(request,internalWav){
   const uid = await requireAiAccount(request);
   const [access,cfg]=await Promise.all([getFirestore().collection('aiAccess').doc(uid).get(),aiConfig()]);
   if(!canDraftActions(access.data(),cfg))throw new HttpsError('permission-denied','אין לך גישה ליצירת פעולות באמצעות AI.');
   const {audio,mime,lang,consent}=request.data??{};
-  if(consent!==true||typeof audio!=='string'||audio.length>1600000||! /^[A-Za-z0-9+/]+={0,2}$/.test(audio)||!['audio/webm','audio/mp4','audio/ogg'].includes(mime))throw new HttpsError('invalid-argument','ההקלטה אינה תקינה.');
+  if(consent!==true||typeof audio!=='string'||audio.length>1600000||! /^[A-Za-z0-9+/]+={0,2}$/.test(audio)||!(internalWav ? mime==='audio/wav' : ['audio/webm','audio/mp4','audio/ogg'].includes(mime)))throw new HttpsError('invalid-argument','ההקלטה אינה תקינה.');
   const {candidatesFor}=require('./ai/routing');
   const groq=candidatesFor(cfg,true,4).find(c=>c.provider==='groq');
   if(!groq)throw new HttpsError('unavailable','נדרש ספק Groq פעיל להקלטה.');
@@ -707,7 +709,7 @@ exports.aiTranscribeAction = onCall({region:REGION,timeoutSeconds:60,maxInstance
   await attempt.report(Boolean(text), 0, status);
   if (!text) throw new HttpsError('unavailable', 'לא הצלחנו לתמלל את ההקלטה.');
   return { text };
-});
+}
 
 /** לוקח שאלה אחת מהמכסה היומית של המשתמש ושל כל המערכת. זורק resource-exhausted אם המכסה נגמרה. */
 async function takeAiQuota(uid, cfg) {

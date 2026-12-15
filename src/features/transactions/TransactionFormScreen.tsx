@@ -407,7 +407,7 @@ function TransactionForm({
     <div className={`app-shell scope-${scope}`}>
       <ScreenHeader title={`${title} · ${nameOf(space)}`} />
       <main className="content">
-        {!existing && AI_SUPPORTED && canUseAi && <button type="button" className="btn btn-secondary" disabled={categoriesLoading} onClick={()=>setAiOpen(true)}>✦ יצירת פעולות באמצעות AI</button>}
+        {!existing && AI_SUPPORTED && canUseAi && <button type="button" className="card ai-card" disabled={categoriesLoading} onClick={()=>setAiOpen(true)}><span className="ai-card-icon" aria-hidden="true">✦</span><span className="ai-card-text"><b>יצירת פעולות באמצעות AI</b></span></button>}
         {aiEditor}
         <form className="card form-card" onSubmit={onSubmit} noValidate>
           <Field

@@ -1,0 +1,34 @@
+name: Phone candidate verification
+on:
+  push:
+    branches: [feat/yemot-voice-pilot]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VITE_PHONE_PILOT: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: node --test pilot/*.test.cjs
+      - run: npm ci && npm ci --prefix functions --ignore-scripts
+      - run: npm run check
+      - run: npm run test:rules
+      - run: npm audit --prefix functions --omit=dev --audit-level=high
+      - run: tar -czf "$RUNNER_TEMP/phone.tgz" functions/index.js functions/phone functions/ai functions/package*.json dist && sha256sum "$RUNNER_TEMP/phone.tgz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-candidate
+          path: ${{ runner.temp }}/phone.tgz
+          retention-days: 1

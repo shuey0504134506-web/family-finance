@@ -1,3 +1,4 @@
+import {PhoneExpense} from './PhoneExpense';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { useState, useRef, useCallback, useEffect, useContext } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -50,7 +51,46 @@ export function AiActionEntryButton(){
   const openEntry=()=>wide
     ? navigate(`/${space.key}/ai-actions`,{state:{fromAiActionHome:true}})
     : setOpen(true);
-  return <><button type="button" className="btn btn-primary" disabled={loading} onClick={openEntry}>✦ יצירת פעולות באמצעות AI</button>{open&&<AiActionEntry key={user.uid} uid={user.uid} space={space} categories={categories} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)}/>}</>;
+  return <><button
+      type="button"
+      className="card ai-card"
+      disabled={loading}
+      onClick={openEntry}
+    >
+      <span className="ai-card-icon" aria-hidden="true">
+        <svg
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+          <path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
+        </svg>
+      </span>
+      <span className="ai-card-text">
+        <b>יצירת פעולות באמצעות AI</b>
+        <span>בקול, בהקלדה או בטלפון</span>
+      </span>
+      <span className="ai-card-chevron" aria-hidden="true">
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M9 5l7 7-7 7" />
+        </svg>
+      </span>
+    </button>{open&&<AiActionEntry key={user.uid} uid={user.uid} space={space} categories={categories} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)}/>}</>;
 }
 
 export function AiActionPage(){
@@ -278,6 +318,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       title={showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <ScrollArea ref={scroll} className={inline?'content ai-action-page-content':'ai-action-scroll'}>
     <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'}>
+    {!reviewing&&<PhoneExpense key={uid} uid={uid}/>}
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
