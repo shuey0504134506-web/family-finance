@@ -192,7 +192,22 @@ function NotificationReply({ notice, uid, email }: { notice: Notice; uid: string
 
 function NotificationPopup({ uid, email, now }: { now: number; uid: string; email: string | null }) {
   const { items, flags, mark } = useContext(Context);
-  const { pathname } = useLocation();
+  const { pathname,hash } = useLocation();
+  useEffect(()=>{
+    if(!/^#(shopping-|task-|debt-)tel_[a-f0-9]{32}$/.test(hash))return;
+    const reveal=()=>{
+      const node=document.getElementById(hash.slice(1));
+      if(!node)return false;
+      node.scrollIntoView({block:'center'});
+      node.animate?.([{outline:'2px solid currentColor'},{outline:'2px solid transparent'}],{duration:2400});
+      return true;
+    };
+    if(reveal())return;
+    const obs=new MutationObserver(()=>{if(reveal())obs.disconnect();});
+    obs.observe(document.body,{subtree:true,childList:true});
+    const timer=setTimeout(()=>obs.disconnect(),10000);
+    return ()=>{clearTimeout(timer);obs.disconnect();};
+  },[pathname,hash]);
   const [, refresh] = useState(0);
   let seen: string | null = null;
   try { seen = privateStorage.getItem('ff.notice.seen.' + uid); } catch { /* storage unavailable */ }
@@ -203,10 +218,10 @@ function NotificationPopup({ uid, email, now }: { now: number; uid: string; emai
     if (!next) return;
     mark(next.id, 'shown');
   }
-  return <NotificationDialog key={next.id} title={next.phoneDraft?tr('הוצאה מהטלפון ממתינה להשלמה'):next.title} onClose={close}
+  return <NotificationDialog key={next.id} title={next.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):next.title} onClose={close}
     uid={uid} ids={[next.reminderKey ?? next.id]} onLater={() => refresh(n => n + 1)}>
       <p className="notification-body">{next.body}</p>
-      {next.phoneDraft && <Link className="btn btn-primary" to={"/notifications#"+next.id} onClick={close}>השלמת ההוצאה</Link>}
+      {next.phoneDraft && <Link className="btn btn-primary" to={"/notifications#"+next.id} onClick={close}>השלמת הפעולה</Link>}
       {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
       {next.to && <Link className="btn btn-primary" to={next.to} onClick={close}>פתיחה</Link>}
   </NotificationDialog>;
@@ -236,7 +251,7 @@ export function NotificationsScreen() {
       </select>
       {!visible.length && <p className="muted">אין התראות להצגה.</p>}
       {visible.map(n => <article className="card stack" id={n.id} key={n.id}>
-        <h2 className="card-title">{n.phoneDraft?tr('הוצאה מהטלפון ממתינה להשלמה'):n.title}</h2>
+        <h2 className="card-title">{n.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):n.title}</h2>
         <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
         {n.phoneDraft&&<PhoneCorrection uid={user.uid} id={n.id} draft={n.phoneDraft}/>}
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}

@@ -248,7 +248,7 @@ function PhonePage(){
   return <div className="app-shell">
     <main className="content">
       <div className="card stack" style={{maxWidth:520,margin:'1rem auto'}}>
-        <h1 className="subhead">רישום הוצאה בטלפון</h1>
+        <h1 className="subhead">רישום פעולות בטלפון</h1>
         <PhoneAccess />
         <button className="btn btn-secondary" type="button" onClick={()=>void signOutUser()}>יציאה מהחשבון</button>
       </div>

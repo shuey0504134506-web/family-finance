@@ -1,3 +1,4 @@
+import {useLocation as useOrderLocation} from 'react-router-dom';
 import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -54,7 +55,8 @@ export function StandingOrdersScreen() {
   const { nameOf } = useSpaces();
   const { orders: all, loading, error } = useStandingOrders(user.uid);
   const orders = useMemo(() => all.filter((o) => inSpace(o, space)), [all, space]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const {hash}=useOrderLocation();
+  const [openId, setOpenId] = useState<string | null>(()=>/^#tel_[a-f0-9]{32}$/.test(hash)?hash.slice(1):null);
   useRevealOpen(openId);
   const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id));
 

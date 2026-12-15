@@ -22,7 +22,7 @@ async function download(file,token,send=fetch){
 
   return wav.toString('base64');
 }
-const {read,safe,payments}=require('./core');
+const {read,safe}=require('./core');
 const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');

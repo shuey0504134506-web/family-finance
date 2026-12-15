@@ -67,7 +67,7 @@ export function SettingsScreen() {
           </SectionItem>
 
           {phoneAllowed && (
-            <SectionItem id="phone" title="רישום הוצאה בטלפון">
+            <SectionItem id="phone" title="רישום פעולות בטלפון">
               <PhoneSettings key={user.uid} uid={user.uid} />
             </SectionItem>
           )}
