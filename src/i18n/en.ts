@@ -14,6 +14,8 @@ export const EN: Record<string, string> = {
   "ביטול הקוד": "Cancel code",
   "באמצעות האפליקציה": "Use the app",
   "באמצעות הטלפון": "Use the phone line",
+  "התאריך לא ברור. יש לבחור תאריך לפני השמירה.": "The date is unclear. Choose a date before saving.",
+  "אפשר לציין תאריך לכל פעולה, למשל אתמול, לפני שלושה ימים או בכ״ה בכסלו. בלי תאריך תירשם הפעולה להיום לפי שעון ישראל.": "Give each action its own date, such as yesterday, three days ago or 25 Kislev. If omitted, the date defaults to today in Israel.",
   "רישום פעולות בטלפון": "Record actions by phone",
   "אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.": "Consent to recording and generate a code. Call from your own phone with caller ID enabled and enter the code once.",
   "מקישים את הקוד רק פעם אחת. בשיחות הבאות מאותו מספר לא צריך קוד נוסף.": "Enter the code just once. Future calls from the same number do not require another code.",

@@ -109,12 +109,13 @@ export function PhoneExpense({uid}:{uid:string}) {
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
       <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
       <li>אמרו את שם הקטגוריה. אם לא ציינתם אמצעי תשלום, הקו ישתמש בברירת המחדל הרגילה שהגדרתם למשק הבית. אפשר לומר גם משימה להתקשר לבנק, חוב מצרכים לדוד שלוש ביצים, חוב כספי לדוד עשרה שקלים או תוסיף לרשימת קניות חלב, ביצים וגבינה.</li>
+      <li>אפשר לציין תאריך לכל פעולה, למשל אתמול, לפני שלושה ימים או בכ״ה בכסלו. בלי תאריך תירשם הפעולה להיום לפי שעון ישראל.</li>
       <li>הקשיבו לתמלול ולפירוט. הקישו 1 פעם אחת לאישור כל הפעולות, 2 להקלטה מחדש או 3 לביטול. אם חסרים פרטים, 1 ישמור את הפעולות המלאות וישלח רק את החסרות להשלמה במרכז ההודעות.</li>
     </ol>
   </div>;
 }
 
-export type PhoneDraft={kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
+export type PhoneDraft={datedTask?:boolean;kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
 export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:PhoneDraft}){
   const {categories}=useCategories(uid);
   const [data,set]=useState({kind:'expense',title:'',direction:'',...draft});
@@ -131,7 +132,13 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
     catch{report(true);wait(false);}
   }
   return <form className="stack" onSubmit={e=>{e.preventDefault();void resolve(false);}}>
-    <p>הפעולה עדיין לא נשמרה.</p><time>{draft.date}</time>
+    <p>הפעולה עדיין לא נשמרה.</p>
+    {(!list||(data.kind==='task'&&data.datedTask))&&<>
+      {!data.date&&<p role="status">התאריך לא ברור. יש לבחור תאריך לפני השמירה.</p>}
+      <label>{data.kind==='task'?'תאריך התזכורת':'תאריך'}
+        <input type="date" className="input" required value={data.date} onChange={e=>change('date',e.target.value)}/>
+      </label>
+    </>}
     <label>סוג פעולה<select className="input" value={data.kind} onChange={e=>set({...data,kind:e.target.value,categoryId:''})}>
       <option value="expense">הוצאה</option><option value="income">הכנסה</option><option value="debt">חוב כספי</option><option value="goods">מצרכים / חפצים</option><option value="standing">הוראת קבע</option><option value="task">משימה</option><option value="shopping">רשימת קניות</option>
     </select></label>

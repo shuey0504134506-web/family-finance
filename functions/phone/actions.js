@@ -33,7 +33,7 @@ function build(d,cat,id,time){
   if(!Object.hasOwn(titles,kind))fail();
   if(kind==='shopping'||kind==='task'){
     if(!valid(d.title,kind==='shopping'?120:200))return null;
-    return kind==='shopping'?{...common,name:d.title.trim(),bought:false}:{...common,title:d.title.trim(),done:false,remind:'none',remindDate:''};
+    return kind==='shopping'?{...common,name:d.title.trim(),bought:false}:{...common,title:d.title.trim(),done:false,remind:d.datedTask?'date':'none',remindDate:d.datedTask?d.date:''};
   }
   // Match GOODS_CATEGORY and GOODS_AGOROT in src/domain/debt.ts.
   if(kind==='goods'){
