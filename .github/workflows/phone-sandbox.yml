@@ -38,11 +38,11 @@ jobs:
           const cfg={uid:'fictional',phone:'0500000000',did:'0700000000',hook:'a'.repeat(64),token:'fake',live:true};
           cfg.initialized=true;
           const {phoneTicket,phoneExpense}=require('./phone/bridge')({region:'europe-west1',transcribe:async()=>({text:speech})});
-          let speech='הוצאתי 250 שקל ברמי לוי בדיירקט';
+          let speech='הוצאתי 250 שקל ברמי לוי בדיירקט קטגוריה מזון';
           async function run(){
             await db.doc('phoneConfig/paired').set(cfg);
             for(const [k,v] of Object.entries({'approvals/fictional':{status:'approved'},'aiAccess/fictional':{actionsEnabled:true},'aiConfig/main':{actionsEnabled:true},'users/fictional/categories/test':{name:'מזון',active:true,scope:'household',type:'expense'}}))await db.doc(k).set(v);
-            const {pin}=await phoneTicket.run({auth:{uid:cfg.uid},data:{categoryId:'test',consent:true,phone:cfg.phone}});
+            const {pin}=await phoneTicket.run({auth:{uid:cfg.uid},data:{consent:true}});
             global.fetch=async()=>{const wav=Buffer.alloc(75);wav.write('RIFF');wav.write('WAVE',8);return new Response(wav)};
             const call=async data=>{
               let out;
@@ -62,12 +62,12 @@ jobs:
             assert.match(await second({clip1:'ok'}),/להשלמה/);
             assert.match(await second({choice1:'1'}),/טיוטה/);
             const drafts=await db.collection('users/fictional/notificationEvents').get();
-            assert.equal(drafts.size,1);
-            const data={resolve:drafts.docs[0].id,categoryId:'test',counterparty:'מכולת',payment:'cash',amountText:'15'};
+            assert.equal(drafts.size,2);
+            const data={resolve:drafts.docs.find(d=>d.data().popup).id,categoryId:'test',counterparty:'מכולת',payment:'cash',amountText:'15'};
             const submit=()=>phoneTicket.run({auth:{uid:cfg.uid},data});
             const results=await Promise.allSettled([submit(),submit()]);
             assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
-            assert.equal((await db.collection('users/fictional/notificationEvents').get()).size,0);
+            assert.equal((await db.collection('users/fictional/notificationEvents').get()).docs.filter(d=>d.data().popup).length,0);
             const rows=await db.collection('users/fictional/householdTransactions').get();
             assert.equal(rows.size,2);assert.equal(rows.docs.reduce((n,d)=>n+d.data().amountAgorot,0),26500);
           }

@@ -12,14 +12,14 @@ Module._load=function(name,...args){
 const install=require('../functions/phone/bridge');
 Module._load=original;
 const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'a'.repeat(64)};
-function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט'){
+function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט קטגוריה מזון'){
 
   const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
-  db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,initialized:true})})}:path,collection:c=>({doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
+  db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,initialized:true})})}:path,collection:c=>({name:c,doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
     runTransaction:async fn=>{
       const path=r=>r.path||r;
-      return fn({get:async r=>({data:()=>structuredClone(records[path(r)])}),
+      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
     }};
@@ -48,11 +48,13 @@ test('dry run creates no ledger row',async()=>{
   assert.equal(rows().length,0);
 });
 test('confirmation writes exactly once in mock household',async()=>{
-  const {start,call,rows}=setup(true);
+  const {start,call,rows,records}=setup(true);
   assert.match(await start(),/250 שקלים ועוד 15 אגורות רמי לוי דיירקט/);
-  assert.match(await call({choice1:'1'}),/ההוצאה נשמרה/);
+  assert.match(await call({choice1:'1'}),/הפעולה נשמרה/);
   await call({choice1:'1'});
   assert.equal(rows().length,1);assert.equal(rows()[0][1].amountAgorot,25015);
+  const event=records['users/demo/notificationEvents/'+rows()[0][1].id];
+  assert.equal(event.popup,false);assert.equal(event.to,'/household/edit/'+rows()[0][1].id);
 });
 test('new recording ignores previous choice; cancel',async()=>{
   const {start,call,rows}=setup(true);
@@ -95,7 +97,7 @@ test('second user pairs independently and cannot overwrite first link',async()=>
  const {start,records,call,request}=setup(true);
  await start();
  for(const k of ['approvals/demo','aiAccess/demo','users/demo/categories/food'])records[k.replace('demo','other')]=records[k];
- await assert.rejects(request(enrollment,'other'));
+ 
  const ApiPhone='0501111111',ApiCallId='othercall',base={ApiPhone,ApiCallId};
  const {pin}=await request({...enrollment,phone:ApiPhone},'other');
  assert.match(await call({...base,pin}),/=agree/);
@@ -117,11 +119,31 @@ test('incomplete speech can be rerecorded without saving',async()=>{
  await start();assert.match(await call({choice1:'2'}),/=clip2/);
  await call({clip2:'ok'});await call({choice2:'3'});assert.ok(!Object.keys(records).some(k=>k.includes('/notificationEvents/')));
 });
-test('code bound to caller, retries limited, revocation checked on each call',async()=>{
+test('invalid code rejected, retries limited, revocation checked on each call',async()=>{
  const {request,call,records}=setup(true);const {pin}=await request(enrollment);
- assert.match(await call({pin,ApiPhone:'0502222222'}),/שגוי/);
- for(let i=0;i<5;i++)await call({pin:'00000000'});
+ assert.match(await call({pin:'0000000000',ApiPhone:'0502222222'}),/שגוי/);
+ for(let i=0;i<5;i++)await call({pin:'0000000000'});
  assert.match(await call({pin}),/רבע שעה/);
  const fresh=setup(true);await fresh.start();fresh.records['aiAccess/demo'].actionsEnabled=false;
  assert.match(await fresh.call({ApiCallId:'new'}),/לא ניתן/);
+});
+for(const [speech,col] of [['רשימת קניות חלב','shoppingItems'],['משימה להתקשר למנהל','tasks'],['אני חייב לדוד 80 שקל במזומן','debts'],['דוד חייב לי 120 שקל בהעברה','debts'],['הוראת קבע 50 שקל עבור חנות במזומן קטגוריה מזון','standingOrders']]){
+ test('voice write '+col+' '+speech,async()=>{
+ const {start,call,records}=setup(true,()=>{},speech);
+ assert.match(await start(),/לאישור אחת/);
+ assert.match(await call({choice1:'1'}),/נשמרה/);
+ const path=Object.keys(records).find(k=>k.startsWith('users/demo/'+col+'/'));
+ assert.ok(path);const event=records['users/demo/notificationEvents/'+path.split('/').pop()];
+ assert.equal(event.popup,false);assert.ok(event.to.endsWith(path.split('/').pop()));
+ });
+}
+test('spoken category is mandatory for immediate posting and never taken from enrollment',async()=>{
+ const {start,call,rows}=setup(true,()=>{},'הוצאתי 250 שקל ברמי לוי בדיירקט');
+ assert.match(await start(),/להשלמה/);await call({choice1:'1'});assert.equal(rows().length,0);
+});
+test('first caller consumes a code once only',async()=>{
+ const {request,call}=setup(true);
+ const {pin}=await request({consent:true});
+ assert.match(await call({pin}),/=agree/);
+ assert.match(await call({pin,ApiCallId:'another',ApiPhone:'0502222222'}),/שגוי/);
 });
