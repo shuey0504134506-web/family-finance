@@ -1,0 +1,21 @@
+name: Verify downloads from published phone client releases
+on:
+  push:
+    branches: [checks/verify-phone-client-releases]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for tag in android-v2.0.2 desktop-v2.0.2; do
+            gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets --jq '.isDraft,.isPrerelease,.assets[].url'
+            gh release download "$tag" -R "$GITHUB_REPOSITORY"
+          done
+          sha256sum *.apk *.exe
+          test "$(sha256sum *.apk *.exe | cut -d' ' -f1 | sort)" = "$(echo '3c9ea57d62d1b6e4861d010a8f97c203f701614c3f3e04b3d30d8766848678f2 6eb27a9aa87c61a8b233f4d9de080354636a51c70a90608357d2031e56f09142 852eda69258ab705e80d4c21295e480b3e8fcebabe018c091b59cb443fc9e8e3' | tr ' ' '\n' | sort)"
+          date -u
