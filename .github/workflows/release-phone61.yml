@@ -31,11 +31,6 @@ jobs:
           test -n "$KEY"
           umask 077
           printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
-      - name: Publish phoneTicket,functions:phoneExpense
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
-          PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only functions:phoneTicket,functions:phoneExpense --project "$PROJECT_ID" --non-interactive'
       - name: Publish hosting
         env:
           GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
