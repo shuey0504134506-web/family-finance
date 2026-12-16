@@ -20,7 +20,7 @@ jobs:
           node-version: 22
 
       - name: התקנת חבילות הפונקציות
-        run: npm install --prefix functions --omit=dev
+        run: npm ci --prefix functions --omit=dev
 
       - name: בדיקת תחביר של קוד הפונקציות
         run: node --check functions/index.js
@@ -31,6 +31,19 @@ jobs:
         run: |
           if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
           printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: Verify the personal AI vault and provision its key only on initial deployment
+        env:
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gcloud secrets describe AI_VAULT_KEY --project="$PROJECT_ID" >/dev/null; then
+            # create is exclusive. A failure to read an existing key must never rotate it.
+            openssl rand -base64 32 | gcloud secrets create AI_VAULT_KEY --project="$PROJECT_ID" --replication-policy=automatic --data-file=-
+          fi
+          test "$(gcloud secrets versions describe latest --secret=AI_VAULT_KEY --project="$PROJECT_ID" --format='value(state)')" = ENABLED
 
       - name: פריסה
         env:
