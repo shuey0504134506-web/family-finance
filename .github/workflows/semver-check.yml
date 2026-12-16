@@ -1,0 +1,53 @@
+name: Verify semver security update
+on:
+  push:
+    branches: [checks/semver-786-c81ef6]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c81ef6ef52dd79d2e73e5fb008c99f42b92fbe42
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix functions --ignore-scripts
+      - run: npm audit --prefix functions --omit=dev --audit-level=low
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: |
+          npm ls --prefix desktop semver --all
+          npm ls --prefix functions semver --all
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          for(const folder of ['functions','desktop','.']){
+            const lock=require('./'+folder+'/package-lock.json');
+            for(const [path,pkg] of Object.entries(lock.packages)){
+              if(path.endsWith('/semver')){
+                assert.ok(['5.7.3','6.3.2','7.8.6'].includes(pkg.version));
+                if(folder!=='.')assert.equal(require('./'+folder+'/'+path+'/package.json').version,pkg.version);
+              }
+            }
+          }
+          NODE
+      - run: node --test pilot/*.test.cjs functions/security.test.cjs functions/ai/*.test.cjs functions/ai/*.test.mjs
+      - run: npm ci
+      - run: npm --prefix desktop run typecheck
+      - run: npm --prefix desktop run test
+      - run: npm --prefix desktop run build
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan --infected -r --exclude-dir=node_modules functions
+          tar --exclude=node_modules -czf server.tgz functions firebase.json firestore.rules firestore.indexes.json
+          sha256sum server.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patched-server
+          path: server.tgz
+          retention-days: 1
