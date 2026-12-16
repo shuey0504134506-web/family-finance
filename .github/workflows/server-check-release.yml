@@ -1,0 +1,98 @@
+name: Deploy scanned semver patch
+on:
+  push:
+    branches: [release/server-semver-786-0f21117b]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: patched-server
+          run-id: 49919455930
+          github-token: ${{ github.token }}
+      - name: Check scanned SHA and installed dependency
+        run: |
+          echo "0313b64c5fdd0cad9f76a6b42c2058eaf98cea9f135d1d2a5948c65f12844bc7  server.tgz" | sha256sum --check
+          tar -xzf server.tgz
+          npm ci --prefix functions --ignore-scripts
+          npm audit --prefix functions --omit=dev --audit-level=low
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+          node <<'NODE'
+          const fs=require('node:fs');
+          const assert=require('node:assert/strict');
+          assert.equal(require('./functions/node_modules/semver/package.json').version,'7.8.6');
+          const names=Object.keys(require('./functions'));
+          assert.ok(names.includes('phoneExpense') && names.includes('phoneTicket') && names.includes('aiAsk'));
+          fs.writeFileSync('targets',names.map(n=>'functions:'+n).join(','));
+          NODE
+      - name: Configure temporary credentials
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          test -n "$KEY"
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+      - name: Deploy existing server functions
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          date +%s > start
+          set -o pipefail
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only "$(cat targets)" --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log" || grep -q "Functions successfully deployed but could not set up cleanup policy" "$RUNNER_TEMP/deploy.log"
+      - name: Verify active revisions
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          node <<'NODE'
+          const fs=require('node:fs');
+          const assert=require('node:assert/strict');
+          const {GoogleAuth}=require('./functions/node_modules/google-auth-library');
+          const auth=new GoogleAuth({scopes:['https://www.googleapis.com/auth/cloud-platform']});
+          async function verify(){
+            const client=await auth.getClient();
+            const url='https://cloudfunctions.googleapis.com/v2/projects/'+process.env.PROJECT_ID+'/locations/europe-west1/functions';
+            const {data}=await client.request({url,params:{pageSize:100}});
+            const start=Number(fs.readFileSync('start','utf8'))*1000;
+            for(const name of Object.keys(require('./functions'))){
+              const fn=data.functions.find(f=>f.name.endsWith('/'+name));
+              assert.equal(fn?.state,'ACTIVE',name);
+              assert.ok(Date.parse(fn.updateTime)>=start,name);
+              console.log(name,fn.state,fn.updateTime);
+            }
+          }
+          verify().catch(e=>{console.error('Verification failed',e.code||e.name,e.actual||'');process.exitCode=1});
+          NODE
+      - name: Publish Hosting and compare against scanned assets
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only hosting --project "$PROJECT_ID" --non-interactive
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+          const html = readFileSync('dist/index.html','utf8');
+          const assets = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g), m => m[1]);
+          assert.ok(assets.length);
+          for(const path of ['/index.html', ...assets]){
+            const response = await fetch('https://'+process.env.PROJECT_ID+'.web.app'+path+'?release=91911db2');
+            assert.equal(response.status,200);
+            const digest=hash(Buffer.from(await response.arrayBuffer()));
+            assert.equal(digest,hash(readFileSync('dist'+path)));
+            console.log(path,digest);
+          }
+          NODE
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
