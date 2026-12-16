@@ -31,7 +31,7 @@ class QuietServerHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def exercise(browser, origin, width, receipts):
+def exercise(browser, origin, width, receipts, standing):
     context = browser.new_context(
         viewport={"width": width, "height": 800},
         locale="he-IL",
@@ -118,6 +118,24 @@ def exercise(browser, origin, width, receipts):
             check_saved(EDITED)
             button("בחירה מהמכשיר").wait_for()
             assert thumb.count() == 0, "Explicitly removed receipt was not deleted"
+        if standing:
+            page.evaluate("location.hash='#/household'")
+            button("הוספת הוצאה").click()
+            amount.fill("45.67")
+            name.fill("PARITY-STANDING")
+            page.get_by_role("radio", name="מזון", exact=True).click()
+            button("פרטים נוספים").click()
+            page.get_by_role("checkbox", name="הוראת קבע:", exact=False).check()
+            button("שמירה").click()
+            button("הוספת הוצאה").wait_for()
+            page.evaluate("location.hash='#/household/standing'")
+            order = button("PARITY-STANDING · הוצאה")
+            order.wait_for()
+            assert order.count() == 1
+            order.click()
+            page.get_by_text("החיוב הבא: 17/01/2027", exact=False).wait_for()
+            page.get_by_text("1 פעולות נרשמו עד היום תחת ההוראה הזו", exact=True).wait_for()
+
         assert not errors, errors
         return result
     finally:
@@ -130,6 +148,7 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--chromium", help="Use this executable instead of Playwright's bundled Chromium")
     parser.add_argument("--receipts", action="store_true", help="Check receipt retention, fault, cancellation and removal")
+    parser.add_argument("--standing", action="store_true", help="Verify the first entry and next due date of a new standing order")
     args = parser.parse_args()
 
     servers = []
@@ -144,9 +163,11 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=args.chromium)
             for width in (240, 390, 1200):
-                old, new = (exercise(browser, f"http://127.0.0.1:{s.server_port}", width, args.receipts) for s in servers)
+                old, new = (exercise(browser, f"http://127.0.0.1:{s.server_port}", width, args.receipts, args.standing) for s in servers)
                 assert old == new, (width, old, new)
                 flow = "add, edit, cancel, receipt retention and removal" if args.receipts else "add, edit, and cancel"
+                if args.standing:
+                    flow += ", standing order"
                 print(f"{width}px: {flow} match the baseline", flush=True)
             browser.close()
     finally:

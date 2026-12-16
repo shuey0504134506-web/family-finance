@@ -88,3 +88,12 @@ an edit after a simulated read failure, and cancellation after pressing remove.
 The test also verifies that a confirmed removal deletes the image. This is a
 browser fixture result, not validation of Android camera, Windows file picker,
 or installed-app backup/restore.
+
+Fourth slice: the form's write queue is now a service independent of React.
+It queues a new standing order before the first expense and returns immediately
+for offline navigation. Editing an already-linked entry does not create a
+second order. Independent rejection notices remain unchanged. The writes can
+still succeed or fail separately; do not claim atomicity. Evaluate a Firestore
+batch only as a separate, explicitly tested behavior change on each platform.
+Browser comparison can opt into `--standing` to validate a single linked first
+entry and the next due date in the isolated fixture.

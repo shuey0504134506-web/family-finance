@@ -2,9 +2,9 @@ import { privateStorage } from '../../services/devicePrivacy';
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
 import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
-import { findSimilarAfter, orderFromTransaction } from '../../domain/standingOrder';
+import { findSimilarAfter } from '../../domain/standingOrder';
 import { useStandingOrders } from '../../hooks/useStandingOrders';
-import { linkTransactionsToOrder, loadTransactionsAfter, orderContinuingAfter, saveStandingOrder } from '../../services/standingOrderService';
+import { linkTransactionsToOrder, loadTransactionsAfter, orderContinuingAfter } from '../../services/standingOrderService';
 import { useTransactionAttachments } from './useTransactionAttachments';
 import { useCustomMethods } from '../../hooks/useCustomMethods';
 import { choiceKey, choiceText, choicesFor, validateCustomMethod, type PaymentChoice } from '../../domain/payment';
@@ -42,10 +42,8 @@ import {
 import { useCategories } from '../../hooks/useCategories';
 import { createCategory, deleteCategory, updateCategory } from '../../services/categoryService';
 import { newId } from '../../services/ids';
-import {
-  getTransaction,
-  saveTransaction,
-} from '../../services/transactionService';
+import { getTransaction } from '../../services/transactionService';
+import { queueTransactionFormSave } from '../../services/transactionFormSave';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useMonth } from '../month/MonthContext';
 import { useSpace } from '../spaces/SpaceRoute';
@@ -318,21 +316,9 @@ function TransactionForm({
       // אחסון חסום: רק הסדר לא ייזכר
     }
     submitted.current = true;
-    // הוראת קבע חדשה: נוצרת יחד עם הפעולה הראשונה שלה
-    const newOrder =
-      transaction.standingOrderId && !existing?.standingOrderId
-        ? orderFromTransaction(transaction, scope, { id: transaction.standingOrderId, now: Date.now(), today: todayIso() })
-        : null;
-    // לא ממתינים לשרת: בלי אינטרנט ההבטחה מתממשת רק בסנכרון. הפעולה נשמרת במכשיר
-    // ומופיעה מיד ברשימה כ"ממתין לסנכרון". אם השרת דוחה אותה, מציגים הודעה.
-    if (newOrder) {
-      saveStandingOrder(user.uid, newOrder).catch(() =>
-        reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.'),
-      );
-    }
-    saveTransaction(user.uid, scope, transaction).catch(() =>
-      reportFailure('לא הצלחנו לסנכרן פעולה אחרונה, והיא לא נשמרה בשרת. יש לבדוק ולהזין אותה שוב.'),
-    );
+    const newOrder = queueTransactionFormSave({
+      uid: user.uid, scope, transaction, existingOrderId: existing?.standingOrderId, reportFailure,
+    });
     receipts.queueSave();
     if (!newOrder) {
       leave(transaction.yearMonth);
