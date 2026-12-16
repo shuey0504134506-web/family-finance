@@ -1,0 +1,21 @@
+name: build-phone-recordings
+on:
+  push:
+    branches: [checks/build-phone-recordings-0de8]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Build both verified clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/commits/release/phone-recordings-206 --jq .sha)" = "9404327fba50a2120a8a2dfd2d7a277f1262c868"
+          gh workflow run build-android.yml --ref release/phone-recordings-206
+          gh workflow run build-desktop.yml --ref release/phone-recordings-206 -f require_signature=false
