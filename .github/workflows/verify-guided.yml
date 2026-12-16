@@ -1,0 +1,47 @@
+name: Verify guided phone and Hosting candidate
+on:
+  push:
+    branches: [checks/phone-61-d2a03cc6]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d2a03cc6a5a34691a7042e58349a28bd8c080450
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci --prefix functions --ignore-scripts
+      - run: node --test pilot/*.test.cjs functions/security.test.cjs functions/ai/*.test.cjs functions/ai/*.test.mjs
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --prefix functions --omit=dev --audit-level=high
+      - run: npm run build
+        env:
+          VITE_BASE_PATH: /
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_PHONE_PILOT: 'true'
+      - name: Scan release inputs and capture digest
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan --infected -r --exclude-dir=node_modules functions dist
+          tar --exclude=node_modules -czf phone61.tgz functions dist firebase.json firestore.rules firestore.indexes.json
+          sha256sum phone61.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone61
+          path: phone61.tgz
+          retention-days: 1
