@@ -6,7 +6,7 @@ export const EN: Record<string, string> = {
   "טוקנים שדווחו":"reported tokens",
   "אישור להפעלה זמנית": "Enable temporarily",
   "לא ניתן לבדוק את זמינות המנועים. נסו לפתוח את המסך מחדש.": "Could not check AI availability. Try reopening these settings.",
-  "הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. אפשר לחבר מספר טלפון גם כעת. הקלטות מהקו שדורשות תמלול ימתינו להשלמה ידנית בהתראות.": "Temporary use only. Keys stay in memory until you reload, close the tab or sign out. Keys are sent to the server with each request. You can still link a phone. Complete recordings that need transcription manually in Notifications.",
+  "הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. זמינות החיבור הטלפוני תלויה בהרשאות החשבון. אפשר לבדוק אותה תחת ״רישום פעולות בטלפון״. הקלטות מהקו שדורשות תמלול ימתינו להשלמה ידנית בהתראות.": "Temporary use only. Keys stay in memory until you reload, close the tab or sign out. Keys are sent to the server with each request. Phone pairing depends on your account permissions. Check phone entry in Settings. Complete recordings that need transcription manually in Notifications.",
   "צירוף קובץ · PDF, JPG או PNG עד 700 ק״ב": "Attach PDF, JPG or PNG up to 700 KB",
   "· הסרה": "· Remove",
   "בדקו את סוג הקובץ ואת הגודל שלו.": "Check the file type and size.",
