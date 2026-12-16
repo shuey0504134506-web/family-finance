@@ -10,11 +10,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0f21117b62e1a479be38192d23d8d2c1b75eef19
+          ref: ab783bfbe100c31012f04445de7c5ee41291fbca
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Verify menu and inquiry revision
+        run: |
+          test "$(git rev-parse HEAD)" = "ab783bfbe100c31012f04445de7c5ee41291fbca"
+          grep -F "parts.join('.t-')" functions/phone/guided.js
+          if grep -E 'pinPrompt|inquiryPin|הגדירו קוד בירור' functions/phone/bridge.js src/features/transactions/PhoneExpense.tsx; then exit 1; fi
+          grep -F 'ללא קוד נוסף' src/features/transactions/PhoneExpense.tsx
       - run: npm ci --prefix functions --ignore-scripts
       - run: npm audit --prefix functions --omit=dev --audit-level=low
       - run: npm ci --prefix desktop --ignore-scripts
