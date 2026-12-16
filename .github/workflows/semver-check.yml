@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 33335d58fdc3561bfef9ff380c4bbf889791cb7d
+          ref: 0f21117b62e1a479be38192d23d8d2c1b75eef19
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -35,6 +35,16 @@ jobs:
           NODE
       - run: node --test pilot/*.test.cjs functions/security.test.cjs functions/ai/*.test.cjs functions/ai/*.test.mjs
       - run: npm ci
+      - run: npm run build
+        env:
+          VITE_PHONE_PILOT: 'true'
+          VITE_BASE_PATH: /
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
       - run: npm --prefix desktop run typecheck
       - run: npm --prefix desktop run test
       - run: npm --prefix desktop run build
@@ -43,8 +53,8 @@ jobs:
           sudo apt-get install -y clamav
           sudo systemctl stop clamav-freshclam || true
           sudo freshclam || test -f /var/lib/clamav/daily.cvd
-          clamscan --infected -r --exclude-dir=node_modules functions
-          tar --exclude=node_modules -czf server.tgz functions firebase.json firestore.rules firestore.indexes.json
+          clamscan --infected -r --exclude-dir=node_modules functions dist
+          tar --exclude=node_modules -czf server.tgz dist functions firebase.json firestore.rules firestore.indexes.json
           sha256sum server.tgz
       - uses: actions/upload-artifact@v4
         with:
