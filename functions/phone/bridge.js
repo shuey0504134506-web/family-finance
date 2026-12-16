@@ -6,6 +6,7 @@ const {linesOf,linkedState,seal,display}=require('./lines');
 const {extract,prepare,preview}=require('./batch');
 const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
+const vaultEnabled=require('../ai/vault-mode');
 const guided=require('./guided');
 const {processJob}=require('./automatic');
 async function download(file,token,send=fetch){
@@ -46,7 +47,15 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
        (a.payment&&!(a.payment.dueAt>Date.now())))fail();
     if(!ai)return;
     const grant=await get('aiAccess/'+uid);
-    if(grant?.actionsEnabled!==true||grant.personal!==true||!grant.providers?.includes('groq'))fail();
+    if(grant?.actionsEnabled!==true)fail();
+    if(grant.personal===true){
+      if(!grant.providers?.includes('groq'))fail();
+    }else{
+      // Session-only deployments cannot store a key. Honor BOTH existing
+      // permissions and the original revocation epoch, only for guided IVR.
+      if(vaultEnabled||(await get('phoneConfig/paired'))?.guided===false||
+         (await get('aiConfig/main'))?.actionsEnabled!==true)fail();
+    }
     return grant.actionsAt||0;
   }
   async function category(t,db,uid,id){
@@ -132,7 +141,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       }
       const lines=old?.epoch===epoch?stored:[];
       const info={linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
-        lines:lines.map(line=>display(line,uid,hash)),guided:c.guided!==false,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+        lines:lines.map(line=>display(line,uid,hash)),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
       if(b.status)return info;
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
@@ -318,6 +327,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         }
       },
       async speech(uid,file,field){
+        if(!vaultEnabled)return '';
         const audio=await download(file,c.token);
         const result=await transcribe({auth:{uid},data:{audio,consent:true,mime:'audio/wav',lang:'he'}},true,field);
         return result.text;
