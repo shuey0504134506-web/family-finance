@@ -89,7 +89,7 @@ export function describeAiError(error: unknown): string {
   return 'לא הצלחנו לקבל תשובה. יש לבדוק את החיבור ולנסות שוב.';
 }
 
-/** האם יש למשתמש גישת AI (נקבעת ע"י המנהל). */
+/** האם יש למשתמש גישת AI (לפי המפתחות האישיים). */
 export function useAiAccess(uid: string, offlineOnly = false): boolean {
   return useAiFeatureAccess(uid, offlineOnly, 'enabled');
 }
@@ -104,7 +104,7 @@ function useAiFeatureAccess(uid: string, offlineOnly: boolean, field: 'enabled' 
     if (!AI_SUPPORTED || offlineOnly) return undefined;
     return onSnapshot(
       doc(db, 'aiAccess', uid),
-      (snap) => setAccess({ uid, allowed: snap.exists() && snap.data()?.[field] === true }),
+      (snap) => setAccess({ uid, allowed: snap.exists() && snap.data()?.personal === true && snap.data()?.[field] === true }),
       () => setAccess({ uid, allowed: false }),
     );
   }, [uid, offlineOnly, field]);

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { MoveTransactions } from './MoveTransactions';
 import { useBusinessLogo } from '../../hooks/useBusinessLogo';
 import { saveLogo } from '../../services/logoService';
 import { LogoControl } from './LogoControl';
@@ -95,6 +96,12 @@ export function PurposeSection() {
             fieldLabel="שם עסק"
             onSave={(name) => saveBusiness(user.uid, { ...business, name }).catch(fail)}
           />
+          <label className="check-row"><input type="checkbox" checked={!business.excludeFromHousehold}
+            onChange={e=>void saveBusiness(user.uid,{...business,excludeFromHousehold:!e.target.checked}).catch(fail)}/>
+            לכלול את נטו העסק בהכנסות משק הבית
+          </label>
+          <div className="field-hint">להפרדה מלאה בטלו את הסימון. שני המסכים יישארו זמינים וההגדרה תחול בכל המכשירים המסונכרנים.</div>
+          <MoveTransactions business={business}/>
           <BusinessLogo uid={user.uid} businessId={business.id} onFail={fail} />
           <button
             type="button"
@@ -185,10 +192,10 @@ export function PurposeSection() {
           checked={prefs.includeHiddenInHousehold}
           onChange={(e) => setPrefs({ ...prefs, includeHiddenInHousehold: e.target.checked })}
         />
-        <span>להכניס להכנסות משק הבית את כל העסקים, גם אלה שאינם מוצגים כאן</span>
+        <span>להכניס להכנסות משק הבית גם עסקים מוסתרים שסומנו למעלה</span>
       </label>
       <div className="field-hint">
-        מתאים למי שמנהל את העסק במכשיר אחד ואת הבית במכשיר אחר: נטו העסקים יופיע גם בבית, בלי לפתוח את מסך העסק.
+        מתאים למי שמנהל את העסק במכשיר אחד ואת הבית במכשיר אחר: נטו העסקים שסומנו יופיע גם בבית, בלי לפתוח את מסך העסק.
       </div>
 
       {displayError && (

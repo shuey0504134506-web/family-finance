@@ -39,7 +39,7 @@ export function WideShell({
   // List/search/form routes must use their actual history rather than redirecting home.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      if (loc.pathname === '/search' || /\/(list|add|edit)\//.test(loc.pathname)) return;
+      if (loc.pathname === '/settings' || loc.pathname === '/search' || /\/(list|add|edit)\//.test(loc.pathname)) return;
       const btn = (e.target as Element | null)?.closest('.screen-header-row > .icon-btn:first-child');
       // Local Back actions (e.g. closing the AI dialog) own their click, not the shell.
       if (!btn || btn.hasAttribute('data-local-back') || /[?&]s=/.test(window.location.hash)) return;

@@ -246,7 +246,8 @@ service cloud.firestore {
     // ---------- עסקים: users/{uid}/businesses/{businessId} ----------
 
     function validBusiness(data, businessId) {
-      return data.keys().hasOnly(['id', 'name', 'sortOrder', 'createdAt', 'updatedAt'])
+      return data.keys().hasOnly(['id', 'name', 'sortOrder', 'createdAt', 'updatedAt','excludeFromHousehold'])
+             && data.get('excludeFromHousehold', false) is bool
              && data.keys().hasAll(['id', 'name', 'sortOrder', 'createdAt', 'updatedAt'])
              && data.id == businessId
              && isNonEmptyString(data.name, 60)
@@ -481,7 +482,8 @@ service cloud.firestore {
       match /settings/{settingsId} {
         allow read: if isReader(uid);
         allow create, update: if isWriter(uid)
-                              && ((settingsId == 'main' && validSettings(request.resource.data))
+                              && ((settingsId == 'firstRun' && request.resource.data.keys().hasOnly(['completed']) && request.resource.data.completed is bool)
+                                  || (settingsId == 'main' && validSettings(request.resource.data))
                                   || (settingsId == 'paymentMethods' && validPaymentMethods(request.resource.data))
                                   || (settingsId == 'debtCategories' && validDebtCategories(request.resource.data))
                                   || (settingsId.matches('logo_.{1,64}') && validLogo(request.resource.data)));
@@ -629,8 +631,7 @@ service cloud.firestore {
       }
     }
 
-    // גישת AI: aiAccess/{uid} = {enabled: true}. המשתמש קורא את שלו בלבד (כדי לדעת אם להציג את הכפתור), ונכתב בשרת בלבד.
-    // aiConfig (מפתח ה-API והמכסות) ו-aiUsage (מונים יומיים) נשארים חסומים לגמרי: רק פונקציות השרת ניגשות אליהם.
+    // Only provider names and status are readable. aiVault is server-only.
     match /aiAccess/{uid} {
       allow read: if isOwner(uid);
       allow write: if false;

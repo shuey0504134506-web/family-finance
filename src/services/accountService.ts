@@ -21,7 +21,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db } from '../firebase/config';
+import { auth, db, googleOnly, verifyGoogle } from '../firebase/config';
 import { getLang } from '../i18n/lang';
 import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/export';
 import type { RestorePlan } from '../domain/restore';
@@ -41,6 +41,7 @@ function requireOnline(): void {
 
 async function reauthenticate(user: User, password: string): Promise<void> {
   if (!user.email && !isLocalAccount(user)) throw appError('auth/invalid-credential');
+  if(googleOnly(user)&&!password)return verifyGoogle(user.uid);
   if (!password) throw appError('auth/missing-password');
   await reauthenticateWithCredential(auth.currentUser ?? user, EmailAuthProvider.credential(user.email ?? '', password));
 }
@@ -154,7 +155,7 @@ export async function exportAllData(uid: string, options: { withAttachments?: bo
     read<object>('budgets'),
     read<object>('tasks'),
     read<object>('shoppingItems'),
-    read<object>('settings'),
+    read<{id:string}>('settings').then(list=>list.filter(s=>s.id!=='firstRun')),
     read<object>('debts'),
     read<object>('standingOrders', true),
     // תמונות מצורפות כבדות, ולכן נכללות רק כשמבקשים (כולל בגיבוי אוטומטי)
@@ -343,6 +344,7 @@ export async function deleteAccountAndData(user: User, password: string): Promis
     }
   }
   await deleteDoc(doc(db, 'users', uid));
-  await deleteUser(auth.currentUser ?? user);
+  if(auth.currentUser?.uid!==uid)throw appError('auth/user-mismatch');
+  await deleteUser(auth.currentUser);
   forgetDeviceUser();
 }

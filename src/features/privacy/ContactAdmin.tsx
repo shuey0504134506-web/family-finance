@@ -72,7 +72,7 @@ function Form({ uid, email }: { uid: string; email: string | null }) {
             אין כרגע חיבור לאינטרנט. ההודעה נשמרה במכשיר ותישלח אוטומטית כשהחיבור יחזור.
           </p>
         ) : null}
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <button type="submit" className="btn btn-primary reply-submit" disabled={busy}>
           {busy ? 'שולח…' : 'שליחת הודעה למנהל'}
         </button>
       </form>

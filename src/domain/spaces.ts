@@ -12,6 +12,7 @@ export const DEFAULT_BUSINESS_ID = 'main';
 
 /** עסק. נשמר ב-users/{uid}/businesses/{id}. */
 export interface Business {
+  excludeFromHousehold?: boolean;
   id: string;
   name: string;
   sortOrder: number;

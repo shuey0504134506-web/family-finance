@@ -1,9 +1,11 @@
+import {FilePicker,filePayload} from './NoticeFile';
 import { useCallback, useEffect, useState } from 'react';
 import { canVerifyAdminEmail, verifyAdminEmail } from '../../firebase/config';
 import { Navigate } from 'react-router-dom';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { isAdminEmail } from '../../config/admin';
 import {
+  loadAiUsage,
   approveExistingAccounts,
   deleteAccountByAdmin,
   deleteMessage,
@@ -38,8 +40,7 @@ import {
   type AccountSort,
 } from './adminTools';
 import { SectionItem, useOpenSection, useSectionHeader } from '../settings/SectionPages';
-import { AiAdminSection } from './AiAdminSection';
-import { AiActionsAdminSection } from './AiActionsAdminSection';
+
 import { useReadyAuth } from '../auth/AuthContext';
 import { useAdminMessages } from './useAdminMessages';
 
@@ -127,6 +128,17 @@ function PaymentForm({
   );
 }
 
+function AccountUsage({uid}:{uid:string}){
+  const [usage,set]=useState<{requests:number;tokens:number}>();
+  useEffect(()=>{
+    let active=true;
+    void loadAiUsage(uid).then(result=>{if(active)set(result);}).catch(()=>undefined);
+    return ()=>{active=false;};
+  },[uid]);
+  if(!usage)return null;
+  return <div><dt>שימוש ב־AI החודש</dt><dd>{usage.requests} בקשות · {usage.tokens.toLocaleString()} טוקנים שדווחו</dd></div>;
+}
+
 function NoticeForm({
   target,
   groupUids,
@@ -141,6 +153,7 @@ function NoticeForm({
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
+  const [file,choose]=useState<File>();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -155,8 +168,8 @@ function NoticeForm({
     setError(null);
     try {
       const sent = groupUids
-        ? await sendNoticeToGroup(groupUids, title.trim(), text.trim())
-        : await sendNotice(target, title.trim(), remove ? '' : text.trim());
+        ? await sendNoticeToGroup(groupUids, title.trim(), text.trim(),await filePayload(file))
+        : await sendNotice(target, title.trim(), remove ? '' : text.trim(),remove?null:await filePayload(file));
       onDone(remove ? 'ההודעה הוסרה.' : target === 'all' || groupUids ? `ההודעה נשלחה ל-${sent} חשבונות.` : 'ההודעה נשלחה. תקפוץ אצל המשתמש כשיפתח את האפליקציה.');
     } catch {
       setError('השליחה נכשלה. יש לבדוק חיבור ולנסות שוב.');
@@ -172,6 +185,7 @@ function NoticeForm({
         {target === 'all' ? 'הודעה לכל החשבונות המאושרים' : groupUids ? `הודעה ל-${groupUids.length} החשבונות המסוננים` : 'הודעה'}
       </label>
       <textarea id={`notice-text-${target}`} className="input" rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+      <FilePicker file={file} choose={choose} busy={busy}/>
       <p className="muted small">ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.</p>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="form-actions">
@@ -199,6 +213,7 @@ function Messages({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [replyId, setReplyId] = useState<string | null>(null);
+  const [file,choose]=useState<File>();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -207,9 +222,9 @@ function Messages({
     setBusy(true);
     setError(null);
     try {
-      await replyToMessage(m.id, draft.trim());
+      await replyToMessage(m.id, draft.trim(),await filePayload(file));
       setReplyId(null);
-      setDraft('');
+      setDraft('');choose(undefined);
     } catch {
       setError('המענה לא נשלח. יש לנסות שוב.');
     } finally {
@@ -266,14 +281,15 @@ function Messages({
                   ))}
                 </div>
                 <textarea id={`reply-${m.id}`} className="input" rows={3} maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <FilePicker file={file} choose={choose} busy={busy}/>
                 <div className="form-actions">
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void send(m)}>שליחת תשובה</button>
+                  <button type="button" className="btn btn-primary reply-submit" disabled={busy || !draft.trim()} onClick={() => void send(m)}>שליחת תשובה</button>
                   <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setReplyId(null)}>ביטול</button>
                 </div>
               </div>
             ) : (
               <div className="form-actions">
-                <button type="button" className="btn btn-outline" onClick={() => { setReplyId(m.id); setDraft(''); }}>
+                <button type="button" className="btn btn-outline" onClick={() => { setReplyId(m.id); setDraft('');choose(undefined); }}>
                   {m.reply ? 'מענה נוסף' : 'מענה'}
                 </button>
                 <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void remove(m)}>
@@ -726,13 +742,6 @@ function AdminContent() {
                 </div>
               </SectionItem>
 
-              <SectionItem id="ai" title="סקירת AI">
-                <AiAdminSection users={data.users} />
-              </SectionItem>
-              <SectionItem id="ai-actions" title="יצירת פעולות באמצעות AI">
-                <AiActionsAdminSection users={data.users} />
-              </SectionItem>
-
               <SectionItem id="accounts" title={`חשבונות (${data.users.length})`}>
                 <div className="stack">
                   <SearchBox value={accountSearch} onChange={setAccountSearch} label="חיפוש חשבון לפי אימייל או סטטוס" />
@@ -808,6 +817,7 @@ function AdminContent() {
                         {open ? (
                           d ? (
                             <dl className="admin-details">
+                              <AccountUsage key={u.uid} uid={u.uid}/>
                               <div>
                                 <dt>שם</dt>
                                 <dd>{`${d.firstName} ${d.lastName}`.trim() || empty}</dd>

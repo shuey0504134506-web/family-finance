@@ -16,9 +16,10 @@ import { useLang } from '../../i18n/useLang';
  */
 export function CompleteSetupScreen() {
   useLang();
-  const { completeSetup, signOutUser } = useAuth();
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
+  const { state, completeSetup, signOutUser } = useAuth();
+  const parts=state.status==='needsSetup'?state.user.displayName?.trim().split(/\s+/)??[]:[];
+  const [firstName, setFirstName] = useState(parts[0]??'');
+  const [lastName, setLastName] = useState(parts.slice(1).join(' '));
   const [phone, setPhone] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [extraBusinesses, setExtraBusinesses] = useState<string[]>([]);
@@ -75,7 +76,7 @@ export function CompleteSetupScreen() {
         <header className="auth-header">
           <h1>השלמת הגדרת החשבון</h1>
           <p className="muted">
-            יצירת החשבון לא הושלמה עד הסוף. כדי להמשיך יש למלא את הפרטים שוב.
+            עוד כמה פרטים כדי להשלים את ההרשמה. אפשר להוסיף עסק גם בהמשך.
           </p>
         </header>
         <form className="card form-card" onSubmit={onSubmit} noValidate>

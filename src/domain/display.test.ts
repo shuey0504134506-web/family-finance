@@ -5,6 +5,12 @@ const biz = (id: string) => ({ id, name: id, sortOrder: 0, createdAt: 0, updated
 const businesses = [biz('main'), biz('b2'), biz('b3')];
 
 describe('display prefs', () => {
+  it('keeps an excluded business visible without transferring net income',()=>{
+    const list=[{...biz('main'),excludeFromHousehold:true},biz('b2')];
+    const prefs={...defaultDisplayPrefs('both',list),includeHiddenInHousehold:true};
+    expect(visibleSpaces(list,prefs).map(s=>s.key)).toContain('business');
+    expect(countedBusinessIds(list,prefs)).toEqual(['b2']);
+  });
   it('household is the default even with multiple businesses',()=>expect(defaultVisibleSpace(visibleSpaces(businesses,defaultDisplayPrefs('both',businesses))).key).toBe('household'));
   it('ברירת מחדל לפי הייעוד הישן', () => {
     expect(defaultDisplayPrefs('both', businesses)).toEqual({ showHousehold: true, hiddenBusinessIds: [], includeHiddenInHousehold: false });

@@ -170,6 +170,15 @@ async function statsFor(user, now) {
   };
 }
 
+// Read only totals. Keep prompts, answers and credentials out of account details.
+exports.adminAiUsage=onCall({region:REGION},async request=>{
+  await requireAdmin(request);
+  const uid=request.data?.uid;
+  if(typeof uid!=='string'||!uid||uid.includes('/')||uid==='_global')throw new HttpsError('invalid-argument','Invalid account');
+  const usage=(await getFirestore().collection('aiUsage').doc(uid).get()).data();
+  const month=dayKey(Date.now()).slice(0,7);
+  return {requests:Number(usage?.months?.[month])||0,tokens:Number(usage?.tokens?.[month])||0};
+});
 exports.adminOverview = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
   await requireAdmin(request);
   const now = Date.now();
@@ -409,6 +418,7 @@ exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, asy
     // שאריות שנשמרות מחוץ לתיקיית המשתמש: הערת מנהל, גישת AI ושימוש ב-AI
     db.collection('adminNotes').doc(uid).delete(),
     db.collection('aiAccess').doc(uid).delete(),
+    db.collection('aiVault').doc(uid).delete(),
     db.collection('aiUsage').doc(uid).delete(),
     ...msgs.docs.map((d) => d.ref.delete()),
   ]);
@@ -421,6 +431,11 @@ exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, asy
  * הודעה שקופצת אצל המשתמש ברגע שהוא פותח את האפליקציה (או מיד, אם היא פתוחה).
  * uid = 'all' שולח לכל החשבונות המאושרים. text ריק = הסרת ההודעה מחשבון אחד.
  */
+const {attach,download}=require('./notice-files');
+exports.downloadNoticeFile=onCall({region:REGION},async request=>{
+  const uid=await requireActiveAccount(request);
+  return download(getFirestore(),uid,request.data?.id);
+});
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
   await requireAdmin(request);
   const { uid, uids, title, text } = request.data ?? {};
@@ -439,7 +454,7 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       if (u) adminUids.add(u.uid);
     }
     const targets = list.filter((x) => !adminUids.has(x));
-    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now() };
+    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
     for (let i = 0; i < targets.length; i += 400) {
       const batch = db.batch();
       targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
@@ -458,7 +473,7 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       await ref.set({ notice: FieldValue.delete() }, { merge: true });
       return { sent: 0 };
     }
-    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now() };
+    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
     await ref.set({ notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true });
     await logAction('notice:one', uid, target.email, '');
     return { sent: 1 };
@@ -471,7 +486,7 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
     if (u) adminUids.add(u.uid);
   }
   const snap = await db.collection('approvals').where('status', '==', 'approved').get();
-  const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now() };
+  const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
   const docs = snap.docs.filter((d) => !adminUids.has(d.id));
   for (let i = 0; i < docs.length; i += 400) {
     const batch = db.batch();
@@ -523,12 +538,14 @@ exports.adminReplyMessage = onCall({ region: REGION }, async (request) => {
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'ההודעה לא נמצאה.');
   const now = Date.now();
-  await ref.update({ reply, repliedAt: now });
-  // ההודעה קופצת אצל המשתמש רק אם החשבון עדיין קיים (בלי ליצור רשומת אישור יתומה לחשבון שנמחק)
-  const approvalRef = db.collection('approvals').doc(snap.data().uid);
-  if ((await approvalRef.get()).exists) {
-    await approvalRef.set({ notice: { id: `reply-${id}-${now}`, title: 'תשובה מהמנהל', text: reply, createdAt: now } }, { merge: true });
-  }
+  const approvalRef=db.collection('approvals').doc(snap.data().uid);
+  const file=await attach(db,request.data.file);
+  const notice={id:'reply-'+id+'-'+now,title:'תשובה מהמנהל',text:reply,createdAt:now,file};
+  await db.runTransaction(async tx=>{
+    const approval=await tx.get(approvalRef);
+    tx.update(ref,{reply,repliedAt:now,file});
+    if(approval.exists)tx.update(approvalRef,{notice,noticeHistory:FieldValue.arrayUnion(notice)});
+  });
   return { ok: true };
 });
 
@@ -561,20 +578,18 @@ exports.adminListLog = onCall({ region: REGION }, async (request) => {
 });
 
 // ---------- סקירת AI ----------
-// הפנייה למודל נעשית בשרת בלבד: מפתח ה-API נשמר ב-aiConfig/main (הכללים חוסמים כל גישה ישירה אליו),
-// הגישה ניתנת למשתמש ספציפי ע"י המנהל (aiAccess/{uid}), ולכל משתמש ולכל המערכת יש מכסה יומית קשיחה (aiUsage).
+// Personal keys are encrypted outside the user tree and are never returned to clients.
 const { buildRequest } = require('./ai/providers');
-const { canDraftActions } = require('./ai/action-drafts');
-const AI_PROVIDERS = ['google', 'openai', 'xai', 'anthropic', 'deepseek', 'openrouter', 'groq'];
-const AI_DEFAULTS = { provider: 'google', model: 'auto', perUserDaily: 10, globalDaily: 200, enabled: true, actionsEnabled: false };
+const { personalConfig,savePersonal }=require('./ai/personal');
+const secrets=['AI_VAULT_KEY'];
 const AI_MAX_QUESTION = 500;
 const AI_MAX_SUMMARY = 150000;
 const AI_MAX_HISTORY = 10;
-const { CORE: AI_SYSTEM_PROMPT, buildReviewPrompt, selectReviewData } = require('./ai/review-policy');
+const { buildReviewPrompt, selectReviewData } = require('./ai/review-policy');
 const { createReviewCache } = require('./ai/review-cache');
 const reviewCache = createReviewCache();
 
-async function requireAiAccount(request) {
+async function requireActiveAccount(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'יש להתחבר.');
   const uid = request.auth.uid;
   const db = getFirestore();
@@ -592,23 +607,23 @@ async function requireAiAccount(request) {
 }
 
 const { createProviderMeter } = require('./ai/meter');
-const { FREE_MODELS, configuredProviders } = require('./ai/routing');
+
 const providerMeter = () => createProviderMeter(getFirestore(), FieldValue.increment, dayKey);
 const usageTokens = (usage = {}) => Number(usage.totalTokenCount ?? usage.total_tokens)
   || (Number(usage.promptTokenCount ?? usage.prompt_tokens) || 0)
   + (Number(usage.candidatesTokenCount ?? usage.completion_tokens) || 0)
   + (Number(usage.thoughtsTokenCount) || 0);
 
-async function aiConfig() {
-  const snap = await getFirestore().collection('aiConfig').doc('main').get();
-  return { ...AI_DEFAULTS, ...(snap.exists ? snap.data() : {}) };
-}
+exports.saveAiKeys=onCall({region:REGION,secrets,maxInstances:3},async request=>{
+  const uid=await requireActiveAccount(request);
+  if(request.data?.uid!==uid) throw new HttpsError('permission-denied','החשבון התחלף.');
+  return savePersonal(getFirestore(),uid,request.data);
+});
 
-exports.aiDraftActions = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, request => draftActions(request));
+exports.aiDraftActions = onCall({ secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, request => draftActions(request));
 async function draftActions(request,phoneSegments) {
-  const uid = await requireAiAccount(request);
-  const [access,cfg]=await Promise.all([getFirestore().collection('aiAccess').doc(uid).get(),aiConfig()]);
-  if (!canDraftActions(access.data(), cfg)) throw new HttpsError('permission-denied','אין לך גישה ליצירת פעולות באמצעות AI.');
+  const uid = await requireActiveAccount(request);
+  const cfg=await personalConfig(getFirestore(),uid);
   const raw=request.data??{};
   if(raw.consent!==true) throw new HttpsError('failed-precondition','יש לאשר שליחת הטקסט לספק AI.');
   const { requestDrafts, prepareActionInput, structuredCandidate, validDate, MAX_DRAFTS } = require('./ai/action-drafts');
@@ -641,7 +656,7 @@ async function draftActions(request,phoneSegments) {
   let best = null;
   const requestInput = { ...input, segments:local.segments };
   for (const candidate of candidates) {
-    if (calls >= (phoneSegments ? 2 : 3)) break;
+    if (calls >= (phoneSegments ? 2 : 5)) break;
     if (!availableCandidate(candidate)) continue;
     try {
       const attempt = await providerMeter().run(candidate, () => {
@@ -680,12 +695,11 @@ async function draftActions(request,phoneSegments) {
   return { drafts, unresolved:best.result.unresolved.map(s => s.text), provider:best.candidate.provider, model:best.candidate.model, remaining:quota.remaining };
 }
 
-exports.aiTranscribeAction = onCall({region:REGION,timeoutSeconds:60,maxInstances:5},request=>transcribeAction(request,false));
-Object.assign(exports,require('./phone/bridge')({region:REGION,transcribe:transcribeAction,draftActions}));
+exports.aiTranscribeAction = onCall({secrets,region:REGION,timeoutSeconds:60,maxInstances:5},request=>transcribeAction(request,false));
+Object.assign(exports,require('./phone/bridge')({secrets,region:REGION,transcribe:transcribeAction,draftActions}));
 async function transcribeAction(request,internalWav,field){
-  const uid = await requireAiAccount(request);
-  const [access,cfg]=await Promise.all([getFirestore().collection('aiAccess').doc(uid).get(),aiConfig()]);
-  if(!canDraftActions(access.data(),cfg))throw new HttpsError('permission-denied','אין לך גישה ליצירת פעולות באמצעות AI.');
+  const uid = await requireActiveAccount(request);
+  const cfg=await personalConfig(getFirestore(),uid);
   const {audio,mime,lang,consent}=request.data??{};
   if(consent!==true||typeof audio!=='string'||audio.length>1600000||! /^[A-Za-z0-9+/]+={0,2}$/.test(audio)||!(internalWav ? mime==='audio/wav' : ['audio/webm','audio/mp4','audio/ogg'].includes(mime)))throw new HttpsError('invalid-argument','ההקלטה אינה תקינה.');
   const {candidatesFor}=require('./ai/routing');
@@ -701,7 +715,7 @@ async function transcribeAction(request,internalWav,field){
   else data.set('prompt',lang==='en'?'Finance transactions, amounts, business names and payment methods.':'תיעוד הכנסות והוצאות בעברית: סכומים, שמות בתי עסק ואמצעי תשלום.');
   const attempt = await providerMeter().run(groq, async () => {
     const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-      method: 'POST', headers: { authorization: 'Bearer ' + groq.apiKey }, body: data,
+      method: 'POST', redirect:'error', headers: { authorization: 'Bearer ' + groq.apiKey }, body: data,
       signal: AbortSignal.timeout(internalWav ? 16000 : 45000),
     });
     const result=res.ok?await res.json():null;
@@ -716,28 +730,23 @@ async function transcribeAction(request,internalWav,field){
   return { text };
 }
 
-/** לוקח שאלה אחת מהמכסה היומית של המשתמש ושל כל המערכת. זורק resource-exhausted אם המכסה נגמרה. */
+/** לוקח בקשה אחת מהמכסה היומית של המשתמש. זורק resource-exhausted אם המכסה נגמרה. */
 async function takeAiQuota(uid, cfg) {
   const db = getFirestore();
   const today = dayKey(Date.now());
   const uRef = db.collection('aiUsage').doc(uid);
-  const gRef = db.collection('aiUsage').doc('_global');
   return db.runTransaction(async (tx) => {
-    const [u, g] = await Promise.all([tx.get(uRef), tx.get(gRef)]);
+    const u=await tx.get(uRef);
     const used = u.exists && u.data().day === today ? Number(u.data().count) || 0 : 0;
-    const usedAll = g.exists && g.data().day === today ? Number(g.data().count) || 0 : 0;
     if (used >= cfg.perUserDaily) {
       throw new HttpsError('resource-exhausted', `הגעת למכסה היומית (${cfg.perUserDaily} שאלות). אפשר להמשיך מחר.`);
     }
-    if (usedAll >= cfg.globalDaily) {
-      throw new HttpsError('resource-exhausted', 'השירות הגיע למכסה היומית הכללית. אפשר לנסות שוב מחר.');
-    }
+
     const now = Date.now();
     const ym = today.slice(0, 7);
     const inc = FieldValue.increment(1);
     // מונים לחיוב והאחראיות: שאלות החודש, סך הכול, וטוקנים (נוספים אחרי התשובה)
     tx.set(uRef, { day: today, count: used + 1, updatedAt: now, total: inc, months: { [ym]: inc } }, { merge: true });
-    tx.set(gRef, { day: today, count: usedAll + 1, updatedAt: now, total: inc, months: { [ym]: inc } }, { merge: true });
     return { remaining: cfg.perUserDaily - used - 1 };
   });
 }
@@ -764,13 +773,10 @@ async function recordAiError(uid, model, message) {
 
 const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '');
 
-exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, async (request, response) => {
-  const uid = await requireAiAccount(request);
+exports.aiAsk = onCall({ secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, async (request, response) => {
+  const uid = await requireActiveAccount(request);
   const db = getFirestore();
-  const [access, cfg] = await Promise.all([db.collection('aiAccess').doc(uid).get(), aiConfig()]);
-  if (!access.exists || access.data().enabled !== true) throw new HttpsError('permission-denied', 'אין לך גישה לסקירת AI.');
-  if (cfg.enabled === false) throw new HttpsError('failed-precondition', 'סקירת ה-AI כבויה כרגע.');
-
+  const cfg=await personalConfig(db,uid);
   const { question, summary, history, deep, lang, remoteConsent, consentVersion, generateTitle } = request.data ?? {};
   const q = cleanText(question, AI_MAX_QUESTION);
   if (!q) throw new HttpsError('invalid-argument', 'יש לכתוב שאלה.');
@@ -840,8 +846,8 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     throw error;
   }
   // רמות חשיבה לפי מהירות: ברירת המחדל נמוכה ומהירה, ו"חשיבה מעמיקה" רק כשהמשתמש מבקש. ב-Gemini 3.8 הרמה minimal אינה נתמכת. אם המודל דוחה רמה (400), יורדים לרמה הבאה
-  let activeProvider = cfg.provider;
-  let activeKey = cfg.apiKey;
+  let activeProvider;
+  let activeKey;
   let activeAccountId;
   const ladderFor = (model) => {
     if (activeProvider !== 'google') return [null];
@@ -889,7 +895,7 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
     const req = activeProvider === 'google'
       ? { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', headers: { 'content-type': 'application/json', 'x-goog-api-key': activeKey }, body: original }
       : buildRequest({ provider: activeProvider, model, apiKey: activeKey, accountId: activeAccountId, system: responseSystem, messages: original.contents.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts.map(p => p.text).join('\n') })), maxTokens: Math.min(wantDeep ? 4096 : 1536, cfg.reviewMaxOutputTokens ?? 8192) });
-    return fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal });
+    return fetch(req.url, { method: 'POST', redirect:'error', headers: req.headers, body: JSON.stringify(req.body), signal });
   };
   const openModel = async (candidate, signal) => {
     const { model } = candidate;
@@ -1065,238 +1071,20 @@ exports.aiAsk = onCall({ region: REGION, timeoutSeconds: 120, memory: '512MiB', 
 });
 
 /** כמה שאלות נותרו היום למשתמש (להצגה במסך). הגישה עצמה נבדקת בצד הלקוח מול aiAccess, ובשרת בכל שאלה. */
-exports.aiQuota = onCall({ region: REGION }, async (request) => {
-  const uid = await requireAiAccount(request);
+exports.aiQuota = onCall({ region: REGION, secrets }, async (request) => {
+  const uid = await requireActiveAccount(request);
   const db = getFirestore();
-  const [u, cfg] = await Promise.all([db.collection('aiUsage').doc(uid).get(), aiConfig()]);
+  const [u, cfg] = await Promise.all([db.collection('aiUsage').doc(uid).get(), personalConfig(db,uid)]);
   const used = u.exists && u.data().day === dayKey(Date.now()) ? Number(u.data().count) || 0 : 0;
   return { remaining: Math.max(0, cfg.perUserDaily - used), limit: cfg.perUserDaily };
 });
 
-/** מתן או שלילת גישת AI למשתמש. */
-exports.adminSetAiAccess = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request);
-  const { uid, enabled } = request.data ?? {};
-  if (typeof uid !== 'string' || !uid || typeof enabled !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
-  const ref = getFirestore().collection('aiAccess').doc(uid);
-  await ref.set({ enabled, at: Date.now() }, { merge: true });
-  await logAction(enabled ? 'ai-access-on' : 'ai-access-off', uid, '', '');
-  return { ok: true };
-});
-
-exports.adminSetAiActionsAccess = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request);
-  const { uid, enabled } = request.data ?? {};
-  if (typeof uid !== 'string' || !uid || uid.length > 128 || uid.includes('/') || typeof enabled !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
-  await getAuth().getUser(uid);
-  await getFirestore().collection('aiAccess').doc(uid).set({ actionsEnabled: enabled, actionsAt: Date.now() }, { merge: true });
-  await logAction(enabled ? 'ai-actions-access-on' : 'ai-actions-access-off', uid, '', '');
-  return { ok: true };
-});
-
-exports.adminSetAiActionsEnabled = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request);
-  const { enabled } = request.data ?? {};
-  if (typeof enabled !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
-  await getFirestore().collection('aiConfig').doc('main').set({ actionsEnabled: enabled }, { merge: true });
-  await logAction(enabled ? 'ai-actions-on' : 'ai-actions-off', '', '', '');
-  return { ok: true };
-});
-
-/** הגדרות ה-AI והמשתמשים המורשים. המפתח עצמו לעולם לא חוזר ללקוח, רק האם קיים וארבע הספרות האחרונות. */
-exports.adminGetAi = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request);
-  const db = getFirestore();
-  const [cfg, access, global, usageSnap] = await Promise.all([
-    aiConfig(),
-    db.collection('aiAccess').get(),
-    db.collection('aiUsage').doc('_global').get(),
-    db.collection('aiUsage').get(),
-  ]);
-  const today = dayKey(Date.now());
-  const ym = today.slice(0, 7);
-  const usage = {};
-  for (const d of usageSnap.docs) {
-    if (d.id === '_global') continue;
-    const u = d.data();
-    usage[d.id] = {
-      today: u.day === today ? Number(u.count) || 0 : 0,
-      month: Number(u.months?.[ym]) || 0,
-      monthTokens: Number(u.tokens?.[ym]) || 0,
-      total: Number(u.total) || 0,
-    };
-  }
-  const g = global.exists ? global.data() : {};
-  const usedToday = global.exists && global.data().day === dayKey(Date.now()) ? Number(global.data().count) || 0 : 0;
-  const configured = configuredProviders(cfg);
-  const providers = await Promise.all(Object.entries(FREE_MODELS).map(async ([provider, models]) => {
-    const { enabled, freeConfirmed, model, accountId, apiKey, dailyLimit, monthlyLimit } = configured[provider] ?? {};
-    return { provider, models, enabled: enabled === true, freeConfirmed: freeConfirmed === true,
-      model: models.includes(model) ? model : 'auto', accountId: accountId ?? '', hasKey: Boolean(apiKey),
-      dailyLimit: dailyLimit ?? null, monthlyLimit: monthlyLimit ?? null,
-      usage: await providerMeter().read(provider) };
-  }));
-  return {
-    providers,
-    primaryProvider: cfg.primaryProvider ?? cfg.provider ?? 'google',
-    reviewPrompt: cfg.reviewPrompt || AI_SYSTEM_PROMPT,
-    reviewControls: {
-      cacheEnabled: cfg.reviewCacheEnabled !== false,
-      maxProviderRequests: cfg.reviewMaxProviderRequests ?? 7,
-      maxOutputTokens: cfg.reviewMaxOutputTokens ?? 8192,
-    },
-    hasKey: typeof cfg.apiKey === 'string' && cfg.apiKey.length >= 20,
-    keyHint: typeof cfg.apiKey === 'string' && cfg.apiKey.length >= 20 ? cfg.apiKey.slice(-4) : '',
-    provider: cfg.provider,
-    freeBackup: { enabled: cfg.freeBackup?.enabled === true, provider: cfg.freeBackup?.provider ?? 'groq', model: cfg.freeBackup?.model ?? 'openai/gpt-oss-120b', hasKey: !!cfg.freeBackup?.apiKey },
-    extraProviders: Object.entries(cfg.extraProviders ?? {}).map(([provider, value]) => ({ provider, enabled: value.enabled === true, freeConfirmed: value.freeConfirmed === true, model: value.model ?? 'auto', accountId: value.accountId ?? '', hasKey: !!value.apiKey })),
-    model: cfg.model,
-    perUserDaily: cfg.perUserDaily,
-    globalDaily: cfg.globalDaily,
-    enabled: cfg.enabled !== false,
-    usedToday,
-    monthQuestions: Number(g.months?.[ym]) || 0,
-    monthTokens: Number(g.tokens?.[ym]) || 0,
-    reviewRoutes: g.reviewRoutes?.[ym] ?? {},
-    usage,
-    last: g.last ?? null,
-    accessUids: access.docs.filter((d) => d.data().enabled === true).map((d) => d.id),
-    actionsEnabled: cfg.actionsEnabled === true,
-    actionsAccessUids: access.docs.filter((d) => d.data().actionsEnabled === true).map((d) => d.id),
-  };
-});
-
-exports.adminTestAiProvider = onCall({ region: REGION, timeoutSeconds: 25, maxInstances: 2 }, async (request) => {
-  await requireAdmin(request);
-  const { provider } = request.data ?? {};
-  if (!Object.hasOwn(FREE_MODELS, provider)) throw new HttpsError('invalid-argument', 'ספק לא נתמך.');
-  const cfg = await aiConfig();
-  const { candidatesFor } = require('./ai/routing');
-  const candidate = candidatesFor(cfg, true, 4).find((value) => value.provider === provider);
-  if (!candidate) throw new HttpsError('failed-precondition', 'יש לשמור ולהפעיל את הספק לפני הבדיקה.');
-  const { requestDrafts } = require('./ai/action-drafts');
-  await takeAiQuota(request.auth.uid, cfg);
-  let attempt;
-  try {
-    attempt = await providerMeter().run(candidate, () => requestDrafts(candidate, {
-      text: 'Connection check only. No action requested. Return [].',
-      date: dayKey(Date.now()), currency: 'ILS', categories: [], payments: [],
-    }, AbortSignal.timeout(10000)));
-  } catch {
-    throw new HttpsError('unavailable', 'הספק לא החזיר תשובה תקינה בזמן הבדיקה.');
-  }
-  if (!attempt) throw new HttpsError('resource-exhausted', 'מכסת הבקשות שהוגדרה לספק הסתיימה.');
-  const { status, usage } = attempt.result;
-  await attempt.report(status === 200, usageTokens(usage ?? {}), status);
-  return { status, model: candidate.model };
-});
-
-exports.adminSetAiProvider = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request);
-  const { provider, model, enabled, freeConfirmed, apiKey, accountId, primary, dailyLimit, monthlyLimit } = request.data ?? {};
-  const validLimit = (value) => value === null || (Number.isSafeInteger(value) && value >= 0 && value <= 1000000);
-  if (!Object.hasOwn(FREE_MODELS, provider) || (model !== 'auto' && !FREE_MODELS[provider].includes(model))
-      || typeof enabled !== 'boolean' || typeof freeConfirmed !== 'boolean' || typeof primary !== 'boolean'
-      || !validLimit(dailyLimit) || !validLimit(monthlyLimit)) {
-    throw new HttpsError('invalid-argument', 'הגדרות ספק או מכסה אינן תקינות.');
-  }
-  const db = getFirestore();
-  const ref = db.collection('aiConfig').doc('main');
-  await db.runTransaction(async (tx) => {
-    const cfg = { ...AI_DEFAULTS, ...(await tx.get(ref)).data() };
-    const providers = configuredProviders(cfg);
-    const previous = providers[provider];
-    const key = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : previous?.apiKey ?? '';
-    if ((key && !/^[A-Za-z0-9._~+/=-]{20,400}$/.test(key)) ||
-        (enabled && (!key || !freeConfirmed || (provider === 'cloudflare' && !/^[a-f0-9]{32}$/i.test(accountId ?? '')))) ||
-        (primary && !enabled)) {
-      throw new HttpsError('invalid-argument', 'להפעלה נדרשים מפתח תקין, אישור מסלול חינמי ופרטי חשבון מתאימים.');
-    }
-    const currentPrimary = cfg.primaryProvider ?? cfg.provider ?? 'google';
-    const nextPrimary = primary ? provider : !enabled && provider === currentPrimary ? '' : currentPrimary;
-    tx.set(ref, {
-      providers: { ...providers, [provider]: { model, enabled, freeConfirmed, apiKey: key,
-        accountId: provider === 'cloudflare' && typeof accountId === 'string' ? accountId.slice(0, 32) : '',
-        dailyLimit, monthlyLimit } },
-      primaryProvider: nextPrimary,
-      updatedAt: Date.now(),
-    }, { merge: true });
+// Account removal from the app deletes its profile, including for older clients.
+const {onDocumentDeleted}=require('firebase-functions/v2/firestore');
+exports.cleanupAiKeys=onDocumentDeleted({document:'users/{uid}',region:REGION,retry:true},async event=>{
+  const db=getFirestore(), uid=event.params.uid;
+  await db.runTransaction(async tx=>{
+    if((await tx.get(db.collection('users').doc(uid))).exists)return;
+    for(const name of ['aiAccess','aiVault'])tx.delete(db.collection(name).doc(uid));
   });
-  await logAction('ai-provider-config', '', '', provider);
-  return { ok: true };
-});
-
-exports.adminSetAi = onCall({ region: REGION }, async (request) => {
-  await requireAdmin(request);
-  const { provider, apiKey, model, perUserDaily, globalDaily, enabled } = request.data ?? {};
-  const patch = { updatedAt: Date.now() };
-  if (request.data?.reviewControls !== undefined) {
-    const controls = request.data.reviewControls;
-    if (!controls || typeof controls.cacheEnabled !== 'boolean' ||
-        !Number.isInteger(controls.maxProviderRequests) || controls.maxProviderRequests < 1 || controls.maxProviderRequests > 12 ||
-        !Number.isInteger(controls.maxOutputTokens) || controls.maxOutputTokens < 256 || controls.maxOutputTokens > 8192) {
-      throw new HttpsError('invalid-argument', 'הגדרות סקירה אינן תקינות.');
-    }
-    patch.reviewCacheEnabled = controls.cacheEnabled;
-    patch.reviewMaxProviderRequests = controls.maxProviderRequests;
-    patch.reviewMaxOutputTokens = controls.maxOutputTokens;
-  }
-  if (request.data?.reviewPrompt !== undefined) {
-    const prompt = request.data.reviewPrompt;
-    if (typeof prompt !== 'string' || prompt.length > 12000) throw new HttpsError('invalid-argument', 'פרומפט הסקירה מוגבל ל-12,000 תווים.');
-    patch.reviewPrompt = prompt.trim();
-  }
-  if (provider !== undefined) {
-    if (!AI_PROVIDERS.includes(provider)) throw new HttpsError('invalid-argument', 'ספק לא נתמך.');
-    const current = await aiConfig();
-    if (provider !== current.provider) {
-      if (typeof apiKey !== 'string' || !apiKey.trim() || typeof model !== 'string' || !model.trim()) throw new HttpsError('invalid-argument', 'בהחלפת ספק יש להזין מפתח ומודל חדשים.');
-    }
-    patch.provider = provider;
-  }
-  if (typeof apiKey === 'string' && apiKey.trim()) {
-    const key = apiKey.trim();
-    if (!/^[A-Za-z0-9._~+/=-]{20,400}$/.test(key)) throw new HttpsError('invalid-argument', 'המפתח אינו נראה תקין.');
-    patch.apiKey = key;
-  }
-  if (typeof model === 'string' && model.trim()) {
-    if (!/^[A-Za-z0-9._:/\-]{1,200}$/.test(model.trim())) throw new HttpsError('invalid-argument', 'שם המודל אינו תקין.');
-    const effectiveProvider = patch.provider ?? (await aiConfig()).provider;
-    if (model.trim() !== 'auto' && ((effectiveProvider === 'google' && !/^gemini-/i.test(model.trim())) || (effectiveProvider === 'groq' && (/^gemini-/i.test(model.trim()) || model.trim() === 'llama-3.3-70b-versatile')))) throw new HttpsError('invalid-argument', 'המודל אינו מתאים לספק שנבחר.');
-    patch.model = model.trim();
-  }
-  if (request.data?.freeBackup !== undefined) {
-    const b = request.data.freeBackup;
-    const current = await aiConfig();
-    if (!b || typeof b.enabled !== 'boolean' || !['google', 'groq'].includes(b.provider) || typeof b.model !== 'string' || !/^[a-zA-Z0-9._:/-]{1,120}$/.test(b.model)) throw new HttpsError('invalid-argument', 'הגדרות גיבוי לא תקינות.');
-    if (b.model !== 'auto' && ((b.provider === 'google' && !/^gemini-/i.test(b.model)) || (b.provider === 'groq' && (/^gemini-/i.test(b.model) || b.model === 'llama-3.3-70b-versatile')))) throw new HttpsError('invalid-argument', 'מודל הגיבוי אינו מתאים לספק שנבחר.');
-    const key = typeof b.apiKey === 'string' && b.apiKey.trim() ? b.apiKey.trim() : (current.freeBackup?.provider === b.provider ? current.freeBackup?.apiKey : '');
-    if (b.enabled && (b.provider === (patch.provider ?? current.provider) || !/^[A-Za-z0-9._~+/=-]{20,400}$/.test(key ?? ''))) throw new HttpsError('invalid-argument', 'נדרש ספק גיבוי שונה ומפתח תקין.');
-    patch.freeBackup = { enabled: b.enabled, provider: b.provider, model: b.model, apiKey: key ?? '' };
-  }
-  if (perUserDaily !== undefined) {
-    if (!Number.isInteger(perUserDaily) || perUserDaily < 0 || perUserDaily > 200) throw new HttpsError('invalid-argument', 'מכסה למשתמש: מספר שלם בין 0 ל-200.');
-    patch.perUserDaily = perUserDaily;
-  }
-  if (request.data?.extraProvider !== undefined) {
-    const entry = request.data.extraProvider;
-    const { FREE_MODELS } = require('./ai/routing');
-    if (!entry || !['openrouter','cloudflare','zai'].includes(entry.provider) || typeof entry.enabled !== 'boolean' || typeof entry.freeConfirmed !== 'boolean') throw new HttpsError('invalid-argument', 'ספק נוסף אינו נתמך.');
-    const current = await aiConfig();
-    const previous = current.extraProviders?.[entry.provider];
-    const key = typeof entry.apiKey === 'string' && entry.apiKey.trim() ? entry.apiKey.trim() : previous?.apiKey ?? '';
-    const model = entry.model ?? 'auto';
-    const accountId = entry.accountId ?? '';
-    if (model !== 'auto' && !FREE_MODELS[entry.provider].includes(model)) throw new HttpsError('invalid-argument', 'המודל אינו זמין במסלול הנתמך.');
-    if (entry.enabled && (!entry.freeConfirmed || !/^[A-Za-z0-9._~+/=-]{20,400}$/.test(key) || (entry.provider === 'cloudflare' && !/^[a-f0-9]{32}$/i.test(accountId)))) throw new HttpsError('invalid-argument', 'נדרש מפתח תקין ואישור מסלול ללא חיוב.');
-    patch.extraProviders = { [entry.provider]: { enabled: entry.enabled, freeConfirmed: entry.freeConfirmed, model, apiKey: key, accountId } };
-  }
-  if (globalDaily !== undefined) {
-    if (!Number.isInteger(globalDaily) || globalDaily < 0 || globalDaily > 5000) throw new HttpsError('invalid-argument', 'מכסה כללית: מספר שלם בין 0 ל-5000.');
-    patch.globalDaily = globalDaily;
-  }
-  if (typeof enabled === 'boolean') patch.enabled = enabled;
-  await getFirestore().collection('aiConfig').doc('main').set(patch, { merge: true });
-  await logAction('ai-config', '', '', Object.keys(patch).filter((k) => k !== 'updatedAt' && k !== 'apiKey').join(',') + (patch.apiKey ? ',apiKey' : ''));
-  return { ok: true };
 });

@@ -1,3 +1,4 @@
+import {FirstRun} from '../../../src/features/settings/FirstRun';
 import { useEffect, useState } from 'react';
 import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
 import { useLang } from '../../../src/i18n/useLang';
@@ -80,7 +81,8 @@ function RequireAccount({ phone }: { phone: boolean }) {
                   <LockGate>
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
-                      <RemindersHost />
+                      <FirstRun disabled={phone}>
+                    <RemindersHost />
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />
                         {isAdminEmail(state.user.email) ? <AdminMessageHost /> : null}
@@ -93,6 +95,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                           </DesktopShell>
                         )}
                       </NotificationsProvider>
+                    </FirstRun>
                     </SyncNoticeProvider>
                   </LockGate>
                 </ListsProvider>

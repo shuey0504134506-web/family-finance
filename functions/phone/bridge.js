@@ -31,7 +31,7 @@ const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
-module.exports=function install({transcribe,region,draftActions}){
+module.exports=function install({secrets=[],transcribe,region,draftActions}){
   const opts={region,maxInstances:2,minInstances:0,concurrency:8,timeoutSeconds:60};
   async function config(){
     const db=getFirestore(),c=(await db.doc('phoneConfig/paired').get()).data();
@@ -46,7 +46,7 @@ module.exports=function install({transcribe,region,draftActions}){
        (a.payment&&!(a.payment.dueAt>Date.now())))fail();
     if(!ai)return;
     const grant=await get('aiAccess/'+uid);
-    if(grant?.actionsEnabled!==true||(await get('aiConfig/main'))?.actionsEnabled!==true)fail();
+    if(grant?.actionsEnabled!==true||grant.personal!==true||!grant.providers?.includes('groq'))fail();
     return grant.actionsAt||0;
   }
   async function category(t,db,uid,id){
@@ -146,7 +146,7 @@ module.exports=function install({transcribe,region,draftActions}){
       return {...info,pending:true,pin,until,dry:c.live!==true};
     });
   });
-  const phoneExpense=onRequest(opts,async(req,res)=>{
+  const phoneExpense=onRequest({...opts,secrets},async(req,res)=>{
     res.set('Cache-Control','no-store').type('text/plain');
     try{
       const b=req.body;

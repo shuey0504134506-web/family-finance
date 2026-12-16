@@ -1,3 +1,4 @@
+import {FirstRun} from './features/settings/FirstRun';
 import { PhoneAccess } from './features/transactions/PhoneExpense';
 const phoneEntry = import.meta.env.VITE_PHONE_ENTRY === 'true';
 import { SyncNoticeProvider, useSyncNotice } from './features/sync/SyncNotice';
@@ -135,6 +136,7 @@ function RequireAccount() {
               <ListsProvider uid={state.user.uid}>
                 <LockGate>
                   <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
+                    <FirstRun disabled={phoneEntry}>
                     <RemindersHost />
                     <NotificationsProvider key={state.user.uid}>
                       <InstallReminder />
@@ -143,6 +145,7 @@ function RequireAccount() {
                       <AutoBackupHost />
                       <WebShell key={lang} />
                     </NotificationsProvider>
+                    </FirstRun>
                   </SyncNoticeProvider>
                   </LockGate>
               </ListsProvider>

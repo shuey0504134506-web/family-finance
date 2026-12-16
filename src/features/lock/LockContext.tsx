@@ -1,3 +1,4 @@
+import {verifyGoogle} from '../../firebase/config';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import type { User } from 'firebase/auth';
@@ -42,6 +43,7 @@ interface LockValue {
   locked: boolean;
   /** ננעל מחדש מיד (למשל מכפתור). */
   lockNow: () => void;
+  unlockWithGoogle: () => Promise<UnlockResult>;
   unlockWithPassword: (password: string) => Promise<UnlockResult>;
   unlockWithSecret: (method: 'pin' | 'pattern', secret: string | readonly number[]) => Promise<UnlockResult>;
   setTiming: (timing: LockTiming) => void;
@@ -159,6 +161,11 @@ export function LockProvider({ user, children }: { user: User; children: ReactNo
       config,
       locked,
       lockNow: () => setLocked(true),
+      unlockWithGoogle:async()=>{
+        await verifyGoogle(uid);
+        finishUnlock();
+        return {ok:true};
+      },
       unlockWithPassword,
       unlockWithSecret,
       setTiming: (timing) => patch((c) => ({ ...c, timing })),
@@ -172,7 +179,7 @@ export function LockProvider({ user, children }: { user: User; children: ReactNo
         patch((c) => ({ ...c, method: 'pattern', pattern: hash, fails: 0 }));
       },
     }),
-    [config, locked, unlockWithPassword, unlockWithSecret, patch],
+    [config, locked, unlockWithPassword, unlockWithSecret, patch,uid,finishUnlock],
   );
 
   return <LockContext.Provider value={value}>{children}</LockContext.Provider>;

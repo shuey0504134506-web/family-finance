@@ -1,3 +1,4 @@
+import {googleOnly} from '../../firebase/config';
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
 import { Modal } from '../../components/Modal';
@@ -93,7 +94,7 @@ function EditDetailsDialog({
     if (firstName.length > 60 || lastName.length > 60) return setError('אחד השדות ארוך מדי.');
     if (phone.trim() && !isValidPhone(phone)) return setError('מספר הטלפון אינו תקין.');
     if (emailChanged && !isValidEmail(email)) return setError('יש להזין כתובת מייל תקינה.');
-    if (emailChanged && !password) return setError('להחלפת כתובת מייל יש להזין את הסיסמה הנוכחית.');
+    if (emailChanged && !googleOnly(user) && !password) return setError('להחלפת כתובת מייל יש להזין את הסיסמה הנוכחית.');
 
     setBusy(true);
     setError('');
@@ -126,7 +127,7 @@ function EditDetailsDialog({
         <Field label="שם משפחה" value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" />
         <Field label="כתובת מייל" type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
         <Field label="מספר טלפון" type="tel" inputMode="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
-        {emailChanged && (
+        {emailChanged && !googleOnly(user) && (
           <Field
             label="סיסמה נוכחית (נדרשת להחלפת מייל)"
             type="password"

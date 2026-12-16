@@ -14,7 +14,7 @@ Module._load=original;
 const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'a'.repeat(64)};
 function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט קטגוריה מזון',draftActions,guided=false){
 
-  const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{actionsEnabled:true},
+  const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{personal:true,providers:['groq'],actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
   function query(name,filters=[],sort='',length=Infinity){
     return {name,filters,sort,length,

@@ -1,4 +1,4 @@
-import {useAiActionAccess} from '../../services/aiService';
+import {AiEngines,useEngines} from './AiEngines';
 import { PhoneSettings } from '../transactions/PhoneExpense';
 import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
@@ -32,7 +32,7 @@ export function SettingsScreen() {
   }, []);
   const privacyLabel = usePrivacyLabel();
   const { user } = useReadyAuth();
-  const phoneAllowed=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
+  const phoneAllowed=useEngines()?.providers.includes('groq');
   const [pending, setPending] = useState(0);
   const [unanswered, setUnanswered] = useState(0);
   const [newAccounts, setNewAccounts] = useState(0);
@@ -66,6 +66,7 @@ export function SettingsScreen() {
             <AccountSection />
           </SectionItem>
 
+          <SectionItem id="engines" title="מנועי AI"><AiEngines key={user.uid}/></SectionItem>
           {phoneAllowed && (
             <SectionItem id="phone" title="רישום פעולות בטלפון">
               <PhoneSettings key={user.uid} uid={user.uid} />

@@ -66,6 +66,7 @@ export function defaultVisibleSpace(spaces: readonly Space[]): Space {
 
 /** העסקים שהכנסתם נכנסת למשק הבית: המוצגים, או כולם אם סומן "הכל משתקף". */
 export function countedBusinessIds(businesses: readonly Business[], prefs: DisplayPrefs): string[] {
+  businesses = businesses.filter(b => !b.excludeFromHousehold);
   if (prefs.includeHiddenInHousehold) return businesses.map((b) => b.id);
   const hidden = new Set(prefs.hiddenBusinessIds);
   return businesses.filter((b) => !hidden.has(b.id)).map((b) => b.id);

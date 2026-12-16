@@ -268,7 +268,7 @@ async function requestDrafts(candidate, input, signal) {
     delete req.body.stream_options;
     if (structuredCandidate(candidate)) req.body.response_format = { type: 'json_schema', json_schema: { name: 'action_drafts', strict: true, schema } };
   }
-  const res = await fetch(req.url, { method:'POST', headers:req.headers, body:JSON.stringify(req.body), signal });
+  const res = await fetch(req.url, { method:'POST', redirect:'error', headers:req.headers, body:JSON.stringify(req.body), signal });
   if (!res.ok) return {status:res.status};
   const json = await res.json();
   const text = candidate.provider === 'google'

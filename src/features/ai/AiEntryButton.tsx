@@ -5,7 +5,7 @@ import { useReadyAuth } from "../auth/AuthContext";
 import { useSpace } from "../spaces/SpaceRoute";
 import { useAiActivity } from "./aiSession";
 
-/** כפתור "סקירת AI" במסך הבית: שורה בסגנון הכרטיסים, מתחת לכפתורי ההוספה. מוצג רק למשתמש שהמנהל נתן לו גישה. */
+/** כפתור "סקירת AI" במסך הבית: שורה בסגנון הכרטיסים, מתחת לכפתורי ההוספה. מוצג רק למשתמש שהגדיר מפתח אישי. */
 export function AiEntryButton() {
   const navigate = useNavigate();
   const { user } = useReadyAuth();

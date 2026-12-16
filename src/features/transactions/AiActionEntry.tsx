@@ -1,3 +1,4 @@
+import {useEngines} from '../settings/AiEngines';
 import {PhoneExpense} from './PhoneExpense';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { useState, useRef, useCallback, useEffect, useContext } from 'react';
@@ -147,7 +148,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   const payments=types.flatMap(type=>choicesFor(type,methods[type]).map(choice=>({type,key:choiceKey(choice),name:choiceText(choice)})));
   const browser=(typeof window==='undefined'?{}:window) as {SpeechRecognition?:SpeechConstructor;webkitSpeechRecognition?:SpeechConstructor};
   const SpeechApi=browser.SpeechRecognition??browser.webkitSpeechRecognition;
-  const canRecord=typeof MediaRecorder!=='undefined'&&typeof navigator.mediaDevices?.getUserMedia==='function';
+  const groq=useEngines()?.providers.includes('groq');
+  const canRecord=!!groq&&typeof MediaRecorder!=='undefined'&&typeof navigator.mediaDevices?.getUserMedia==='function';
   const voice=SpeechApi&&permissions?.dictation?'dictation':canRecord&&permissions?.recording?'recording':null;
   const reviewing=rows.length>0&&!editingDescription;
   const stage=phoneMode?'phone':showPermissions?'permissions':reviewing?'review':'capture';
@@ -324,7 +326,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       <button type="button" aria-pressed={!phoneMode} className={phoneMode?'btn btn-secondary':'btn btn-primary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
       <button type="button" aria-pressed={phoneMode} className={phoneMode?'btn btn-primary':'btn btn-secondary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
     </div>}
-    {phoneMode?<PhoneExpense key={uid} uid={uid}/>:<>
+    {phoneMode?(groq?<PhoneExpense key={uid} uid={uid}/>:<p>לחיבור הקו יש להוסיף מפתח Groq בהגדרות מנועי AI.</p>):<>
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>

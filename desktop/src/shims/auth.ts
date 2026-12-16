@@ -4,6 +4,7 @@
  * מנוהל בשכבת ה-session של התוכנה, שמתחברת לכאן דרך setAuthBackend.
  */
 export interface User {
+  readonly providerData?: {providerId:string}[];
   readonly uid: string;
   readonly email: string | null;
   readonly displayName: string | null;
@@ -81,3 +82,9 @@ export const reload = (_u: User): Promise<void> => Promise.reject(new Error('aut
 export const sendEmailVerification = reload;
 export const getIdToken = (_u: User, _forceRefresh?: boolean): Promise<string> =>
   Promise.reject(new Error('auth/operation-not-supported'));
+
+// Shared browser config is type-checked here. Desktop login uses its own entry flow.
+export declare const GoogleAuthProvider: typeof import('firebase-real/auth').GoogleAuthProvider;
+export declare const browserPopupRedirectResolver: unknown;
+export async function signInWithPopup(..._args:unknown[]):Promise<UserCredential>{throw Error('auth/operation-not-supported');}
+export const reauthenticateWithPopup=signInWithPopup;

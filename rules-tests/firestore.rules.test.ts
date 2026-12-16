@@ -7,7 +7,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { expect, vi, afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
 /**
  * בדיקות ל-firestore.rules. דורשות את האמולטור של Firestore:
@@ -653,4 +653,47 @@ it('isolates encrypted backup recovery records and rejects password fields', asy
   await assertFails(updateDoc(doc(alice(), path), { password: 'dummy' }));
   await assertFails(deleteDoc(doc(bob(), path)));
   await assertSucceeds(deleteDoc(doc(alice(), path)));
+});
+
+describe('Personal setup and money moves',()=>{
+  it('keeps vault and notification files server-only and scopes the first-run marker',async()=>{
+    for(const path of ['aiVault/alice','noticeFiles/example']){
+      await assertFails(getDoc(doc(alice(),path)));
+      await assertFails(setDoc(doc(alice(),path),{data:'demo'}));
+    }
+    const path='users/alice/settings/firstRun';
+    await assertSucceeds(setDoc(doc(alice(),path),{completed:false}));
+    await assertSucceeds(setDoc(doc(alice(),path),{completed:true}));
+    await assertFails(setDoc(doc(bob(),path),{completed:false}));
+    await assertFails(setDoc(doc(alice(),path),{completed:true,extra:1}));
+  });
+  it('moves selected entries once, keeps the rest and rolls back collisions and stale previews',async()=>{
+    const db=alice();
+    vi.doMock('../src/firebase/config',()=>({auth:{currentUser:{uid:'alice'}},db}));
+    const {loadHousehold,moveSelected}=await import('../src/services/moveTransactions');
+    const target={id:'shop',name:'עסק',sortOrder:2,createdAt:1,updatedAt:1,excludeFromHousehold:true};
+    const ref=(kind:string,id:string)=>doc(db,'users/alice/'+kind+'/'+id);
+    await setDoc(ref('businesses','shop'),target);
+    for(const id of ['first','second','third'])await setDoc(ref('householdTransactions',id),transaction({},id));
+    const list=await loadHousehold('alice',false);
+    const move=(rows:typeof list)=>moveSelected('alice',false,target,rows,()=>undefined);
+    await move([list[0]!]);
+    expect((await loadHousehold('alice',false)).length).toBe(2);
+    await expect(move(list)).rejects.toThrow();
+    const dest=ref('businessTransactions',list[0]!.id);
+    const data=(await getDoc(dest)).data()!;
+    expect(data).toMatchObject({id:list[0]!.id,businessId:'shop',amountAgorot:12550});
+    expect((await getDoc(ref('categories',data.categoryId))).data()).toMatchObject({scope:'business',businessId:'shop',name:'מזון'});
+    await setDoc(ref('householdTransactions',list[0]!.id),list[0]!);
+    await expect(move(list)).rejects.toThrow();
+    expect(await loadHousehold('alice',false)).toHaveLength(3);
+    await deleteDoc(ref('householdTransactions',list[0]!.id));
+    await updateDoc(ref('householdTransactions',list[1]!.id),{amountAgorot:9000});
+    await expect(move(list.slice(1))).rejects.toThrow();
+    expect(await loadHousehold('alice',false)).toHaveLength(2);
+    await move(await loadHousehold('alice',false));
+    expect(await loadHousehold('alice',false)).toHaveLength(0);
+    expect((await getDocs(collection(db,'users/alice/businessTransactions'))).size).toBe(3);
+    expect((await getDocs(collection(db,'users/alice/categories'))).size).toBe(1);
+  });
 });

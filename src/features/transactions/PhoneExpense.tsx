@@ -4,7 +4,7 @@ import {useEffect, useState} from 'react';
 import {getFunctions, httpsCallable} from 'firebase/functions';
 import {app,auth} from '../../firebase/config';
 import type {Category} from '../../domain/types';
-import {useAiActionAccess} from '../../services/aiService';
+import {useEngines} from '../settings/AiEngines';
 import {useReadyAuth} from '../auth/AuthContext';
 
 type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
@@ -19,8 +19,8 @@ export function PhoneSettings({uid}:{uid:string}){
 }
 export function PhoneAccess(){
   const {user}=useReadyAuth();
-  const allowed=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
-  return allowed?<PhoneSettings key={user.uid} uid={user.uid}/>:<p role="status">נדרשת הרשאה ליצירת פעולות באמצעות AI.</p>;
+  const allowed=useEngines()?.providers.includes('groq');
+  return allowed?<PhoneSettings key={user.uid} uid={user.uid}/>:<p role="status">יש להוסיף מפתח Groq בהגדרות תחת מנועי AI.</p>;
 }
 function CategoryField({categories,value,change,income}:{income:boolean;categories:Category[];value:string;change:(v:string)=>void}){
   return <label>קטגוריה

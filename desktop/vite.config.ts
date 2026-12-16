@@ -46,6 +46,7 @@ export default defineConfig({
   publicDir: here('../public'),
   resolve: {
     alias: [
+      { find: './moveStore', replacement: here('src/shims/moveStore.ts') },
       { find: /^(\.\.?\/)+services\/optimisticUser$/, replacement: here('src/shims/optimisticUser.ts') },
       { find: 'ff-i18n', replacement: here('../src/i18n') },
       { find: /^firebase\/firestore$/, replacement: here('src/shims/firestore.ts') },

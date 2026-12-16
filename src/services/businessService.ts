@@ -35,6 +35,7 @@ export function subscribeBusinesses(
 export function saveBusiness(uid: string, business: Business): Promise<void> {
   return setDoc(doc(db, 'users', uid, 'businesses', business.id), {
     id: business.id,
+    excludeFromHousehold: business.excludeFromHousehold === true,
     name: business.name.trim(),
     sortOrder: business.sortOrder,
     createdAt: business.createdAt,

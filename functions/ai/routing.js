@@ -41,13 +41,17 @@ function candidatesFor(cfg, consent, consentVersion = 3) {
   return Array.from({length:Math.max(0,...pools.map(p=>p.length))},(_,i)=>pools.map(p=>p[i]).filter(Boolean)).flat();
 }
 const retryAfter=new Map();
+function scope(candidate){
+  return candidate.provider + ':' + require('node:crypto').createHash('sha256').update(candidate.apiKey??'').digest('hex');
+}
 function availableCandidate(candidate, now=Date.now()) {
-  return (retryAfter.get(candidate.provider)??0)<=now && (retryAfter.get(`${candidate.provider}:${candidate.model}`)??0)<=now;
+  return (retryAfter.get(scope(candidate))??0)<=now && (retryAfter.get(`${scope(candidate)}:${candidate.model}`)??0)<=now;
 }
 function recordProviderFailure(candidate, status, now=Date.now()) {
   const providerWide=[401,402,403,429].includes(status);
   const retryMs=status===429?60000:providerWide?300000:status===404?600000:30000;
-  retryAfter.set(providerWide?candidate.provider:`${candidate.provider}:${candidate.model}`,now+retryMs);
+  if(retryAfter.size>=2048)retryAfter.clear();
+  retryAfter.set(providerWide?scope(candidate):`${scope(candidate)}:${candidate.model}`,now+retryMs);
 }
 function compactForGroq(data, question, maxLength = 10000) {
   const words=[...new Set([...(String(question).match(/[\p{L}\p{N}]{3,}/gu)??[]), ...(Array.isArray(data.matchedKeywords)?data.matchedKeywords.filter(w=>typeof w==='string'):[])])];

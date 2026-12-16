@@ -1,3 +1,4 @@
+import {NoticeDownload,type FileInfo} from '../admin/NoticeFile';
 import { PhoneCorrection, type PhoneDraft } from '../transactions/PhoneExpense';
 import { privateStorage } from '../../services/devicePrivacy';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -26,6 +27,7 @@ import { useLang } from '../../i18n/useLang';
 import { tr } from '../../i18n/translate';
 
 interface Notice {
+  file?:FileInfo;
   id: string;
   title: string;
   body: string;
@@ -77,7 +79,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const stopApproval = subscribeApproval(uid, ({ notices }) => setAdmin(notices.map(n => ({
-      id: 'admin-' + n.id, title: n.title || 'הודעה מהמנהל', body: n.text,
+      id: 'admin-' + n.id, title: n.title || 'הודעה מהמנהל', body: n.text,file:n.file,
       date: n.createdAt ?? 0, admin: true, reply: true, popup: true,
     }))), () => setAdmin([]));
     const stopReplies = subscribeMyMessages(uid, messages => setReplies(messages.filter(m => m.reply).map(m => ({
@@ -153,7 +155,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     date: deferredUpdate.date,
     update: deferredUpdate.info,
   }] : [];
-  const items = [...systemItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => (n.processingUntil ?? 0) <= now && (n.phoneDraft || now - n.date < 30 * DAY))]
+  const items = [...systemItems, ...updateItems, ...admin, ...replies.filter(r=>!admin.some(n=>n.id==='admin-'+r.id+'-'+r.date)), ...taskItems, ...debtItems, ...events.filter(n => (n.processingUntil ?? 0) <= now && (n.phoneDraft || now - n.date < 30 * DAY))]
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}
@@ -186,7 +188,7 @@ function NotificationReply({ notice, uid, email }: { notice: Notice; uid: string
   if (state === 'sent' || state === 'queued') return <p role="status">{state === 'sent' ? 'התגובה נשלחה' : 'התגובה ממתינה לחיבור'}</p>;
   return <div className="stack">
     <textarea className="input" aria-label="תגובה למנהל" value={draft} maxLength={1500} onChange={e => setDraft(e.target.value)} />
-    <button type="button" className="btn btn-primary" disabled={!draft.trim() || state === 'sending'} onClick={() => void send()}>שליחה</button>
+    <button type="button" className="btn btn-primary reply-submit" disabled={!draft.trim() || state === 'sending'} onClick={() => void send()}>שליחה</button>
     {state === 'error' && <p role="alert">לא ניתן לשלוח את התגובה. יש לנסות שוב.</p>}
   </div>;
 }
@@ -222,6 +224,7 @@ function NotificationPopup({ uid, email, now }: { now: number; uid: string; emai
   return <NotificationDialog key={next.id} title={next.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):next.title} onClose={close}
     uid={uid} ids={[next.reminderKey ?? next.id]} onLater={() => refresh(n => n + 1)}>
       <p className="notification-body">{next.body}</p>
+      {next.file&&<NoticeDownload file={next.file}/>}
       {next.phoneDraft && <Link className="btn btn-primary" to={"/notifications#"+next.id} onClick={close}>השלמת הפעולה</Link>}
       {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
       {next.to && <Link className="btn btn-primary" to={next.to} onClick={close}>פתיחה</Link>}
@@ -254,6 +257,7 @@ export function NotificationsScreen() {
       {visible.map(n => <article className="card stack" id={n.id} key={n.id}>
         <h2 className="card-title">{n.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):n.title}</h2>
         <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
+        {n.file&&<NoticeDownload file={n.file}/>}
         {n.phoneDraft&&<PhoneCorrection uid={user.uid} id={n.id} draft={n.phoneDraft}/>}
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}
         {n.to && <Link to={n.to} onClick={() => mark(n.id, 'read')}>פתיחה</Link>}

@@ -1,3 +1,4 @@
+import {GoogleButton} from './GoogleButton';
 import { auth } from '../../firebase/config';
 import { chooseDevicePrivacy, isSharedDevice } from '../../services/devicePrivacy';
 import { Capacitor } from '@capacitor/core';
@@ -130,6 +131,7 @@ export function LoginScreen() {
             {busy ? 'נכנס…' : 'כניסה'}
           </button>
         </form>
+        <GoogleButton busy={busy} setBusy={setBusy}/>
 
         <p className="auth-footer-link auth-pill">
           <Link to="/forgot-password" state={{ email: effectiveEmail }}>

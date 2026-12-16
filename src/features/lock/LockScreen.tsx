@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {googleOnly} from '../../firebase/config';
 import { Field } from '../../components/Field';
 import { AuthShell } from '../../components/AuthShell';
 import { effectiveMethod, needsPasswordFallback } from '../../domain/appLock';
@@ -25,7 +26,7 @@ export function LockGate({ children }: { children: ReactNode }) {
 }
 
 function LockScreen() {
-  const { config, unlockWithPassword, unlockWithSecret } = useLock();
+  const { config, unlockWithGoogle, unlockWithPassword, unlockWithSecret } = useLock();
   const { signOutUser } = useAuth();
   const { user } = useReadyAuth();
   const [resetInfo, setResetInfo] = useState('');
@@ -71,7 +72,7 @@ function LockScreen() {
     <AuthShell label="האפליקציה נעולה" className="lock-screen-shell" width={360}>
       <div className="lock-card">
         <h1 className="center-title">האפליקציה נעולה</h1>
-        {usePassword ? (
+        {usePassword && googleOnly(user)?<button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run(unlockWithGoogle)}>פתיחה באמצעות Google</button>:usePassword ? (
           <PasswordUnlock busy={busy} onSubmit={(pw) => run(() => unlockWithPassword(pw))} />
         ) : method === 'pin' && config.pin ? (
           <PinUnlock
@@ -103,7 +104,7 @@ function LockScreen() {
         )}
 
         <div className="stack">
-          {usePassword && (
+          {usePassword && !googleOnly(user) && (
             <button type="button" className="link-btn" disabled={busy} onClick={() => void sendReset()}>
               שכחתי סיסמה
             </button>

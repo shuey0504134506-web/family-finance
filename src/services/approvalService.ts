@@ -16,6 +16,7 @@ export interface PaymentNotice {
 }
 
 export interface AdminNotice {
+  file?:{id:string;name:string};
   createdAt?: number;
   id: string;
   title: string;
@@ -32,7 +33,7 @@ export interface ApprovalSnapshot {
 function parseNotice(raw: unknown): AdminNotice | null {
   const n = raw as Partial<AdminNotice> | null | undefined;
   if (!n || typeof n.id !== 'string' || typeof n.text !== 'string' || !n.text) return null;
-  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt };
+  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt,file:n.file??undefined };
 }
 
 function parsePayment(raw: unknown): PaymentNotice | null {

@@ -4,6 +4,10 @@ import { onSnapshot } from '../firebase/cacheFirst';
 import { app, db } from '../firebase/config';
 export { setApprovalRequired, subscribeApprovalRequired } from './approvalService';
 
+export async function loadAiUsage(uid:string){
+  return (await httpsCallable<{uid:string},{requests:number;tokens:number}>(functions(),'adminAiUsage')({uid})).data;
+}
+
 export type ApprovalStatus = 'approved' | 'pending' | 'blocked' | 'none';
 
 export interface PaymentRequest {
@@ -136,8 +140,8 @@ export function subscribeAdminMessages(onData: (list: AdminMessage[]) => void, o
 }
 
 /** מענה להודעה. התשובה גם קופצת אצל המשתמש. */
-export async function replyToMessage(id: string, text: string): Promise<void> {
-  await httpsCallable(functions(), 'adminReplyMessage')({ id, text });
+export async function replyToMessage(id: string, text: string,file?:unknown): Promise<void> {
+  await httpsCallable(functions(), 'adminReplyMessage')({ id, text,file });
 }
 
 export async function deleteMessage(id: string): Promise<void> {
@@ -150,14 +154,14 @@ export async function deleteAccountByAdmin(uid: string): Promise<void> {
 }
 
 /** שליחת הודעה שקופצת אצל המשתמש. uid='all' = לכל החשבונות המאושרים. text ריק = הסרה מחשבון אחד. */
-export async function sendNotice(uid: string | 'all', title: string, text: string): Promise<number> {
-  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uid, title, text });
+export async function sendNotice(uid: string | 'all', title: string, text: string,file?:unknown): Promise<number> {
+  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uid, title, text,file });
   return result.data.sent;
 }
 
 /** הודעה לקבוצת חשבונות נבחרת (עד 500). */
-export async function sendNoticeToGroup(uids: string[], title: string, text: string): Promise<number> {
-  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uids, title, text });
+export async function sendNoticeToGroup(uids: string[], title: string, text: string,file?:unknown): Promise<number> {
+  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uids, title, text,file });
   return result.data.sent;
 }
 
@@ -179,92 +183,4 @@ export interface AdminLogEntry {
 export async function loadAdminLog(): Promise<AdminLogEntry[]> {
   const result = await httpsCallable<void, { entries: AdminLogEntry[] }>(functions(), 'adminListLog')();
   return result.data.entries;
-}
-
-export type AiProvider = 'google' | 'openai' | 'xai' | 'anthropic' | 'deepseek' | 'openrouter' | 'groq';
-export type ExtraAiProvider = 'openrouter' | 'cloudflare' | 'zai';
-export interface ExtraAiConfig { provider: ExtraAiProvider; enabled: boolean; freeConfirmed: boolean; model: string; accountId: string; hasKey: boolean }
-
-export type ManagedAiProvider = 'google' | 'groq' | ExtraAiProvider;
-export interface ProviderUsage {
-  inputTokens?: number;
-  outputTokens?: number;
-  cachedTokens?: number;
-  completed?: number;
-  totalMs?: number;
-  models?: Record<string, { completed: number; successes?: number; failures?: number; tokens?: number }>;
-  requests?: number;
-  successes?: number;
-  failures?: number;
-  tokens?: number;
-  lastStatus?: string | number;
-  lastAt?: number;
-}
-export interface ManagedProvider extends Omit<ExtraAiConfig, 'provider'> {
-  provider: ManagedAiProvider;
-  models: string[];
-  dailyLimit: number | null;
-  monthlyLimit: number | null;
-  usage: { day: ProviderUsage; month: ProviderUsage };
-}
-
-export async function testManagedProvider(provider: ManagedAiProvider) {
-  return (await httpsCallable<{ provider: ManagedAiProvider }, { status: number; model: string }>(
-    functions(), 'adminTestAiProvider',
-  )({ provider })).data;
-}
-
-export async function saveManagedProvider(patch: Pick<ManagedProvider, 'provider' | 'enabled' | 'freeConfirmed' | 'model' | 'accountId' | 'dailyLimit' | 'monthlyLimit'> & { apiKey: string; primary: boolean }): Promise<void> {
-  await httpsCallable(functions(), 'adminSetAiProvider')(patch);
-}
-
-export interface ReviewControls { cacheEnabled: boolean; maxProviderRequests: number; maxOutputTokens: number }
-
-export interface AdminAiInfo {
-  reviewControls?: ReviewControls;
-  reviewRoutes?: { local?: number; cache?: number };
-  providers?: ManagedProvider[];
-  primaryProvider?: ManagedAiProvider | '';
-  reviewPrompt?: string;
-  provider?: AiProvider;
-  extraProviders?: ExtraAiConfig[];
-  freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; hasKey: boolean };
-  hasKey: boolean;
-  /** ארבע הספרות האחרונות של המפתח השמור (המפתח עצמו לא חוזר מהשרת) */
-  keyHint: string;
-  model: string;
-  perUserDaily: number;
-  globalDaily: number;
-  enabled: boolean;
-  usedToday: number;
-  /** שאלות וטוקנים בחודש הנוכחי, לכל המשתמשים ביחד (חסר אם הפונקציה בשרת עוד לא עודכנה) */
-  monthQuestions?: number;
-  monthTokens?: number;
-  /** צריכה לפי משתמש: היום, החודש (שאלות וטוקנים) וסך הכול */
-  usage?: Record<string, { today: number; month: number; monthTokens: number; total: number }>;
-  /** אבחון השאלה האחרונה שנשלחה למודל */
-  last?: { at: number; uid: string; model: string; error?: string; finish?: string; promptTokens?: number; thoughtTokens?: number; outputTokens?: number; answerChars?: number; ms?: number } | null;
-  accessUids: string[];
-  actionsEnabled?: boolean;
-  actionsAccessUids?: string[];
-}
-
-export async function loadAdminAi(): Promise<AdminAiInfo> {
-  return (await httpsCallable<void, AdminAiInfo>(functions(), 'adminGetAi')()).data;
-}
-
-export async function saveAdminAi(patch: { reviewControls?: ReviewControls; reviewPrompt?: string;  extraProvider?: Omit<ExtraAiConfig, 'hasKey'> & { apiKey?: string }; freeBackup?: { enabled: boolean; provider: 'google' | 'groq'; model: string; apiKey?: string }; provider?: AiProvider; apiKey?: string; model?: string; perUserDaily?: number; globalDaily?: number; enabled?: boolean }): Promise<void> {
-  await httpsCallable(functions(), 'adminSetAi')(patch);
-}
-
-export async function setAiAccess(uid: string, enabled: boolean): Promise<void> {
-  await httpsCallable(functions(), 'adminSetAiAccess')({ uid, enabled });
-}
-
-export async function setAiActionsAccess(uid: string, enabled: boolean): Promise<void> {
-  await httpsCallable(functions(), 'adminSetAiActionsAccess')({ uid, enabled });
-}
-
-export async function setAiActionsEnabled(enabled: boolean): Promise<void> {
-  await httpsCallable(functions(), 'adminSetAiActionsEnabled')({ enabled });
 }

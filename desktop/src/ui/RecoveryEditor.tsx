@@ -96,9 +96,8 @@ export function RecoveryEditor({
             <>
               <div className="field recovery-question-field">
                 <label htmlFor={`sq-input-${i}`}>שאלה {i + 1}</label>
-                <div className="recovery-question-row"><input id={`sq-input-${i}`} className="input" value={s.text} maxLength={120} onChange={e => patch(i, {...s,text:e.target.value})} list={`sq-${i}`} /><select className="input recovery-question-picker" aria-label={`בחירת שאלה ${i + 1}`} value="" onChange={e => e.target.value && patch(i,{...s,text:e.target.value})}><option value="">⌄</option>{SUGGESTED_QUESTIONS.map(q=><option key={q} value={q}>{q}</option>)}</select></div>
+                <div className="recovery-question-row"><input id={`sq-input-${i}`} className="input" value={s.text} maxLength={120} onChange={e => patch(i, {...s,text:e.target.value})} /><select className="input recovery-question-picker" aria-label={`בחירת שאלה ${i + 1}`} value="" onChange={e => e.target.value && patch(i,{...s,text:e.target.value})}><option value="">⌄</option>{SUGGESTED_QUESTIONS.map(q=><option key={q} value={q}>{q}</option>)}</select></div>
               </div>
-              <datalist id={`sq-${i}`}>{SUGGESTED_QUESTIONS.map((q) => <option key={q} value={q} />)}</datalist>
               <Field label="התשובה" value={s.answer} autoComplete="off" onChange={(e) => patch(i, { ...s, answer: e.target.value })} />
             </>
           ) : (

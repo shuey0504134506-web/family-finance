@@ -1,3 +1,4 @@
+import { sectionNavigation } from './sectionNavigation';
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft } from '../../components/icons';
@@ -17,7 +18,7 @@ export function useOpenSection(): [string | null, (id: string | null) => void] {
           else next.delete(PARAM);
           return next;
         },
-        { replace: false, state: id ? { fromList: true } : undefined },
+        sectionNavigation(id),
       );
     },
     [setParams],

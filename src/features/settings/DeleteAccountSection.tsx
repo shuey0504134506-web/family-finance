@@ -1,3 +1,4 @@
+import {googleOnly} from '../../firebase/config';
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
 import { clearLockConfig } from '../../services/appLockStorage';
@@ -46,7 +47,7 @@ export function DeleteAccountSection() {
           <p>
             <strong>אי אפשר לשחזר.</strong> מומלץ להוריד קודם גיבוי מלא.
           </p>
-          <Field label="סיסמה" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          {googleOnly(user)?<p>לאישור הפעולה ייפתח חלון אימות של Google.</p>:<Field label="סיסמה" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
           <label className="check-row">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
             <span>הבנתי שכל הנתונים יימחקו לצמיתות</span>

@@ -183,6 +183,7 @@ function cleanBusiness(raw: unknown): RestoreDoc | null {
   if (!isObj(raw)) return null;
   const d = pick(raw, ['id', 'name', 'sortOrder', 'createdAt', 'updatedAt'], false);
   if (!d) return null;
+  if (raw.excludeFromHousehold === true) d.excludeFromHousehold = true;
   const ok = isNonEmpty(d.id, 100) && isNonEmpty(d.name, 60) && isInt(d.sortOrder) && isInt(d.createdAt) && isInt(d.updatedAt);
   return ok ? { id: d.id as string, data: d } : null;
 }

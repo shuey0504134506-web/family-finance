@@ -91,7 +91,7 @@ export async function saveImage(baseName: string, dataUrl: string): Promise<Save
   return saveBrowserBlob(blob, name);
 }
 
-async function saveBrowserBlob(blob: Blob, name: string): Promise<SaveOutcome> {
+export async function saveBrowserBlob(blob: Blob, name: string): Promise<SaveOutcome> {
   const file = new File([blob], name, { type: blob.type });
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
   if (mobile && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {

@@ -1,6 +1,6 @@
 import { isSharedDevice } from '../services/devicePrivacy';
 import { initializeApp } from 'firebase/app';
-import { browserLocalPersistence, browserSessionPersistence, getIdToken, indexedDBLocalPersistence, initializeAuth, reload, sendEmailVerification } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup, reauthenticateWithPopup, browserPopupRedirectResolver, browserLocalPersistence, browserSessionPersistence, getIdToken, indexedDBLocalPersistence, initializeAuth, reload, sendEmailVerification } from 'firebase/auth';
 import {
   initializeFirestore,
   memoryLocalCache,
@@ -53,11 +53,7 @@ export const app = initializeApp({
   appId: values.appId ?? 'not-configured',
 }, isSharedDevice() ? 'shared-session' : undefined);
 
-/**
- * אימות בלי popup/redirect: getAuth מוסיף resolver שבאנדרואיד (ובמובייל בכלל) טוען בכל פתיחה את
- * apis.google.com ו-iframe מ-Google ומחכה להם עד 30 שניות. בלי אינטרנט זה חצי דקה של "טוען".
- * האפליקציה משתמשת רק בכניסה עם מייל וסיסמה, ולכן ה-resolver מיותר.
- */
+// Keep the popup resolver out of startup.
 export const auth = initializeAuth(app, { persistence: isSharedDevice() ? browserSessionPersistence : [indexedDBLocalPersistence, browserLocalPersistence] });
 
 /**
@@ -85,4 +81,22 @@ export async function verifyAdminEmail(uid: string, send: boolean): Promise<'ver
   auth.languageCode = getLang();
   await sendEmailVerification(user);
   return 'sent';
+}
+
+// Only load the popup resolver on an explicit user gesture. Local startup remains network-independent.
+export function googleOnly(user: import('firebase/auth').User){
+  return user.providerData?.some(p=>p.providerId==='google.com')&&!user.providerData.some(p=>p.providerId==='password');
+}
+export async function googleLogin(){
+  const provider=new GoogleAuthProvider();
+  provider.setCustomParameters({prompt:'select_account'});
+  return (await signInWithPopup(auth,provider,browserPopupRedirectResolver)).user.uid;
+}
+export async function verifyGoogle(uid:string){
+  const user=auth.currentUser;
+  if(!user||user.uid!==uid||!googleOnly(user))throw Error('auth/user-mismatch');
+  const provider=new GoogleAuthProvider();
+  provider.setCustomParameters({prompt:'select_account'});
+  const result=await reauthenticateWithPopup(user,provider,browserPopupRedirectResolver);
+  if(result.user.uid!==uid||auth.currentUser!==user)throw Error('auth/user-mismatch');
 }

@@ -1,3 +1,4 @@
+import {googleOnly} from '../../firebase/config';
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
 import { rememberPasswordForLock } from '../../services/lockPassword';
@@ -16,6 +17,7 @@ export function PasswordForm() {
   const [done, setDone] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
+  if(googleOnly(user))return <p>הכניסה לחשבון מתבצעת דרך Google. לפתיחה בלי אינטרנט מומלץ לבחור קוד PIN או תבנית.</p>;
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;

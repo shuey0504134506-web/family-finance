@@ -1,3 +1,4 @@
+import {GoogleButton} from './GoogleButton';
 import { PrivacyPolicyBody } from '../privacy/PrivacyScreen';
 import { PrivacyConsent } from '../privacy/PrivacyConsent';
 import { PRIVACY_CONSENT_REQUIRED } from '../../domain/privacyPolicy';
@@ -121,6 +122,7 @@ export function SignupScreen() {
           <p className="muted">כמה פרטים קצרים ומתחילים.</p>
         </header>
 
+        <GoogleButton signup busy={busy} setBusy={setBusy}/>
         <form className="card form-card" onSubmit={onSubmit} noValidate>
           <div className="signup-grid">
             <Field

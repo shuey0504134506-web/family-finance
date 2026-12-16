@@ -6,7 +6,7 @@ import { listRecovery, saveRecovery } from '../../services/recoveryStore';
 import { useEffect, useState } from 'react';
 import { Field } from '../../components/Field';
 import { createBackupRecipient, MIN_RECOVERY_PASSWORD_LENGTH } from '../../domain/backupEncryption';
-import { auth } from '../../firebase/config';
+import { googleOnly, auth } from '../../firebase/config';
 import { getLang } from '../../i18n/lang';
 import { saveFile } from '../../native/saveFile';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -16,6 +16,7 @@ import { createManagedBackup, latestManagedBackup } from './managedBackup';
 export function AutoBackupControl({ blocked }: { blocked: boolean }) {
   const { record } = useSyncNotice();
   const { user } = useReadyAuth();
+  const google=googleOnly(user);
   const [state, setState] = useState(() => readAutoBackup(user.uid));
   const [last, setLast] = useState<Awaited<ReturnType<typeof latestManagedBackup>>>(null);
   const [account, setAccount] = useState('');
@@ -90,8 +91,8 @@ export function AutoBackupControl({ blocked }: { blocked: boolean }) {
   const activate = async (secret: string) => {
     const recipient = await createBackupRecipient(secret);
     if (auth.currentUser?.uid !== user.uid) return;
-    await saveRecovery(user.uid, recipient.privateKey.salt, secret);
-    setSaved(true);
+    if(!google)await saveRecovery(user.uid, recipient.privateKey.salt, secret);
+    setSaved(!google);
     writeAutoBackup(user.uid, recipient);
     setPassword('');
     setRepeat('');
@@ -102,9 +103,9 @@ export function AutoBackupControl({ blocked }: { blocked: boolean }) {
     <h4 className="subhead">גיבוי אוטומטי שבועי</h4>
     <p className="muted small">שלושת הגיבויים המוצפנים האחרונים נשמרים באפליקציה במכשיר. לשחזור במכשיר אחר יש להוריד עותק ולשמור את סיסמת השחזור בנפרד.</p>
     {state.needsSetup && <p role="status">להמשך הגיבוי השבועי יש להגדיר פעם אחת סיסמת שחזור חדשה בהגדרות הגיבוי.</p>}
-    {isLocalAccount(user) ? <p className="muted small">בחשבון מקומי הסיסמה נשמרת במכשיר הזה בלבד. במכשיר אחר נדרשת סיסמת השחזור.</p> :
+    {google?<p className="muted">בכניסה עם Google יש לשמור את סיסמת השחזור בנפרד. היא אינה נשמרת בחשבון. בלעדיה לא ניתן לפתוח גיבוי מוצפן.</p>:isLocalAccount(user) ? <p className="muted small">בחשבון מקומי הסיסמה נשמרת במכשיר הזה בלבד. במכשיר אחר נדרשת סיסמת השחזור.</p> :
     <p className="muted small">סיסמת השחזור נשמרת מוצפנת בחשבון. אחרי סנכרון וכניסה באותה סיסמת חשבון הקובץ ייפתח אוטומטית. בחשבון אחר או אחרי איפוס סיסמה נדרשת סיסמת השחזור. שמרו אותה בנפרד.</p>}
-    {(!unlocked || showAuth) && <>
+    {!google && (!unlocked || showAuth) && <>
       <Field label="סיסמת החשבון" type="password" autoComplete="current-password" value={account} onChange={e => setAccount(e.target.value)} />
       <button type="button" className="btn btn-secondary" disabled={busy || blocked || !account} onClick={() => void run(async () => {
         try {
@@ -128,7 +129,7 @@ export function AutoBackupControl({ blocked }: { blocked: boolean }) {
         finally { setAccount(''); }
       })}>אימות סיסמת החשבון</button>
     </>}
-    {!showAuth && !revealed.length && <button type="button" className="btn btn-secondary" disabled={blocked || busy} onClick={() => setShowAuth(true)}>הצגת סיסמת השחזור</button>}
+    {!google && !showAuth && !revealed.length && <button type="button" className="btn btn-secondary" disabled={blocked || busy} onClick={() => setShowAuth(true)}>הצגת סיסמת השחזור</button>}
     {revealed.length > 0 && <>
       {revealed.map(({ at, value }) => <p key={at}>{new Date(at).toLocaleString(getLang())} <bdi dir="auto" translate="no">{value}</bdi></p>)}
       <button type="button" className="btn btn-secondary" onClick={() => setRevealed([])}>הסתרת סיסמת השחזור</button>
@@ -147,7 +148,7 @@ export function AutoBackupControl({ blocked }: { blocked: boolean }) {
       })}>הפעלת גיבוי עם הסיסמה השמורה</button>}
       <Field label="סיסמת שחזור לגיבוי אוטומטי" type="password" autoComplete="new-password" error={password && password.length < MIN_RECOVERY_PASSWORD_LENGTH ? 'יש לבחור לפחות 12 תווים' : undefined} value={password} onChange={event => setPassword(event.target.value)} />
       <Field label="אימות סיסמת הגיבוי השבועי" type="password" autoComplete="new-password" error={repeat && password !== repeat ? 'הסיסמאות אינן זהות' : undefined} value={repeat} onChange={event => setRepeat(event.target.value)} />
-      <button type="button" className="btn btn-secondary" disabled={blocked || busy || !unlocked || password.length < MIN_RECOVERY_PASSWORD_LENGTH || password !== repeat} onClick={() => void run(async () => {
+      <button type="button" className="btn btn-secondary" disabled={blocked || busy || (!google && !unlocked) || password.length < MIN_RECOVERY_PASSWORD_LENGTH || password !== repeat} onClick={() => void run(async () => {
         await activate(password);
       })}>שמירת הסיסמה והפעלת גיבוי שבועי</button>
     </>}

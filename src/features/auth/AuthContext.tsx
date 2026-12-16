@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { ensureApprovalRequest } from '../../services/approvalService';
 import { auth } from '../../firebase/config';
 import type { UserProfile } from '../../domain/types';
 import { assertRequiredProfile } from './validation';
@@ -64,7 +65,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () =>
       onAuthStateChanged(auth, (user) => {
         if (!user) { clearOptimistic(); clearRecoverySession(); }
-        setAuthUser(user);
+        // A new Google identity has no approval row yet. The initial profile
+        // listener would otherwise terminate with a permission error.
+        if(user?.providerData?.some(p=>p.providerId==='google.com')){
+          void ensureApprovalRequest(user.uid).then(()=>{
+            if(auth.currentUser===user)setAuthUser(user);
+          });
+        }else setAuthUser(user);
       }),
     [],
   );

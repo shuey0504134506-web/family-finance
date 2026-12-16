@@ -68,6 +68,7 @@ async function writeUserRecords(uid: string, input: NewAccountInput, policyVersi
   // אם כללי האבטחה בשרת עוד לא כוללים את השדה, וכל הכתיבה האטומית נדחית.
   const defaultSettings: Partial<UserSettings> = { ...DEFAULT_SETTINGS };
   delete defaultSettings.annualMode;
+  batch.set(doc(db, 'users', uid, 'settings', 'firstRun'), {completed:false});
   batch.set(doc(db, 'users', uid, 'settings', 'main'), { ...defaultSettings, updatedAt: now });
   batch.set(doc(db, 'users', uid, 'businessProfile', 'main'), {
     name: input.businessName.trim(),

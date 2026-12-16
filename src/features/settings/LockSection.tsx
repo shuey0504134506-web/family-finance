@@ -1,4 +1,6 @@
+import {googleOnly} from '../../firebase/config';
 import { useState } from 'react';
+import {useReadyAuth} from '../auth/AuthContext';
 import { Field } from '../../components/Field';
 import {
   MAX_PIN_LENGTH,
@@ -30,6 +32,7 @@ const TIMING_LABELS: Record<LockTiming, string> = {
  */
 export function LockSection() {
   const lock = useLock();
+  const {user}=useReadyAuth();
   const method = effectiveMethod(lock.config);
   const [setup, setSetup] = useState<'pin' | 'pattern' | null>(null);
   const [notice, setNotice] = useState('');
@@ -58,7 +61,7 @@ export function LockSection() {
         {(Object.keys(METHOD_LABELS) as LockMethod[]).map((m) => (
           <label key={m} className="check-row">
             <input type="radio" name="lock-method" checked={shown === m} onChange={() => choose(m)} />
-            <span>{METHOD_LABELS[m]}</span>
+            <span>{m==='password'&&googleOnly(user)?'כניסה עם Google (דורשת אינטרנט)':METHOD_LABELS[m]}</span>
           </label>
         ))}
       </fieldset>

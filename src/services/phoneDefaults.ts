@@ -1,5 +1,6 @@
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, auth } from '../firebase/config';
+import { isLocalAccount } from './localAccount';
 import { isSharedDevice } from './devicePrivacy';
 import { defaultsKey, readFormDefaults } from './formDefaults';
 
@@ -21,7 +22,7 @@ export function syncPhoneDefaults(uid: string, changed?: 'expense' | 'income') {
   if (!Object.keys(preferences).length) return;
   const defaults = changed ? { [changed]: preferences[changed] ?? '' } : preferences;
   queue = queue.then(async () => {
-    if (auth.currentUser?.uid !== uid) return;
+    if (auth.currentUser?.uid !== uid || isLocalAccount(auth.currentUser)) return;
     const ticket = httpsCallable(getFunctions(app, 'europe-west1'), 'phoneTicket');
     await ticket({ status: true, defaults, seed: !changed });
   }).catch(() => { /* The device preference remains available when offline. */ });
