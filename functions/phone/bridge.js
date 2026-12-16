@@ -8,7 +8,6 @@ const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
 const guided=require('./guided');
 const {processJob}=require('./automatic');
-const {onDocumentCreated}=require('firebase-functions/v2/firestore');
 async function download(file,token,send=fetch){
   const signal=AbortSignal.timeout(10000);
   const response=await send('https://www.call2all.co.il/ym/api/DownloadFile',{
@@ -224,11 +223,16 @@ module.exports=function install({transcribe,region,draftActions}){
         await verify(t,s);
         if(s.phase.startsWith('guided')){
           if(!Object.hasOwn(b,s.key))return s.prompt;
+          let job;
           let prompt=guided.guidedStep(s,b,random,today());
           if(prompt.save){
-            if(!dry)t.create(db.doc('phoneJobs/'+s.id),{
-              uid:s.uid,id:s.id,phone:s.phone,version:s.version,epoch:s.epoch,draft:s.draft,
-            });
+            if(!dry){
+              job={uid:s.uid,id:s.id,phone:s.phone,version:s.version,epoch:s.epoch,draft:s.draft};
+              t.create(db.doc('users/'+s.uid+'/notificationEvents/'+s.id),{
+                title:'פעולה מהטלפון ממתינה להשלמה',body:s.draft.text,date:now,popup:false,
+                phoneDraft:s.draft,processingUntil:now+60000,
+              });
+            }
             delete s.draft;
             prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה');
           }else if(prompt.account){
@@ -260,7 +264,7 @@ module.exports=function install({transcribe,region,draftActions}){
             s.expiresAt=new Date(s.until);
             t.set(ref,s);
           }
-          return prompt;
+          return job?{job,prompt}:prompt;
         }
         const next=step(s,{...b,ApiPhone:number,ApiCallId:call},x=>x,now);
         const close=()=>t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
@@ -293,6 +297,13 @@ module.exports=function install({transcribe,region,draftActions}){
         if(s.phase==='closed')close();else t.set(ref,s);
         return next;
       });
+      if(outcome.job){
+        // Keep the request alive until processing ends, even if the caller hangs up.
+        // Only the transaction which created the draft can reach this branch.
+        try{await finishApproved(db,c,outcome.job);}
+        catch{return res.send(outcome.prompt);}
+        return res.send(outcome.prompt);
+      }
       if(!outcome.file)return res.send(outcome);
       const check=async t=>{
         const s=(await t.get(ref)).data();
@@ -322,10 +333,9 @@ module.exports=function install({transcribe,region,draftActions}){
       }));
     }catch{return res.send(end('לא ניתן לאשר את הפעולה בדקו באפליקציה לפני ניסיון נוסף'));}
   });
-  const phoneProcess=onDocumentCreated({...opts,document:'phoneJobs/{id}',retry:true},async event=>{
-    const {db,c}=await config();
+  async function finishApproved(db,c,job){
     await processJob({
-      db,ref:db.doc('phoneJobs/'+event.params.id),
+      db,job,
       async authorize(t,job){
         if(c.live!==true)return false;
         const link=(await t.get(db.doc('phoneLinks/'+job.phone))).data();
@@ -342,6 +352,6 @@ module.exports=function install({transcribe,region,draftActions}){
         return result.text;
       },
     });
-  });
-  return {phoneExpense,phoneTicket,phoneProcess};
+  }
+  return {phoneExpense,phoneTicket};
 };

@@ -25,31 +25,24 @@ function clean(value){
   return text;
 }
 
-// The job and the ledger share a single identifier. A delayed retry cannot
-// recreate an entry after a manual correction or a successful commit.
-async function processJob({db,ref,authorize,speech}){
-  const job=await db.runTransaction(async t=>{
-    const value=(await t.get(ref)).data();
-    if(!value)return null;
-    if(value.claimedUntil>Date.now())throw Error('Processing in progress');
-    const allowed=await authorize(t,value);
-    t.set(ref,{...value,claimedUntil:Date.now()+90000});
-    return {...value,allowed};
-  });
-  if(!job)return;
+// The fallback draft and ledger entry share an ID. A manual correction
+// or discard while the provider is responding always wins.
+async function processJob({db,job,authorize,speech}){
   const {uid,id,draft}=job;
+  const base='users/'+uid+'/';
+  const eventRef=db.doc(base+'notificationEvents/'+id);
+  const canTranscribe=await db.runTransaction(t=>authorize(t,job));
   const heard={};
-  if(job.allowed){
+  if(canTranscribe){
     await Promise.all(Object.entries(draft.recordings).map(async ([field,file])=>{
       try{heard[field]=clean(await speech(uid,file,field));}
       catch{heard[field]='';}
     }));
   }
   await db.runTransaction(async t=>{
-    if(!(await t.get(ref)).data())return;
-    const base='users/'+uid+'/';
-    const eventRef=db.doc(base+'notificationEvents/'+id);
-    const allowed=job.allowed&&await authorize(t,job);
+    const pending=(await t.get(eventRef)).data();
+    if(!pending?.phoneDraft||!pending.processingUntil)return;
+    const allowed=canTranscribe&&await authorize(t,job);
     const data={...draft,counterparty:heard.counterparty||'',title:heard.title||''};
     let category=null;
     if(allowed&&heard.category){
@@ -62,12 +55,11 @@ async function processJob({db,ref,authorize,speech}){
     if(row){
       const {collection,event}=notice(data.kind,row,now);
       t.create(db.doc(base+collection+'/'+id),row);
-      t.create(eventRef,event);
+      t.set(eventRef,event);
     }else{
       const body=[data.text,data.amountText,data.counterparty,data.title,heard.category].filter(Boolean).join(' ').slice(0,450);
-      t.create(eventRef,{title:'פעולה מהטלפון ממתינה להשלמה',body,date:now,popup:true,phoneDraft:data});
+      t.set(eventRef,{title:'פעולה מהטלפון ממתינה להשלמה',body,date:now,popup:true,phoneDraft:data});
     }
-    t.delete(ref);
   });
 }
 

@@ -5,7 +5,6 @@ const Module=require('node:module');
 const original=Module._load;
 let db;
 Module._load=function(name,...args){
-  if(name==='firebase-functions/v2/firestore')return {onDocumentCreated:(_,fn)=>fn};
   if(name==='firebase-admin/firestore')return {getFirestore:()=>db};
   if(name==='firebase-functions/v2/https')return {onCall:(_,fn)=>fn,onRequest:(_,fn)=>fn,HttpsError:Error};
   return original.call(this,name,...args);
@@ -32,14 +31,10 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
         delete:r=>delete records[path(r)]});
     }};
   global.fetch=async()=>{const wav=Buffer.alloc(75);wav.write('RIFF');wav.write('WAVE',8);return new Response(wav)};
-  const {phoneTicket,phoneExpense,phoneProcess}=install({draftActions,transcribe:async(req,wav,field)=>{
+  const {phoneTicket,phoneExpense}=install({draftActions,transcribe:async(req,wav,field)=>{
     await callback(records);
     return {text:field?speech[field]:speech};
   }});
-  const processNext=async(id=Object.keys(records).find(k=>k.startsWith('phoneJobs/'))?.split('/')[1])=>{
-    await phoneProcess({params:{id}});
-    return id;
-  };
   const request=(data,uid='demo')=>phoneTicket({auth:{uid},data});
   async function call(args){
     let result;
@@ -54,7 +49,7 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
     assert.match(await call({agree:'1'}),/=clip1/);
     return call({clip1:'ok'});
   }
-  return {request,call,start,records,processNext,rows:()=>Object.entries(records).filter(([k])=>k.startsWith('users/demo/householdTransactions/'))};
+  return {request,call,start,records,rows:()=>Object.entries(records).filter(([k])=>k.startsWith('users/demo/householdTransactions/'))};
 }
 test('dry run creates no ledger row',async()=>{
   const {start,call,rows}=setup();
@@ -390,7 +385,7 @@ test('paired menu announces choices with pauses and keeps enrollment unchanged',
 });
 
 test('guided expense stores an app draft once and recordings play only for its owner',async()=>{
-  const {request,call,records,rows,processNext}=setup(true,()=>{},{},undefined,true);
+  const {request,call,records,rows}=setup(true,()=>{},{},undefined,true);
   const {pin}=await request({consent:true});
   let prompt=await call({pin});
   for(const input of ['1','1','125','5','ok','ok','3'])prompt=await choose(call,prompt,input);
@@ -399,7 +394,6 @@ test('guided expense stores an app draft once and recordings play only for its o
   const after=await choose(call,prompt,'1');
   assert.match(after,/נקלטה בהצלחה.*באפליקציה/);
   assert.equal(await choose(call,prompt,'1'),after);
-  await processNext();
   const [draft]=saved(records,'notificationEvents');
   assert.equal(draft.phoneDraft.amountText,'125.05');
   assert.equal(draft.phoneDraft.payment,'credit');
@@ -416,9 +410,10 @@ test('guided expense stores an app draft once and recordings play only for its o
   assert.match(await choose(call,after,'2'),/להוצאה/);
 });
 
-test('shopping recording and explicit approval work without any AI call, also in dry run',async()=>{
+test('shopping recording starts transcription after approval only in live mode',async()=>{
   for(const live of [true,false]){
-    const {request,call,records}=guidedSetup(live);
+    let calls=0;
+    const {request,call,records}=setup(live,()=>calls++,{title:'חלב'},undefined,true);
     const {pin}=await request({consent:true});
     let prompt=await call({pin});
     for(const input of ['1','6'])prompt=await choose(call,prompt,input);
@@ -426,8 +421,8 @@ test('shopping recording and explicit approval work without any AI call, also in
     prompt=await choose(call,prompt,'ok');
     assert.match(prompt,/לאישור/);
     await choose(call,prompt,'1');
-    assert.equal(Object.keys(records).filter(k=>k.startsWith('phoneJobs/')).length,live?1:0);
-    if(live)assert.equal(Object.values(records).find(v=>v.draft?.kind==='shopping').draft.kind,'shopping');
+    assert.equal(calls,live?1:0);
+    assert.equal(saved(records,'shoppingItems').length,live?1:0);
   }
 });
 
@@ -474,7 +469,7 @@ const automaticCases=[
   ['shopping',['6','ok'],{title:'חלב'},'shoppingItems'],
 ];
 for(const [kind,steps,speech,collection] of automaticCases){
-  test('one approval automatically posts '+kind+' once after hangup',async()=>{
+  test('one approval automatically posts '+kind+' once across repeated callbacks',async()=>{
     let calls=0;
     const {request,call,records,processNext}=setup(true,()=>calls++,speech,undefined,true);
     records['users/demo/categories/salary']={scope:'household',active:true,type:'income',name:'משכורת'};
@@ -486,9 +481,7 @@ for(const [kind,steps,speech,collection] of automaticCases){
     const after=await choose(call,prompt,'1');
     await choose(call,prompt,'1');
     await choose(call,after,'1');
-    assert.equal(saved(records,collection).length,0);
-    const id=await processNext();
-    await processNext(id);
+    const id=Object.keys(records).find(k=>k.includes('/notificationEvents/')).split('/').pop();
     assert.equal(calls,Object.keys(speech).length);
     const rows=saved(records,collection);
     assert.equal(rows.length,1);
@@ -504,20 +497,41 @@ for(const issue of ['quota','ambiguous','revoked','unknown','silence']){
   test('keep a recoverable draft on '+issue,async()=>{
     const speech={category:issue==='unknown'?'אינה קיימת':'מזון',counterparty:issue==='silence'?'תודה רבה':'מכולת'};
     let calls=0;
-    const {request,call,records,rows,processNext}=setup(true,()=>{
+    const {request,call,records,rows}=setup(true,records=>{
       calls++;
+      if(issue==='revoked')records['aiAccess/demo'].actionsEnabled=false;
       if(issue==='quota')throw Error('quota');
     },speech,undefined,true);
     const {pin}=await request({consent:true});
     let prompt=await call({pin});
-    for(const input of ['1','1','27','0','ok','ok','1','1'])prompt=await choose(call,prompt,input);
     if(issue==='ambiguous')records['users/demo/categories/duplicate']=records['users/demo/categories/food'];
-    if(issue==='revoked')await request({cancel:true});
-    await processNext();
-    if(issue==='revoked')assert.equal(calls,0);
+    for(const input of ['1','1','27','0','ok','ok','1','1'])prompt=await choose(call,prompt,input);
+
+
+
     assert.equal(rows().length,0);
     const [event]=saved(records,'notificationEvents');
     assert.ok(event.popup&&event.phoneDraft.recordings.category);
     assert.equal(event.phoneDraft.amountText,'27.00');
   });
 }
+
+test('a caller can hang up while transcription is still running',async()=>{
+  let complete,started;
+  const wait=new Promise(resolve=>{complete=resolve;});
+  const recording=new Promise(resolve=>{started=resolve;});
+  const {request,call,records}=setup(true,async()=>{started();await wait;},{title:'חלב'},undefined,true);
+  const {pin}=await request({consent:true});
+  let prompt=await call({pin});
+  for(const input of ['1','6','ok'])prompt=await choose(call,prompt,input);
+  const pending=choose(call,prompt,'1');
+  await recording;
+  const [event]=saved(records,'notificationEvents');
+  assert.ok(event.phoneDraft.recordings.title&&event.processingUntil);
+  const replay=await choose(call,prompt,'1');
+  await choose(call,replay,'1');
+  complete();
+  await pending;
+  assert.equal(saved(records,'shoppingItems').length,1);
+  assert.equal(saved(records,'notificationEvents')[0].phoneDraft,undefined);
+});
