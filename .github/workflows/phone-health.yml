@@ -1,0 +1,23 @@
+name: phone-health
+on:
+  push:
+    branches: [checks/phone-health-41e8]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Confirm deployed endpoints reject empty, unauthenticated requests
+        env:
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          host="https://europe-west1-$PROJECT_ID.cloudfunctions.net"
+          curl --silent --show-error --fail --max-time 30 -d '' "$host/phoneExpense" | grep -q 'go_to_folder=hangup'
+          echo "IVR reached and rejected empty request"
+          code=$(curl --silent --show-error --max-time 30 -o response.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"data":{"status":true}}' "$host/phoneTicket")
+          test "$code" = 401
+          jq -e '.error.status=="UNAUTHENTICATED"' response.json
+          echo "Ticket service reached and required authentication"
