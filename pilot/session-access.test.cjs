@@ -3,8 +3,8 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const Module=require('node:module');
 const data=new Map();
-const db={doc:path=>path,runTransaction:async fn=>fn({
-  get:async path=>({data:()=>structuredClone(data.get(path))}),
+const db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>data.get(path)})}:path,runTransaction:async fn=>fn({
+  get:async path=>({data:()=>structuredClone(data.get(typeof path==='string'?path:'phoneConfig/paired'))}),
   set:(k,v)=>data.set(k,v),delete:k=>data.delete(k),
   create:(k,v)=>{assert.ok(!data.has(k));data.set(k,v);}
 })};
