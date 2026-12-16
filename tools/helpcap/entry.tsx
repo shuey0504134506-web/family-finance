@@ -1,3 +1,5 @@
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from '../../src/firebase/config';
 import { createUserRecords } from '../../src/services/profileService';
 import { saveTransaction } from '../../src/services/transactionService';
 import { saveBudget } from '../../src/services/budgetService';
@@ -35,9 +37,10 @@ async function seed() {
   const hh = en ? 'Our Home' : 'ביתנו האהוב';
   await createUserRecords(uid, {
     firstName: en ? 'Dana' : 'דנה', lastName: en ? 'Cohen' : 'כהן', email: 'dana@example.com',
-    businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh,
+    businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh, privacyAccepted: true,
   });
   const jobs: Array<Promise<void>> = [];
+  await setDoc(doc(db, 'users', uid, 'settings', 'firstRun'), { completed: true });
   const d = Math.min(now.getDate(), 28);
   // משק הבית, החודש
   jobs.push(tx('household', 'income', 0, 1, 12000, en ? 'Salary' : 'משכורת', 'salary', 'משכורת', 'transfer'));

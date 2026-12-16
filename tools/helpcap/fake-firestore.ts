@@ -113,3 +113,6 @@ export const onSnapshot = (target: Ref | Query, ...args: unknown[]) => {
   return () => { listeners.delete(fire); };
 };
 export type Unsubscribe = () => void;
+export const memoryLocalCache = () => ({});
+export const waitForPendingWrites = async () => undefined;
+export const runTransaction = async () => { throw new Error('Transaction is unavailable in the help fixture'); };

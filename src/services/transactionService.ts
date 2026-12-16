@@ -14,73 +14,52 @@ import {
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
 import { deleteAttachments } from './attachmentService';
+import { createSharedSnapshot } from './sharedSnapshot';
 import { monthDateRange, yearMonthOfDate, type YearMonth } from '../domain/dates';
 import type { Scope, Transaction, TransactionRecord } from '../domain/types';
 
-interface SharedEntry {
-  listeners: Set<{ onChange: (records: TransactionRecord[]) => void; onError: (error: Error) => void }>;
-  last: TransactionRecord[] | null;
-  stop: Unsubscribe;
-  timer: ReturnType<typeof setTimeout> | null;
+type TransactionSnapshotMode = 'month' | 'upTo';
+
+// Keep the upstream listener warm on brief navigation between screens.
+const transactionSnapshots = createSharedSnapshot<TransactionRecord[]>(60_000);
+const snapshotKey = (uid: string, scope: Scope, mode: TransactionSnapshotMode, yearMonth: YearMonth) =>
+  JSON.stringify([uid, scope, mode, yearMonth]);
+
+/** null means no snapshot received; [] is a valid empty snapshot. */
+export function peekTransactionSnapshot(uid: string, scope: Scope, mode: TransactionSnapshotMode, yearMonth: YearMonth): TransactionRecord[] | null {
+  return transactionSnapshots.peek(snapshotKey(uid, scope, mode, yearMonth));
 }
 
-const sharedSubscriptions = new Map<string, SharedEntry>();
-
-/** Reuse an already-listening, account-scoped snapshot on the first render.
- * null means no snapshot received; [] is a valid empty snapshot. */
-export function peekTransactionSnapshot(uid: string, scope: Scope, mode: 'month' | 'upTo', yearMonth: YearMonth): TransactionRecord[] | null {
-  return sharedSubscriptions.get(`${uid}|${scope}|${mode}|${yearMonth}`)?.last ?? null;
-}
-
-/** כמה זמן ההאזנה נשארת פתוחה אחרי שהמסך האחרון שהשתמש בה נסגר (מעבר בין מסכים לא קורא שוב מהמטמון). */
-const SHARE_GRACE_MS = 60_000;
-
-/**
- * האזנה משותפת: מסכים שונים (בית, סיכומים, חיפוש) שמבקשים את אותם נתונים מקבלים את אותה האזנה,
- * ומסך שנפתח שוב אחרי רגע מקבל את הנתונים האחרונים מיד, בלי לקרוא ולפענח שוב את כל ההיסטוריה.
- * הנתונים עצמם זהים לגמרי לאלה של האזנה נפרדת.
- */
-function shareSubscription(
-  key: string,
-  start: (onChange: (records: TransactionRecord[]) => void, onError: (error: Error) => void) => Unsubscribe,
+function subscribeSnapshot(
+  uid: string,
+  scope: Scope,
+  mode: TransactionSnapshotMode,
+  yearMonth: YearMonth,
   onChange: (records: TransactionRecord[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  const listener = { onChange, onError };
-  let entry = sharedSubscriptions.get(key);
-  if (entry) {
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = null;
-    entry.listeners.add(listener);
-    if (entry.last) onChange(entry.last);
-  } else {
-    const created: SharedEntry = { listeners: new Set([listener]), last: null, stop: () => undefined, timer: null };
-    entry = created;
-    sharedSubscriptions.set(key, created);
-    created.stop = start(
-      (records) => {
-        created.last = records;
-        for (const l of [...created.listeners]) l.onChange(records);
-      },
-      (error) => {
-        // שגיאה סוגרת את ההאזנה המשותפת, וההאזנה הבאה תיפתח מחדש
-        if (sharedSubscriptions.get(key) === created) sharedSubscriptions.delete(key);
-        created.stop();
-        for (const l of [...created.listeners]) l.onError(error);
-      },
-    );
-  }
-  const current = entry;
-  return () => {
-    current.listeners.delete(listener);
-    if (current.listeners.size > 0 || current.timer) return;
-    current.timer = setTimeout(() => {
-      if (current.listeners.size === 0) {
-        if (sharedSubscriptions.get(key) === current) sharedSubscriptions.delete(key);
-        current.stop();
-      }
-    }, SHARE_GRACE_MS);
+  const start = (change: typeof onChange, fail: typeof onError) => {
+    const { start, end } = monthDateRange(yearMonth);
+    const source = transactionsCollection(uid, scope);
+    const q = mode === 'month'
+      ? query(source, where('date', '>=', start), where('date', '<=', end), orderBy('date', 'desc'))
+      : query(source, where('date', '<=', end), orderBy('date', 'desc'));
+
+    // Metadata transitions matter: pending writes can become server-confirmed without data changing.
+    return onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      const records = snapshot.docs.map((document) => ({
+        ...(document.data() as Transaction),
+        id: document.id,
+        pendingSync: document.metadata.hasPendingWrites,
+        serverConfirmed: !document.metadata.fromCache && !document.metadata.hasPendingWrites,
+      }));
+      // Match the prior consumer contract: only the single-month feed breaks same-date ties.
+      if (mode === 'month') records.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : 0));
+      change(records);
+    }, fail);
   };
+
+  return transactionSnapshots.subscribe(snapshotKey(uid, scope, mode, yearMonth), start, onChange, onError);
 }
 
 /** שם האוסף לפי תחום. עסק ומשק בית נשמרים באוספים נפרדים לגמרי. */
@@ -107,45 +86,7 @@ export function subscribeMonthTransactions(
   onChange: (records: TransactionRecord[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return shareSubscription(
-    `${uid}|${scope}|month|${yearMonth}`,
-    (change, fail) => startMonthSubscription(uid, scope, yearMonth, change, fail),
-    onChange,
-    onError,
-  );
-}
-
-function startMonthSubscription(
-  uid: string,
-  scope: Scope,
-  yearMonth: YearMonth,
-  onChange: (records: TransactionRecord[]) => void,
-  onError: (error: Error) => void,
-): Unsubscribe {
-  const { start, end } = monthDateRange(yearMonth);
-  const q = query(
-    transactionsCollection(uid, scope),
-    where('date', '>=', start),
-    where('date', '<=', end),
-    orderBy('date', 'desc'),
-  );
-
-  return onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snapshot) => {
-      const records = snapshot.docs.map((document) => ({
-        ...(document.data() as Transaction),
-        id: document.id,
-        pendingSync: document.metadata.hasPendingWrites,
-        serverConfirmed: !document.metadata.fromCache && !document.metadata.hasPendingWrites,
-      }));
-      // באותו תאריך: החדשה שנוספה אחרונה מופיעה ראשונה.
-      records.sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : 0));
-      onChange(records);
-    },
-    onError,
-  );
+  return subscribeSnapshot(uid, scope, 'month', yearMonth, onChange, onError);
 }
 
 /**
@@ -185,37 +126,7 @@ export function subscribeTransactionsUpTo(
   onChange: (records: TransactionRecord[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return shareSubscription(
-    `${uid}|${scope}|upTo|${yearMonth}`,
-    (change, fail) => startUpToSubscription(uid, scope, yearMonth, change, fail),
-    onChange,
-    onError,
-  );
-}
-
-function startUpToSubscription(
-  uid: string,
-  scope: Scope,
-  yearMonth: YearMonth,
-  onChange: (records: TransactionRecord[]) => void,
-  onError: (error: Error) => void,
-): Unsubscribe {
-  const { end } = monthDateRange(yearMonth);
-  const q = query(transactionsCollection(uid, scope), where('date', '<=', end), orderBy('date', 'desc'));
-  return onSnapshot(
-    q,
-    { includeMetadataChanges: true },
-    (snapshot) =>
-      onChange(
-        snapshot.docs.map((document) => ({
-          ...(document.data() as Transaction),
-          id: document.id,
-          pendingSync: document.metadata.hasPendingWrites,
-          serverConfirmed: !document.metadata.fromCache && !document.metadata.hasPendingWrites,
-        })),
-      ),
-    onError,
-  );
+  return subscribeSnapshot(uid, scope, 'upTo', yearMonth, onChange, onError);
 }
 
 /** החודש של הפעולה המוקדמת ביותר בתחום, או null אם אין פעולות. נדרש לחישוב "12 חודשים מתחילת התיעוד". */
