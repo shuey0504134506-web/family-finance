@@ -47,7 +47,7 @@ export function saveBusiness(uid: string, business: Business): Promise<void> {
  * מוסיף עסק חדש יחד עם קטגוריות ברירת המחדל שלו, בכתיבה אחת (הכול או כלום).
  * לכל עסק קטגוריות ותקציב משלו.
  */
-export function addBusiness(uid: string, name: string, sortOrder: number): { id: string; saved: Promise<void> } {
+export function addBusiness(uid: string, name: string, sortOrder: number, excludeFromHousehold = false): { id: string; saved: Promise<void> } {
   const now = Date.now();
   const id = newId();
   const batch = writeBatch(db);
@@ -55,6 +55,7 @@ export function addBusiness(uid: string, name: string, sortOrder: number): { id:
     id,
     name: name.trim(),
     sortOrder,
+    ...(excludeFromHousehold ? { excludeFromHousehold: true } : {}),
     createdAt: now,
     updatedAt: now,
   });
