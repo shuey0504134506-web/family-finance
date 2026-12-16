@@ -1,0 +1,50 @@
+name: Release scanned phone candidate
+on:
+  push:
+    branches: [release/phone61-d2a03cc6]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: phone61
+          run-id: 49911667442
+          github-token: ${{ github.token }}
+      - name: Verify approved bundle
+        run: |
+          echo "c92c44c7b6ab1b68f629b39e9fef8515458b6573a62d15f78cea96656438a8a5  phone61.tgz" | sha256sum --check
+          tar -xzf phone61.tgz
+          npm ci --prefix functions --ignore-scripts
+          npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
+      - name: Configure temporary deployment credentials
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          test -n "$KEY"
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+      - name: Publish phoneProcess
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
+          PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only functions:phoneProcess --project "$PROJECT_ID" --non-interactive'
+      - name: Publish phoneTicket,functions:phoneExpense
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
+          PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only functions:phoneTicket,functions:phoneExpense --project "$PROJECT_ID" --non-interactive'
+      - name: Publish hosting
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
+          PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only hosting --project "$PROJECT_ID" --non-interactive'
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
