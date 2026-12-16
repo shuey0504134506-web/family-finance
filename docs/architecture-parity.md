@@ -48,3 +48,29 @@ adapters were refreshed without wiring the experiment to production.
    representative cold/warm timings before claiming a performance gain.
    Use a private build-only preview first. No production releases, DNS updates,
    database writes, or workflow dispatches from this experiment.
+
+## Whole-repository coverage
+
+The rewrite covers every first-party area below, not just the transaction
+screen. A row is complete only when reviewed and its acceptance checks pass.
+The table tracks coverage, not a mandate to replace good code: generated icons,
+media, dependencies, the Gradle wrapper, and other vendored files are not
+rewritten. Lockfiles and build definitions change only for specific reviewed
+reasons. The same applies to public schemas and release identities.
+
+| Area | Source | Status and completion check |
+| --- | --- | --- |
+| Identity, isolation and recovery | `src/features/auth`, `src/firebase`, `src/services`, Firestore rules, `rules-tests` | Open; test access, shared-device sign-out, encrypted restore with receipts, retry, and account teardown with isolated fixtures. |
+| Ledger, money and imports | `src/domain`, `src/data`, transaction feeds and forms, budget, history, FX and import | Started: shared feeds and category decisions. Compare totals, cents, date/month, offline state, no duplicate writes, and import results. |
+| User-facing workflows | Remaining `src/features`, routes, components, hooks, i18n, styles and assets | Open; cover existing layouts, text, keyboard and navigation in RTL/LTR and all target widths. |
+| Cloud and voice | `functions`, `pilot`, Firebase config/indexes, AI and phone entry screens | Open; keep endpoint signatures, permissions and quota semantics; verify via emulator and isolated phone data. |
+| Android | `android`, `capacitor.config.json`, `src/native` | Open; installed-device acceptance for receipt, backup, offline, back button and update integrity; preserve package/signature. |
+| Windows | `desktop`, Electron/renderer boundary, local storage and packaging | Open; installed-device acceptance for upgrade, offline, restore, session boundaries and existing compatibility. |
+| Build, test and documentation | `.github/workflows`, `tools`, `demo`, `public`, `docs`, root configs and manifests | Started: synthetic help fixture and browser comparison. Inventory dead build paths, reproduce candidate builds without publishing, and distinguish examples from production. |
+
+Second slice: transaction category display, precedence, reactivation, and name
+validation now live in a pure domain module. The screen still owns user events,
+writes, and feedback. Existing category order, management dialog, and storage
+contract are preserved. `tools/reliability/transaction_parity.py` compares
+untouched UI entry points using two independently built versions of the same
+in-memory help fixture and blocks all off-origin requests.

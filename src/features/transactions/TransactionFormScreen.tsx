@@ -26,7 +26,14 @@ import {
   type DraftErrors,
   type TransactionDraft,
 } from '../../domain/transactionInput';
-import { businessIdOf, inSpace, type Space } from '../../domain/spaces';
+import { businessIdOf, type Space } from '../../domain/spaces';
+import {
+  planTransactionCategory,
+  prioritizeRecentCategory,
+  transactionCategoryNameError,
+  transactionCategoryOptions,
+  type CategoryOption,
+} from '../../domain/transactionCategories';
 import {
   type StandingOrder,
   type Transaction,
@@ -213,7 +220,7 @@ function TransactionForm({
   }, [user.uid, id, existing]);
 
   // קטגוריות שנוספו עכשיו מהטופס, כדי שיופיעו מיד גם לפני שהמנוי מתעדכן
-  const [added, setAdded] = useState<Array<{ id: string; name: string }>>([]);
+  const [added, setAdded] = useState<CategoryOption[]>([]);
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [categoryError, setCategoryError] = useState('');
@@ -243,24 +250,10 @@ function TransactionForm({
     setAddingPayment(false);
   };
 
-  const options = useMemo(() => {
-    const base = categories
-      .filter(
-        (c) =>
-          inSpace(c, space) &&
-          c.type === draft.type &&
-          // קטגוריה שהושבתה נשארת זמינה לפעולה שכבר משתמשת בה
-          (c.active || c.id === existing?.categoryId),
-      )
-      .map((c) => ({ id: c.id, name: c.name }));
-    const known = new Set(base.map((c) => c.id));
-    // פעולה ישנה שהקטגוריה שלה נמחקה: נשארת זמינה בעריכה בשמה השמור, כדי שלא יידרש לבחור מחדש
-    const orphan =
-      existing && existing.type === draft.type && !categories.some((c) => c.id === existing.categoryId)
-        ? [{ id: existing.categoryId, name: existing.categoryName }]
-        : [];
-    return [...base, ...orphan, ...added.filter((c) => !known.has(c.id) && !orphan.some((o) => o.id === c.id))];
-  }, [categories, space, draft.type, existing, added]);
+  const options = useMemo(
+    () => transactionCategoryOptions(categories, space, draft.type, existing, added),
+    [categories, space, draft.type, existing, added],
+  );
 
   // הקטגוריה האחרונה שבה השתמשו בסוג הזה מופיעה ראשונה (בלי לבחור אותה מראש)
   const lastKey = `ff.lastCategory.v1.${space.key}.${draft.type}`;
@@ -271,8 +264,7 @@ function TransactionForm({
     } catch {
       last = null;
     }
-    const first = options.find((c) => c.id === last);
-    return first ? [first, ...options.filter((c) => c.id !== first.id)] : options;
+    return prioritizeRecentCategory(options, last);
   }, [options, lastKey]);
 
   const [managing, setManaging] = useState<string | null>(null);
@@ -280,28 +272,28 @@ function TransactionForm({
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
 
   const onAddCategory = () => {
-    const name = newCategoryName.trim();
-    if (!name) return setCategoryError('יש להזין שם לקטגוריה.');
-    if (name.length > 60) return setCategoryError('השם ארוך מדי (עד 60 תווים).');
-    const same = options.find((c) => c.name.trim() === name);
-    const dormant = categories.find(
-      (c) => !c.active && inSpace(c, space) && c.type === draft.type && c.name.trim() === name,
-    );
-    if (!same && dormant) {
-      // קטגוריה מושבתת באותו שם: מפעילים אותה מחדש במקום ליצור כפילות
-      updateCategory(user.uid, dormant, { active: true }).catch(failCategory);
-      setAdded((previous) => [...previous, { id: dormant.id, name: dormant.name }]);
-      update('categoryId', dormant.id);
-    } else if (same) {
-      // כבר קיימת קטגוריה בשם הזה: בוחרים אותה במקום ליצור כפילות
-      update('categoryId', same.id);
-    } else {
-      const sortOrder =
-        Math.max(-1, ...categories.filter((c) => inSpace(c, space) && c.type === draft.type).map((c) => c.sortOrder)) + 1;
-      const { id, saved } = createCategory(user.uid, scope, draft.type, name, sortOrder, space.businessId);
-      saved.catch(() => reportFailure('לא הצלחנו לסנכרן את הקטגוריה החדשה. יש לנסות שוב.'));
-      setAdded((previous) => [...previous, { id, name }]);
-      update('categoryId', id);
+    const action = planTransactionCategory(newCategoryName, options, categories, space, draft.type);
+    switch (action.kind) {
+      case 'invalid':
+        return setCategoryError(action.error);
+      case 'select':
+        update('categoryId', action.id);
+        break;
+      case 'reactivate': {
+        const { category } = action;
+        updateCategory(user.uid, category, { active: true }).catch(failCategory);
+        setAdded((previous) => [...previous, { id: category.id, name: category.name }]);
+        update('categoryId', category.id);
+        break;
+      }
+      case 'create': {
+        const { name, sortOrder } = action;
+        const { id, saved } = createCategory(user.uid, scope, draft.type, name, sortOrder, space.businessId);
+        saved.catch(() => reportFailure('לא הצלחנו לסנכרן את הקטגוריה החדשה. יש לנסות שוב.'));
+        setAdded((previous) => [...previous, { id, name }]);
+        update('categoryId', id);
+        break;
+      }
     }
     setNewCategoryName('');
     setCategoryError('');
@@ -455,14 +447,7 @@ function TransactionForm({
               <CategoryDialog
                 name={managed.name}
                 onClose={() => setManaging(null)}
-                nameError={(n) => {
-                  const name = n.trim();
-                  if (!name || name.length > 60) return 'שם לא תקין.';
-                  const taken = categories.some(
-                    (x) => x.id !== managed.id && inSpace(x, space) && x.type === managed.type && x.name.trim() === name,
-                  );
-                  return taken ? 'כבר קיימת קטגוריה בשם הזה.' : null;
-                }}
+                nameError={(name) => transactionCategoryNameError(name, managed, categories, space)}
                 onRename={(n) => {
                   updateCategory(user.uid, managed, { name: n }).catch(failCategory);
                   setAdded((previous) => previous.map((x) => (x.id === managed.id ? { ...x, name: n } : x)));
