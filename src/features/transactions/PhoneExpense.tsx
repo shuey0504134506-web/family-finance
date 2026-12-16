@@ -7,7 +7,7 @@ import type {Category} from '../../domain/types';
 import {useAiActionAccess} from '../../services/aiService';
 import {useReadyAuth} from '../auth/AuthContext';
 
-type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string};
+type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;inquiryEnabled?:boolean;audio?:string};
 const call=async (uid:string,data:unknown)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
   const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket')(data);
@@ -36,6 +36,7 @@ export function PhoneExpense({uid}:{uid:string}) {
   const [message,notify]=useState('');
   const [consent,approve]=useState(false);
   const [disconnect,setDisconnect]=useState('');
+  const [inquiryPin,setInquiryPin]=useState('');
   useEffect(()=>{
     if(busy)return;
     let active=true;
@@ -73,6 +74,17 @@ export function PhoneExpense({uid}:{uid:string}) {
       notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לאמת את מצב הקו.');
     }finally{setBusy(false);}
   }
+  async function saveInquiryPin(pin:string|null){
+    if(busy)return;
+    setBusy(true);notify('');
+    try{
+      const r=await call(uid,{inquiryPin:pin});
+      setTicket(old=>old?{...old,inquiryEnabled:r.inquiryEnabled===true}:old);
+      setInquiryPin('');
+      notify(pin?'קוד הבירור נשמר.':'בירור היתרה והתנועות בטלפון כובה.');
+    }catch{notify('לא ניתן לעדכן את קוד הבירור.');}
+    finally{setBusy(false);}
+  }
   return <div className="stack">
     <a className="btn btn-secondary" href="tel:0772293354"><bdi>077-229-3354</bdi></a>
     <section className="stack" aria-live="polite">
@@ -99,22 +111,44 @@ export function PhoneExpense({uid}:{uid:string}) {
       {ticket.pending&&<p>הפקת קוד חדש תבטל את הקוד הקודם.</p>}
       <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות למשק הבית.</p>
       <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
-        אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.</label>
+        {ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח ולתמלול באמצעות Groq אחרי אישור בטלפון לצורך שמירה אוטומטית. עותקים עשויים להישמר גם לאחר ביטול.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.'}</label>
       <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request('issue')}>{ticket.linked?'הפקת קוד למספר נוסף':'הפקת קוד חד־פעמי'}</button>
     </>}
     {ticket?.pending&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void request('cancelCode')}>ביטול הקוד</button>}
     <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>
+    {ticket?.guided&&ticket.linked&&!ticket.dry&&<form className="stack" onSubmit={e=>{e.preventDefault();void saveInquiryPin(inquiryPin);}}>
+      <h3 className="subhead">קוד לבירור יתרה ותנועות בטלפון</h3>
+      <label>{ticket.inquiryEnabled?'קוד חדש בן שש ספרות':'בחרו קוד בן שש ספרות'}
+        <input className="input" type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{6}" maxLength={6}
+          value={inquiryPin} onChange={e=>setInquiryPin(e.target.value.replace(/[^0-9]/g,''))} required/>
+      </label>
+      <button type="submit" className="btn btn-secondary" disabled={busy||inquiryPin.length!==6}>שמירת קוד בירור</button>
+      {ticket.inquiryEnabled&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void saveInquiryPin(null)}>כיבוי בירור בטלפון</button>}
+    </form>}
     <p role="status">{message}</p>
-    <ol style={{paddingInlineStart:'1.3em'}}>
+    {ticket?.guided?<ol style={{paddingInlineStart:'1.3em'}}>
+      <li>הפיקו קוד חד־פעמי וחייגו ממספר גלוי. בשיחות הבאות מהמספר המחובר אפשר לבחור פעולה מיד.</li>
+      <li>הקישו 1 להוספת פעולה ובחרו את הסוג. הזינו סכום במקשים והקליטו את הפרטים לפי ההנחיות. סיימו כל הקלטה בסולמית.</li>
+      <li>הקישו 1 לאישור. אפשר לנתק מיד. הפעולה תישמר אוטומטית אחרי התמלול. אם חסר פרט או שהזיהוי אינו ברור, תקבלו הודעה להשלמה עם ההקלטות.</li>
+      <li>הקישו 2 ליתרת תנועות משק הבית בחודש הנוכחי, 3 להוצאות אחרונות או 4 להכנסות אחרונות. הזינו את קוד הבירור שקבעתם כאן.</li>
+    </ol>:<ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
       <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
       <li>אמרו את שם הקטגוריה. אם לא ציינתם אמצעי תשלום, הקו ישתמש בברירת המחדל הרגילה שהגדרתם למשק הבית. אפשר לומר גם משימה להתקשר לבנק, חוב מצרכים לדוד שלוש ביצים, חוב כספי לדוד עשרה שקלים או תוסיף לרשימת קניות חלב, ביצים וגבינה.</li>
       <li>הקשיבו לתמלול ולפירוט. הקישו 1 פעם אחת לאישור כל הפעולות, 2 להקלטה מחדש או 3 לביטול. אם חסרים פרטים, 1 ישמור את הפעולות המלאות וישלח רק את החסרות להשלמה במרכז ההודעות.</li>
-    </ol>
+    </ol>}
   </div>;
 }
 
-export type PhoneDraft={kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
+const recordingLabels={
+  counterparty:'שם העסק או האדם',category:'קטגוריה',title:'תיאור הפעולה',
+} as const;
+const recordingButtons={
+  counterparty:'טעינת הקלטה של שם העסק או האדם',category:'טעינת הקלטה של קטגוריה',
+  title:'טעינת הקלטה של תיאור הפעולה',
+} as const;
+type RecordingField=keyof typeof recordingLabels;
+export type PhoneDraft={recordings?:Partial<Record<RecordingField,string>>;kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
 export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:PhoneDraft}){
   const {categories}=useCategories(uid);
   const [data,set]=useState({kind:'expense',title:'',direction:'',...draft});
@@ -123,15 +157,48 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
   const [busy,wait]=useState(false);
   const [error,report]=useState(false);
   const [discard,ask]=useState(false);
+  const [recording,setRecording]=useState<{field:RecordingField;blob:Blob}|null>(null);
+  const [audioUrl,setAudioUrl]=useState('');
+  const [loadingRecording,setLoadingRecording]=useState(false);
+  const [recordingError,setRecordingError]=useState(false);
+  useEffect(()=>{
+    if(!recording)return;
+    const url=URL.createObjectURL(recording.blob);
+    setAudioUrl(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[recording]);
+  async function loadRecording(field:RecordingField){
+    setLoadingRecording(true);setRecordingError(false);
+    try{
+      const {audio}=await call(uid,{playRecording:id,field});
+      if(!audio)throw Error();
+      const bytes=Uint8Array.from(atob(audio),c=>c.charCodeAt(0));
+      setRecording({field,blob:new Blob([bytes],{type:'audio/wav'})});
+    }catch{setRecordingError(true);}
+    finally{setLoadingRecording(false);}
+  }
   const change=(key:keyof PhoneDraft,v:string)=>set(old=>({...old,[key]:v}));
   async function resolve(remove:boolean){
     if(busy)return;
     wait(true);report(false);
-    try{await call(uid,{...data,resolve:id,discard:remove,amountText:data.amountText.replace(',','.')});}
+    try{
+      const {kind,title,direction,amountText,counterparty,categoryId,payment}=data;
+      await call(uid,{kind,title,direction,amountText:amountText.replace(',','.'),counterparty,
+        categoryId,payment,resolve:id,discard:remove});
+    }
     catch{report(true);wait(false);}
   }
   return <form className="stack" onSubmit={e=>{e.preventDefault();void resolve(false);}}>
     <p>הפעולה עדיין לא נשמרה.</p><time>{draft.date}</time>
+    {draft.recordings&&<div className="stack">
+      {(Object.keys(recordingLabels) as RecordingField[]).filter(field=>draft.recordings?.[field]).map(field=>
+        <button key={field} type="button" className="btn btn-secondary" disabled={busy||loadingRecording}
+          onClick={()=>void loadRecording(field)}>{recordingButtons[field]}</button>)}
+      {recording&&audioUrl&&<audio key={audioUrl} controls src={audioUrl} style={{maxWidth:'100%'}}
+        aria-label={recordingLabels[recording.field]}/>}
+      {loadingRecording&&<p role="status">ההקלטה נטענת.</p>}
+      {recordingError&&<p role="alert">לא ניתן לטעון את ההקלטה.</p>}
+    </div>}
     <label>סוג פעולה<select className="input" value={data.kind} onChange={e=>set({...data,kind:e.target.value,categoryId:''})}>
       <option value="expense">הוצאה</option><option value="income">הכנסה</option><option value="debt">חוב כספי</option><option value="goods">מצרכים / חפצים</option><option value="standing">הוראת קבע</option><option value="task">משימה</option><option value="shopping">רשימת קניות</option>
     </select></label>

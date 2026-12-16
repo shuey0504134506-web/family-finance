@@ -1,5 +1,11 @@
 name: Phone candidate verification
 on:
+  pull_request:
+    paths:
+      - 'functions/phone/**'
+      - 'pilot/**'
+      - 'src/features/transactions/PhoneExpense.tsx'
+      - '.github/workflows/phone-check.yml'
   push:
     branches: [feat/yemot-voice-pilot]
 permissions:

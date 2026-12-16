@@ -35,6 +35,7 @@ interface Notice {
   reply?: boolean;
   popup?: boolean;
   phoneDraft?: PhoneDraft;
+  processingUntil?: number;
   reminderKey?: string;
   update?: UpdateInfo;
 }
@@ -152,7 +153,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     date: deferredUpdate.date,
     update: deferredUpdate.info,
   }] : [];
-  const items = [...systemItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => n.phoneDraft || now - n.date < 30 * DAY)]
+  const items = [...systemItems, ...updateItems, ...admin, ...replies, ...taskItems, ...debtItems, ...events.filter(n => (n.processingUntil ?? 0) <= now && (n.phoneDraft || now - n.date < 30 * DAY))]
     .filter(n => !flags[n.id]?.hidden).sort((a, b) => b.date - a.date);
   return <Context.Provider value={{ items, flags, mark }}>
     {children}

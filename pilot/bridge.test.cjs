@@ -12,19 +12,29 @@ Module._load=function(name,...args){
 const install=require('../functions/phone/bridge');
 Module._load=original;
 const env={uid:'demo',phone:'0500000000',did:'0700000000',token:'test',hook:'a'.repeat(64)};
-function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט קטגוריה מזון',draftActions){
+function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ברמי לוי בדיירקט קטגוריה מזון',draftActions,guided=false){
 
   const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
-  db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,initialized:true})})}:path,collection:c=>({name:c,doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
+  function query(name,filters=[],sort='',length=Infinity){
+    return {name,filters,sort,length,
+      where:(field,op,value)=>{assert.equal(op,'==');return query(name,[...filters,[field,value]],sort,length);},
+      orderBy:(field,direction)=>{assert.equal(direction,'desc');return query(name,filters,field,length);},
+      limit:limit=>query(name,filters,sort,limit)};
+  }
+  db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,guided,initialized:true})})}:path,collection:c=>({...query(c),doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
     runTransaction:async fn=>{
       const path=r=>r.path||r;
-      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
+      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&r.filters.every(([field,value])=>records[k][field]===value))
+          .sort((a,b)=>r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
     }};
   global.fetch=async()=>{const wav=Buffer.alloc(75);wav.write('RIFF');wav.write('WAVE',8);return new Response(wav)};
-  const {phoneTicket,phoneExpense}=install({draftActions,transcribe:async()=>{await callback(records);return {text:speech}}});
+  const {phoneTicket,phoneExpense}=install({draftActions,transcribe:async(req,wav,field)=>{
+    await callback(records);
+    return {text:field?speech[field]:speech};
+  }});
   const request=(data,uid='demo')=>phoneTicket({auth:{uid},data});
   async function call(args){
     let result;
@@ -352,4 +362,176 @@ test('an account cannot transfer an already linked number using another account 
  const first=(await request({status:true})).lines[0];
  await assert.rejects(request({cancel:true,lineId:first.id},'different'));
  assert.equal((await request({status:true})).lines[0].phone,env.phone);
+});
+
+const guidedSetup=(live=true)=>setup(live,()=>assert.fail('guided calls must not transcribe'),undefined,
+  ()=>assert.fail('guided calls must not analyze speech'),true);
+
+const keyOf=prompt=>/=([a-zA-Z0-9]+),/.exec(prompt)?.[1];
+const choose=(call,prompt,value)=>call({[keyOf(prompt)]:value});
+
+test('paired menu announces choices with pauses and keeps enrollment unchanged',async()=>{
+  const {request,call}=guidedSetup();
+  assert.match(await call({}),/=pin,,10,10,18,No$/);
+  const {pin}=await request({consent:true});
+  const menu=await call({pin});
+  assert.equal(await call({ApiCallId:'second'}),menu);
+  assert.match(menu,/להוספת פעולות.*,,1,1,1,No/);
+  const balance=await choose(call,menu,'next');
+  assert.match(balance,/לבירור יתרת החודש/);
+  const expenses=await choose(call,balance,'next');
+  assert.match(expenses,/להוצאות אחרונות/);
+  assert.match(await choose(call,expenses,'next'),/להכנסות אחרונות/);
+});
+
+test('guided expense stores an app draft once and recordings play only for its owner',async()=>{
+  const {request,call,records,rows}=setup(true,()=>{},{},undefined,true);
+  const {pin}=await request({consent:true});
+  let prompt=await call({pin});
+  for(const input of ['1','1','125','5','ok','ok','3'])prompt=await choose(call,prompt,input);
+  assert.match(prompt,/125 שקלים ועוד 5 אגורות אשראי/);
+  assert.equal(saved(records,'notificationEvents').length,0);
+  const after=await choose(call,prompt,'1');
+  assert.match(after,/נקלטה בהצלחה.*באפליקציה/);
+  assert.equal(await choose(call,prompt,'1'),after);
+  const [draft]=saved(records,'notificationEvents');
+  assert.equal(draft.phoneDraft.amountText,'125.05');
+  assert.equal(draft.phoneDraft.payment,'credit');
+  assert.notEqual(draft.phoneDraft.recordings.category,draft.phoneDraft.recordings.counterparty);
+  const path=Object.keys(records).find(key=>key.includes('/notificationEvents/'));
+  const id=path.split('/').pop();
+  records['approvals/other']=records['approvals/demo'];records['aiAccess/other']=records['aiAccess/demo'];
+  assert.match((await request({playRecording:id,field:'category'})).audio,/^UklGR/);
+  await assert.rejects(request({playRecording:id,field:'category'},'other'));
+  assert.equal(rows().length,0);
+  await request({resolve:id,kind:'expense',categoryId:'food',counterparty:'מכולת',amountText:'125.05',payment:'credit'});
+  assert.equal(rows()[0][1].amountAgorot,12505);
+  await assert.rejects(request({playRecording:id,field:'category'}));
+  assert.match(await choose(call,after,'2'),/להוצאה/);
+});
+
+test('shopping recording starts transcription after approval only in live mode',async()=>{
+  for(const live of [true,false]){
+    let calls=0;
+    const {request,call,records}=setup(live,()=>calls++,{title:'חלב'},undefined,true);
+    const {pin}=await request({consent:true});
+    let prompt=await call({pin});
+    for(const input of ['1','6'])prompt=await choose(call,prompt,input);
+    assert.match(prompt,/שם הפריט.*סולמית/);
+    prompt=await choose(call,prompt,'ok');
+    assert.match(prompt,/לאישור/);
+    await choose(call,prompt,'1');
+    assert.equal(calls,live?1:0);
+    assert.equal(saved(records,'shoppingItems').length,live?1:0);
+  }
+});
+
+test('financial inquiries require an app PIN, speak only household entries, and apply rate limits',async()=>{
+  const {request,call,records}=guidedSetup();
+  const {pin}=await request({consent:true});
+  let menu=await call({pin});
+  assert.match(await choose(call,menu,'2'),/הגדירו קוד/);
+  await request({inquiryPin:'654321'});
+  assert.equal((await request({status:true})).inquiryEnabled,true);
+  assert.doesNotMatch(JSON.stringify(records),/654321/);
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
+  const yearMonth=date.slice(0,7);
+  records['users/demo/householdTransactions/expense']={type:'expense',amountAgorot:8001,date,yearMonth};
+  records['users/demo/householdTransactions/income']={type:'income',amountAgorot:1000,date,yearMonth};
+  records['users/demo/businessTransactions/other']={type:'income',amountAgorot:100000,date,yearMonth};
+  menu=await call({ApiCallId:'balance'});
+  const balance=(prompt,value)=>choose(args=>call({...args,ApiCallId:'balance'}),prompt,value);
+  let ask=await balance(menu,'2');
+  assert.match(ask,/שש הספרות/);
+  ask=await balance(ask,'000000');
+  assert.match(ask,/קוד שגוי/);
+  assert.match(await balance(ask,'654321'),/מינוס 70 שקלים ועוד 1 אגורות/);
+  for(const [id,option,expected] of [['expenses','3',/הוצאות אחרונות.*80 שקלים/],['income','4',/הכנסות אחרונות.*10 שקלים/]]){
+    const prompt=await call({ApiCallId:id});
+    const send=(p,v)=>choose(args=>call({...args,ApiCallId:id}),p,v);
+    assert.match(await send(await send(prompt,option),'654321'),expected);
+  }
+  menu=await call({ApiCallId:'locked'});
+  const locked=(prompt,value)=>choose(args=>call({...args,ApiCallId:'locked'}),prompt,value);
+  ask=await locked(menu,'4');
+  for(let i=0;i<5;i++)ask=await locked(ask,'000000');
+  assert.match(ask,/רבע שעה/);
+  menu=await call({ApiCallId:'again'});
+  assert.match(await choose(args=>call({...args,ApiCallId:'again'}),menu,'2'),/רבע שעה/);
+});
+
+const automaticCases=[
+  ['expense',['1','125','05','ok','ok','3'],{counterparty:'מכולת.',category:'קטגוריה מזון.'},'householdTransactions'],
+  ['income',['2','400','0','ok','ok','2'],{counterparty:'מעסיק',category:'משכורת'},'householdTransactions'],
+  ['debt',['3','2','80','10','ok','1'],{counterparty:'דוד'},'debts'],
+  ['goods',['4','1','ok','ok'],{counterparty:'דוד',title:'כוס קמח'},'debts'],
+  ['task',['5','ok'],{title:'להתקשר לבנק'},'tasks'],
+  ['shopping',['6','ok'],{title:'חלב'},'shoppingItems'],
+];
+for(const [kind,steps,speech,collection] of automaticCases){
+  test('one approval automatically posts '+kind+' once across repeated callbacks',async()=>{
+    let calls=0;
+    const {request,call,records,processNext}=setup(true,()=>calls++,speech,undefined,true);
+    records['users/demo/categories/salary']={scope:'household',active:true,type:'income',name:'משכורת'};
+    const {pin}=await request({consent:true});
+    let prompt=await call({pin});
+    for(const input of ['1',...steps])prompt=await choose(call,prompt,input);
+    assert.match(prompt,/לאישור תמלול ושמירה/);
+    assert.equal(calls,0);
+    const after=await choose(call,prompt,'1');
+    await choose(call,prompt,'1');
+    await choose(call,after,'1');
+    const id=Object.keys(records).find(k=>k.includes('/notificationEvents/')).split('/').pop();
+    assert.equal(calls,Object.keys(speech).length);
+    const rows=saved(records,collection);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].id,id);
+    assert.equal(saved(records,'notificationEvents')[0].popup,false);
+    if(kind==='expense')assert.deepEqual([rows[0].amountAgorot,rows[0].categoryId,rows[0].paymentMethod],[12505,'food','credit']);
+    if(kind==='income')assert.equal(rows[0].categoryId,'salary');
+    if(kind==='goods')assert.equal(rows[0].note,'כוס קמח');
+    if(kind==='debt')assert.equal(rows[0].direction,'owed');
+  });
+}
+for(const issue of ['quota','ambiguous','revoked','unknown','silence']){
+  test('keep a recoverable draft on '+issue,async()=>{
+    const speech={category:issue==='unknown'?'אינה קיימת':'מזון',counterparty:issue==='silence'?'תודה רבה':'מכולת'};
+    let calls=0;
+    const {request,call,records,rows}=setup(true,records=>{
+      calls++;
+      if(issue==='revoked')records['aiAccess/demo'].actionsEnabled=false;
+      if(issue==='quota')throw Error('quota');
+    },speech,undefined,true);
+    const {pin}=await request({consent:true});
+    let prompt=await call({pin});
+    if(issue==='ambiguous')records['users/demo/categories/duplicate']=records['users/demo/categories/food'];
+    for(const input of ['1','1','27','0','ok','ok','1','1'])prompt=await choose(call,prompt,input);
+
+
+
+    assert.equal(rows().length,0);
+    const [event]=saved(records,'notificationEvents');
+    assert.ok(event.popup&&event.phoneDraft.recordings.category);
+    assert.equal(event.phoneDraft.amountText,'27.00');
+  });
+}
+
+test('a caller can hang up while transcription is still running',async()=>{
+  let complete,started;
+  const wait=new Promise(resolve=>{complete=resolve;});
+  const recording=new Promise(resolve=>{started=resolve;});
+  const {request,call,records}=setup(true,async()=>{started();await wait;},{title:'חלב'},undefined,true);
+  const {pin}=await request({consent:true});
+  let prompt=await call({pin});
+  for(const input of ['1','6','ok'])prompt=await choose(call,prompt,input);
+  const pending=choose(call,prompt,'1');
+  await recording;
+  const [event]=saved(records,'notificationEvents');
+  assert.ok(event.phoneDraft.recordings.title&&event.processingUntil);
+  const replay=await choose(call,prompt,'1');
+  await choose(call,replay,'1');
+  complete();
+  await pending;
+  assert.equal(saved(records,'shoppingItems').length,1);
+  assert.equal(saved(records,'notificationEvents')[0].phoneDraft,undefined);
 });
