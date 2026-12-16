@@ -4,13 +4,13 @@ import {useEffect, useState} from 'react';
 import {getFunctions, httpsCallable} from 'firebase/functions';
 import {app,auth} from '../../firebase/config';
 import type {Category} from '../../domain/types';
-import {useEngines} from '../settings/AiEngines';
+import {isLocalAccount} from '../../services/localAccount';
 import {useReadyAuth} from '../auth/AuthContext';
 
-type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
+type Ticket={transcription?:boolean;pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
 const call=async (uid:string,data:unknown)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
-  const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket')(data);
+  const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket',{timeout:15000})(data);
   if(auth.currentUser?.uid!==uid)throw Error();
   return result.data;
 };
@@ -19,8 +19,8 @@ export function PhoneSettings({uid}:{uid:string}){
 }
 export function PhoneAccess(){
   const {user}=useReadyAuth();
-  const allowed=useEngines()?.providers.includes('groq');
-  return allowed?<PhoneSettings key={user.uid} uid={user.uid}/>:<p role="status">יש להוסיף מפתח Groq בהגדרות תחת מנועי AI.</p>;
+  const allowed=!isLocalAccount(user);
+  return allowed?<PhoneSettings key={user.uid} uid={user.uid}/>:<p role="status">הקו זמין בחשבון מקוון בלבד.</p>;
 }
 function CategoryField({categories,value,change,income}:{income:boolean;categories:Category[];value:string;change:(v:string)=>void}){
   return <label>קטגוריה
@@ -44,10 +44,11 @@ export function PhoneExpense({uid}:{uid:string}) {
       try{
         const r=await call(uid,{status:true});
         if(!active)return;
+        notify('');
         setTicket(old=>r.pending&&old?.pin&&old.until===r.until?{...r,pin:old.pin}:r);
         if(r.pending)timer=window.setTimeout(refresh,7000);
       }catch{
-        if(active)notify('לא ניתן לאמת את מצב הקו.');
+        if(active)notify('לא ניתן לבדוק את השיוך. בדקו את החיבור ואת הרשאת הפעולות בחשבון ונסו שוב.');
       }
     }
     if(!ticket)void refresh();
@@ -70,13 +71,15 @@ export function PhoneExpense({uid}:{uid:string}) {
       }
       setDisconnect('');
     }catch{
-      notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לאמת את מצב הקו.');
+      notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לבדוק את השיוך. בדקו את החיבור ואת הרשאת הפעולות בחשבון ונסו שוב.');
     }finally{setBusy(false);}
   }
   return <div className="stack">
     <a className="btn btn-secondary" href="tel:0772293354"><bdi>077-229-3354</bdi></a>
     <section className="stack" aria-live="polite">
       <h3 className="subhead">מספרים מחוברים</h3>
+      {message?<p role="status">{message}</p>:!ticket&&<p>בודקים אילו מספרים מחוברים…</p>}
+      {!ticket&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>}
       {ticket&&!ticket.linked&&<p className="muted">עדיין אין מספר מחובר לחשבון הזה.</p>}
       {ticket?.lines?.map(line=><div key={line.id} className="card stack">
         <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'0.5rem'}}>
@@ -90,6 +93,8 @@ export function PhoneExpense({uid}:{uid:string}) {
       </div>)}
     </section>
     <h3 className="subhead">{ticket?.linked?'חיבור מספר נוסף':'חיבור מספר טלפון'}</h3>
+    {ticket?.transcription===false&&<p>התמלול האוטומטי אינו זמין כרגע. פעולות שדורשות פענוח של הקלטה ימתינו להשלמה בהתראות.</p>}
+    {!ticket&&<button type="button" className="btn btn-primary" disabled>הפקת קוד חד־פעמי</button>}
     <strong>מקישים את הקוד רק פעם אחת. בשיחות הבאות מאותו מספר לא צריך קוד נוסף.</strong>
     <p>הפיקו קוד כאן והתקשרו לקו מהמספר החדש עם זיהוי מתקשר גלוי. הקשת הקוד תחבר את המספר לחשבון הזה ותשאיר את שאר המספרים מחוברים.</p>
     {ticket?.pin?<div className="card stack" role="status">
@@ -99,16 +104,15 @@ export function PhoneExpense({uid}:{uid:string}) {
       {ticket.pending&&<p>הפקת קוד חדש תבטל את הקוד הקודם.</p>}
       <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות ולשמוע את יתרת משק הבית והתנועות האחרונות ללא קוד נוסף.</p>
       <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
-        {ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח ולתמלול באמצעות Groq אחרי אישור בטלפון לצורך שמירה אוטומטית. עותקים עשויים להישמר גם לאחר ביטול.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.'}</label>
+        {ticket.transcription===false?'אני מסכים לשמירת ההקלטות בימות המשיח לצורך השמעה והשלמת הפעולה באפליקציה. עותקים עשויים להישמר גם לאחר ביטול.':ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח ולתמלול באמצעות Groq אחרי אישור בטלפון לצורך שמירה אוטומטית. עותקים עשויים להישמר גם לאחר ביטול.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.'}</label>
       <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request('issue')}>{ticket.linked?'הפקת קוד למספר נוסף':'הפקת קוד חד־פעמי'}</button>
     </>}
     {ticket?.pending&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void request('cancelCode')}>ביטול הקוד</button>}
-    <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>
-    <p role="status">{message}</p>
-    {ticket?.guided?<ol style={{paddingInlineStart:'1.3em'}}>
+    {ticket&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>}
+    {ticket?.guided!==false?<ol style={{paddingInlineStart:'1.3em'}}>
       <li>הפיקו קוד חד־פעמי וחייגו ממספר גלוי. בשיחות הבאות מהמספר המחובר אפשר לבחור פעולה מיד.</li>
       <li>הקישו 1 להוספת פעולה ובחרו את הסוג. הזינו סכום במקשים והקליטו את הפרטים לפי ההנחיות. סיימו כל הקלטה בסולמית.</li>
-      <li>הקישו 1 לאישור. אפשר לנתק מיד. הפעולה תישמר אוטומטית אחרי התמלול. אם חסר פרט או שהזיהוי אינו ברור, תקבלו הודעה להשלמה עם ההקלטות.</li>
+      <li>{ticket?.transcription===false?'הקישו 1 לאישור. פתחו את ההתראות באפליקציה כדי להאזין להקלטה ולהשלים פרטים חסרים.':'הקישו 1 לאישור. אפשר לנתק מיד. הפעולה תישמר אוטומטית אחרי התמלול. אם חסר פרט או שהזיהוי אינו ברור, תקבלו הודעה להשלמה עם ההקלטות.'}</li>
       <li>הקישו 2 ליתרת תנועות משק הבית בחודש הנוכחי, 3 להוצאות אחרונות או 4 להכנסות אחרונות.</li>
     </ol>:<ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>

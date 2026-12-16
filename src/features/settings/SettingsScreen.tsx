@@ -1,4 +1,5 @@
-import {AiEngines,useEngines} from './AiEngines';
+import {isLocalAccount} from '../../services/localAccount';
+import {AiEngines} from './AiEngines';
 import { PhoneSettings } from '../transactions/PhoneExpense';
 import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
@@ -32,7 +33,7 @@ export function SettingsScreen() {
   }, []);
   const privacyLabel = usePrivacyLabel();
   const { user } = useReadyAuth();
-  const phoneAllowed=useEngines()?.providers.includes('groq');
+  const phoneAllowed=!isLocalAccount(user);
   const [pending, setPending] = useState(0);
   const [unanswered, setUnanswered] = useState(0);
   const [newAccounts, setNewAccounts] = useState(0);

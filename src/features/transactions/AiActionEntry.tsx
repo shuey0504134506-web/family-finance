@@ -328,7 +328,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       <button type="button" aria-pressed={!phoneMode} className={phoneMode?'btn btn-secondary':'btn btn-primary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
       <button type="button" aria-pressed={phoneMode} className={phoneMode?'btn btn-primary':'btn btn-secondary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
     </div>}
-    {phoneMode?(groq?<PhoneExpense key={uid} uid={uid}/>:<p>לחיבור הקו יש להוסיף מפתח Groq בהגדרות מנועי AI.</p>):<>
+    {phoneMode?<PhoneExpense key={uid} uid={uid}/>:<>
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>
