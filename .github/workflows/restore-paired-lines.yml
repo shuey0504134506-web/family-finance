@@ -1,0 +1,55 @@
+name: Restore paired lines
+
+# דורשת שני סודות בהגדרות המאגר: FIREBASE_SERVICE_ACCOUNT ו-VITE_FIREBASE_PROJECT_ID.
+
+on:
+  push:
+    branches: [checks/restore-paired-lines-1792]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: התקנת חבילות הפונקציות
+        run: npm ci --prefix functions --omit=dev
+
+      - name: בדיקת תחביר של קוד הפונקציות
+        run: node --check functions/index.js
+
+      - name: Check the exact candidate and exercise the offline transcription path
+        run: |
+          test "$(git rev-parse HEAD^)" = "c30317d52ff85760a925118ed1ad0673e7ad012d"
+          node --test pilot/*.test.cjs
+          npm audit --prefix functions --omit=dev --audit-level=high
+      - name: כתיבת מפתח השירות לקובץ זמני
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: Use session keys without persistent storage
+        run: |
+          echo 'module.exports = false;' > functions/ai/vault-mode.js
+          node -e "if (require('./functions/ai/vault-mode')) process.exit(1)"
+      - name: פריסה
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: npx --yes firebase-tools@14 deploy --only functions:phoneExpense,functions:phoneTicket --project "$PROJECT_ID" --non-interactive
+
+      - name: מחיקת המפתח הזמני
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
