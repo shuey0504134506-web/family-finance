@@ -51,3 +51,14 @@ test('only addressed recipients can download an attachment',async()=>{
   assert.throws(()=>validateFile({...file,mime:'image/png'}));
   assert.throws(()=>validateFile({...file,data:'X'.repeat(960001)}));
 });
+test('session keys belong to one uid, never touch storage and never use the owner key',async()=>{
+  const db=store();
+  const input={sessionOwner:'one',sessionKeys:{groq:sample},sessionRevision:32};
+  const cfg=await personalConfig(db,'one',input);
+  assert.deepEqual(Object.keys(cfg.providers),['groq']);
+  assert.equal(cfg.reviewCacheEnabled,false);
+  assert.equal(db.docs.size,0);
+  await assert.rejects(personalConfig(db,'two',input));
+  await assert.rejects(personalConfig(db,'one',{...input,sessionKeys:{groq:null}}));
+  await assert.rejects(personalConfig(db,'one'));
+});

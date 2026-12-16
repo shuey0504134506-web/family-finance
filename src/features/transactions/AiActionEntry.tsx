@@ -1,3 +1,4 @@
+import {sessionPayload,useSessionProviders} from '../../services/sessionAi';
 import {useEngines} from '../settings/AiEngines';
 import {PhoneExpense} from './PhoneExpense';
 import { ScreenHeader } from '../../components/ScreenHeader';
@@ -148,7 +149,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   const payments=types.flatMap(type=>choicesFor(type,methods[type]).map(choice=>({type,key:choiceKey(choice),name:choiceText(choice)})));
   const browser=(typeof window==='undefined'?{}:window) as {SpeechRecognition?:SpeechConstructor;webkitSpeechRecognition?:SpeechConstructor};
   const SpeechApi=browser.SpeechRecognition??browser.webkitSpeechRecognition;
-  const groq=useEngines()?.providers.includes('groq');
+  const temp=useSessionProviders(uid);
+  const groq=useEngines()?.providers.includes('groq')||temp.includes('groq');
   const canRecord=!!groq&&typeof MediaRecorder!=='undefined'&&typeof navigator.mediaDevices?.getUserMedia==='function';
   const voice=SpeechApi&&permissions?.dictation?'dictation':canRecord&&permissions?.recording?'recording':null;
   const reviewing=rows.length>0&&!editingDescription;
@@ -254,7 +256,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(recorded);});
       if(!allowed('recording',revision))return;
       const call=httpsCallable<unknown,{text:string}>(getFunctions(app,'europe-west1'),'aiTranscribeAction',{timeout:60000});
-      const result=await call({audio:encoded,mime:recorded.type,lang:getLang(),consent:true});
+      const result=await call({...sessionPayload(),audio:encoded,mime:recorded.type,lang:getLang(),consent:true});
       if(!allowed('recording',revision))return;
       setText(previous=>[previous,result.data.text].filter(Boolean).join(' ').slice(0,3000));
       setRecorded(null);
@@ -267,7 +269,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
     setReplacement(null);
     try{
       const call=httpsCallable<unknown,{drafts:(Partial<Proposal>&Pick<Proposal,'kind'>)[];unresolved?:string[]}>(getFunctions(app,'europe-west1'),'aiDraftActions',{timeout:65000});
-      const result=await call({text:text.trim(),date:todayIso(),currency:getCurrency(),categories:available.map(({id,name,type})=>({id,name,type})),payments,consent:true});
+      const result=await call({...sessionPayload(),text:text.trim(),date:todayIso(),currency:getCurrency(),categories:available.map(({id,name,type})=>({id,name,type})),payments,consent:true});
 
       if(!allowed('text',revision))return;
       const drafts:Row[]=result.data.drafts.map(row=>({type:'expense',amountText:'',date:'',currency:'',counterparty:'',note:'',categoryId:'',payment:'',title:'',remind:'none',remindDate:'',direction:'',dueDate:'',debtCategory:'',...row,id:newId(),createdAt:Date.now(),titheStatus:'liable',isTithePayment:false}));

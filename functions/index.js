@@ -581,7 +581,9 @@ exports.adminListLog = onCall({ region: REGION }, async (request) => {
 // Personal keys are encrypted outside the user tree and are never returned to clients.
 const { buildRequest } = require('./ai/providers');
 const { personalConfig,savePersonal }=require('./ai/personal');
-const secrets=['AI_VAULT_KEY'];
+const vaultEnabled=require('./ai/vault-mode');
+const secrets=vaultEnabled?['AI_VAULT_KEY']:[];
+const vaultAvailable=()=>vaultEnabled&&Buffer.from(process.env.AI_VAULT_KEY||'','base64').length===32;
 const AI_MAX_QUESTION = 500;
 const AI_MAX_SUMMARY = 150000;
 const AI_MAX_HISTORY = 10;
@@ -617,13 +619,19 @@ const usageTokens = (usage = {}) => Number(usage.totalTokenCount ?? usage.total_
 exports.saveAiKeys=onCall({region:REGION,secrets,maxInstances:3},async request=>{
   const uid=await requireActiveAccount(request);
   if(request.data?.uid!==uid) throw new HttpsError('permission-denied','החשבון התחלף.');
+  if(request.data.checkOnly)return {persistent:vaultAvailable()};
+  if(request.data.temporary===true){
+    const checked=await require('./ai/personal').changes(request.data.keys);
+    return {providers:Object.keys(checked).filter(id=>checked[id]),revision:0};
+  }
+  if(!vaultAvailable())throw new HttpsError('failed-precondition','שמירת מפתחות מוצפנת אינה זמינה כעת.');
   return savePersonal(getFirestore(),uid,request.data);
 });
 
 exports.aiDraftActions = onCall({ secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, request => draftActions(request));
 async function draftActions(request,phoneSegments) {
   const uid = await requireActiveAccount(request);
-  const cfg=await personalConfig(getFirestore(),uid);
+  const cfg=await personalConfig(getFirestore(),uid,request.data);
   const raw=request.data??{};
   if(raw.consent!==true) throw new HttpsError('failed-precondition','יש לאשר שליחת הטקסט לספק AI.');
   const { requestDrafts, prepareActionInput, structuredCandidate, validDate, MAX_DRAFTS } = require('./ai/action-drafts');
@@ -699,7 +707,7 @@ exports.aiTranscribeAction = onCall({secrets,region:REGION,timeoutSeconds:60,max
 Object.assign(exports,require('./phone/bridge')({secrets,region:REGION,transcribe:transcribeAction,draftActions}));
 async function transcribeAction(request,internalWav,field){
   const uid = await requireActiveAccount(request);
-  const cfg=await personalConfig(getFirestore(),uid);
+  const cfg=await personalConfig(getFirestore(),uid,request.data);
   const {audio,mime,lang,consent}=request.data??{};
   if(consent!==true||typeof audio!=='string'||audio.length>1600000||! /^[A-Za-z0-9+/]+={0,2}$/.test(audio)||!(internalWav ? mime==='audio/wav' : ['audio/webm','audio/mp4','audio/ogg'].includes(mime)))throw new HttpsError('invalid-argument','ההקלטה אינה תקינה.');
   const {candidatesFor}=require('./ai/routing');
@@ -776,7 +784,7 @@ const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/\u
 exports.aiAsk = onCall({ secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 }, async (request, response) => {
   const uid = await requireActiveAccount(request);
   const db = getFirestore();
-  const cfg=await personalConfig(db,uid);
+  const cfg=await personalConfig(db,uid,request.data);
   const { question, summary, history, deep, lang, remoteConsent, consentVersion, generateTitle } = request.data ?? {};
   const q = cleanText(question, AI_MAX_QUESTION);
   if (!q) throw new HttpsError('invalid-argument', 'יש לכתוב שאלה.');
@@ -1074,14 +1082,14 @@ exports.aiAsk = onCall({ secrets, region: REGION, timeoutSeconds: 120, memory: '
 exports.aiQuota = onCall({ region: REGION, secrets }, async (request) => {
   const uid = await requireActiveAccount(request);
   const db = getFirestore();
-  const [u, cfg] = await Promise.all([db.collection('aiUsage').doc(uid).get(), personalConfig(db,uid)]);
+  const [u, cfg] = await Promise.all([db.collection('aiUsage').doc(uid).get(), personalConfig(db,uid,request.data)]);
   const used = u.exists && u.data().day === dayKey(Date.now()) ? Number(u.data().count) || 0 : 0;
   return { remaining: Math.max(0, cfg.perUserDaily - used), limit: cfg.perUserDaily };
 });
 
 // Account removal from the app deletes its profile, including for older clients.
 const {onDocumentDeleted}=require('firebase-functions/v2/firestore');
-exports.cleanupAiKeys=onDocumentDeleted({document:'users/{uid}',region:REGION,retry:true},async event=>{
+if(vaultEnabled)exports.cleanupAiKeys=onDocumentDeleted({document:'users/{uid}',region:REGION,retry:true},async event=>{
   const db=getFirestore(), uid=event.params.uid;
   await db.runTransaction(async tx=>{
     if((await tx.get(db.collection('users').doc(uid))).exists)return;

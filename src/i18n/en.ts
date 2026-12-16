@@ -2,6 +2,9 @@
 export const EN: Record<string, string> = {
   "שימוש ב־AI החודש":"AI usage this month",
   "טוקנים שדווחו":"reported tokens",
+  "אישור להפעלה זמנית": "Enable temporarily",
+  "לא ניתן לבדוק את זמינות המנועים. נסו לפתוח את המסך מחדש.": "Could not check AI availability. Try reopening these settings.",
+  "הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. הקו הטלפוני יהיה זמין רק לאחר הפעלת שמירה מוצפנת קבועה.": "Temporary use only. Keys stay in memory until you reload, close the tab or sign out. Keys are sent to the server with each request. Phone entry requires persistent encrypted storage.",
   "צירוף קובץ · PDF, JPG או PNG עד 700 ק״ב": "Attach PDF, JPG or PNG up to 700 KB",
   "· הסרה": "· Remove",
   "בדקו את סוג הקובץ ואת הגודל שלו.": "Check the file type and size.",
@@ -26,7 +29,7 @@ export const EN: Record<string, string> = {
   "פותחים את הקישור שליד שם החברה, נכנסים או נרשמים, בוחרים יצירת מפתח חדש, מעתיקים אותו ומדביקים בשורה של אותה חברה. אין לשלוח את הקוד לאיש, גם לא לתמיכה.": "Open the link beside a provider, sign in or register, create a key, copy it and paste it into that provider’s field. Never share it, even with support.",
   "אפשר להוסיף עד חמישה מפתחות. אם ספק לא זמין, הבקשה עשויה לעבור לספק הבא שהגדרת. לתמלול הקלטות ולחיבור הקו הטלפוני צריך מפתח של Groq.": "Add up to five keys. If one provider is unavailable, the request may go to another provider you added. Audio transcription and phone entry require Groq.",
   "מה חשוב לדעת לפני האישור?": "What should I know before confirming?",
-  "המפתחות נשמרים מוצפנים בשרת עבור החשבון שלך ואינם מוצגים שוב. לכל ספק תנאים ומכסות משלו. שימוש בחשבון בתשלום עלול לגרור חיובים ישירות אצל הספק. יש לבדוק את מסלול החיוב לפני השימוש.": "Keys are encrypted on the server for your account and are never displayed again. Each provider has its own terms and limits. Paid accounts may incur direct charges. Check your billing plan before use.",
+  "בשמירה קבועה המפתחות נשמרים מוצפנים בשרת עבור החשבון שלך ואינם מוצגים שוב. לכל ספק תנאים ומכסות משלו. שימוש בחשבון בתשלום עלול לגרור חיובים ישירות אצל הספק. יש לבדוק את מסלול החיוב לפני השימוש.": "Keys are encrypted on the server for your account and are never displayed again. Each provider has its own terms and limits. Paid accounts may incur direct charges. Check your billing plan before use.",
   "האישור שומר את ההגדרות. הבדיקה מול המנוע מתבצעת בשימוש בפועל, אחרי אישור העברת הנתונים. ב־Cloudflare נבדקת גם גישה לחשבון בזמן השמירה. יש להגביל את המפתח לחשבון יחיד עם קריאת פרטי חשבון והרשאות קריאה ועריכה של Workers AI.": "Confirming saves your settings. The provider is tested on use after you approve sharing data. Cloudflare account access is also checked when saving. Scope the key to one account with account details read and Workers AI read and edit permissions.",
   "כדי להחליף מפתח מדביקים חדש במקומו. להסרה בוחרים הסרה ואישור. לביטול המפתח עצמו נכנסים לאתר החברה. החלפה או הסרה של Groq מחייבת חיבור מחדש של הטלפון.": "To replace a key, paste a new one. To remove one, choose Remove and confirm. Revoke the key on the provider’s website. Replacing or removing Groq requires reconnecting your phone.",
   "לא ניתן לקרוא את הגדרות המנועים.": "Could not load AI settings.",

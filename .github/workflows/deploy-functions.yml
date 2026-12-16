@@ -5,6 +5,11 @@ name: פריסת פונקציות השרת (מסך מנהל)
 
 on:
   workflow_dispatch:
+    inputs:
+      session_only:
+        description: Use in-memory keys only while Secret Manager is unavailable (no telephone transcription)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,7 +37,13 @@ jobs:
           if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
           printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
 
+      - name: Use session keys without persistent storage
+        if: inputs.session_only
+        run: |
+          echo 'module.exports = false;' > functions/ai/vault-mode.js
+          node -e "if (require('./functions/ai/vault-mode')) process.exit(1)"
       - name: Verify the personal AI vault and provision its key only on initial deployment
+        if: ${{ !inputs.session_only }}
         env:
           CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ runner.temp }}/sa.json
           PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}

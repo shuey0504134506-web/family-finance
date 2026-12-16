@@ -1,3 +1,4 @@
+import {mergeSessionKeys,setSessionKeys,useSessionProviders} from '../../services/sessionAi';
 import {useEffect,useState} from 'react';
 import {doc} from 'firebase/firestore';
 import {httpsCallable,getFunctions} from 'firebase/functions';
@@ -33,6 +34,17 @@ export function useEngines(){
 export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
   const {user}=useReadyAuth();
   const status=useEngines();
+  const temporaryProviders=useSessionProviders(user.uid);
+  const [persistent,available]=useState<boolean>();
+  const local=isLocalAccount(user);
+  useEffect(()=>{
+    if(local)return;
+    let live=true;
+    const check=httpsCallable<unknown,{persistent:boolean}>(getFunctions(app,'europe-west1'),'saveAiKeys');
+    void check({uid:user.uid,checkOnly:true}).then(r=>{if(live)available(r.data.persistent);})
+      .catch(()=>{if(live)fail('לא ניתן לבדוק את זמינות המנועים. נסו לפתוח את המסך מחדש.');});
+    return ()=>{live=false;};
+  },[user.uid,local]);
   const [patch,set]=useState<Patch>({});
   const [revision,start]=useState<number>();
   const [busy,wait]=useState(false);
@@ -45,13 +57,16 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
   }
   const keys=Object.fromEntries(Object.entries(patch).filter(([,v])=>v===null||v.trim()).map(([k,v])=>[k,v?.trim()??null]));
   async function save(){
-    if(busy||!status||auth.currentUser?.uid!==user.uid)return;
+    if(busy||!status||persistent===undefined||auth.currentUser?.uid!==user.uid)return;
     wait(true);onBusy?.(true);fail('');
     try{
       const call=httpsCallable<unknown,Status>(getFunctions(app,'europe-west1'),'saveAiKeys');
-      const {data}=await call({uid:user.uid,revision,keys});
+      const next=mergeSessionKeys(user.uid,keys);
+      const {data}=persistent?await call({uid:user.uid,revision,keys}):await call({uid:user.uid,temporary:true,keys});
+      if(auth.currentUser?.uid!==user.uid)return;
+      setSessionKeys(user.uid,persistent?{}:next);
       set({});start(undefined);
-      done(data.providers.length?'מנועי AI הוגדרו בהצלחה. מעכשיו אפשר לשאול שאלות בסקירת AI ולהוסיף פעולות באמצעות AI.':'כל המפתחות הוסרו. מנועי AI כבויים.');
+      done((persistent?data.providers.length:Object.keys(next).length)?'מנועי AI הוגדרו בהצלחה. מעכשיו אפשר לשאול שאלות בסקירת AI ולהוסיף פעולות באמצעות AI.':'כל המפתחות הוסרו. מנועי AI כבויים.');
     }catch(e){fail(describeAiError(e));}
     finally{wait(false);onBusy?.(false);}
   }
@@ -61,13 +76,14 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
       <p>פותחים את הקישור שליד שם החברה, נכנסים או נרשמים, בוחרים יצירת מפתח חדש, מעתיקים אותו ומדביקים בשורה של אותה חברה. אין לשלוח את הקוד לאיש, גם לא לתמיכה.</p>
     </div>
     <p>אפשר להוסיף עד חמישה מפתחות. אם ספק לא זמין, הבקשה עשויה לעבור לספק הבא שהגדרת. לתמלול הקלטות ולחיבור הקו הטלפוני צריך מפתח של Groq.</p>
+    {persistent===false&&<p role="status" className="setup-tip">הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. הקו הטלפוני יהיה זמין רק לאחר הפעלת שמירה מוצפנת קבועה.</p>}
     <details><summary>מה חשוב לדעת לפני האישור?</summary>
-      <p>המפתחות נשמרים מוצפנים בשרת עבור החשבון שלך ואינם מוצגים שוב. לכל ספק תנאים ומכסות משלו. שימוש בחשבון בתשלום עלול לגרור חיובים ישירות אצל הספק. יש לבדוק את מסלול החיוב לפני השימוש.</p>
+      <p>בשמירה קבועה המפתחות נשמרים מוצפנים בשרת עבור החשבון שלך ואינם מוצגים שוב. לכל ספק תנאים ומכסות משלו. שימוש בחשבון בתשלום עלול לגרור חיובים ישירות אצל הספק. יש לבדוק את מסלול החיוב לפני השימוש.</p>
       <p>האישור שומר את ההגדרות. הבדיקה מול המנוע מתבצעת בשימוש בפועל, אחרי אישור העברת הנתונים. ב־Cloudflare נבדקת גם גישה לחשבון בזמן השמירה. יש להגביל את המפתח לחשבון יחיד עם קריאת פרטי חשבון והרשאות קריאה ועריכה של Workers AI.</p>
       <p>כדי להחליף מפתח מדביקים חדש במקומו. להסרה בוחרים הסרה ואישור. לביטול המפתח עצמו נכנסים לאתר החברה. החלפה או הסרה של Groq מחייבת חיבור מחדש של הטלפון.</p>
     </details>
     {status===null?<p role="alert">לא ניתן לקרוא את הגדרות המנועים.</p>:!status?<p>טוען…</p>:engines.map(([id,name,url])=>{
-      const saved=status.providers.includes(id),removed=patch[id]===null;
+      const saved=(persistent?status.providers:temporaryProviders).includes(id),removed=patch[id]===null;
       return <div className="engine-row" key={id}>
         <div><strong dir="ltr">{name}</strong><a href={url} rel="noreferrer" target="_blank">קבלת מפתח ↗</a></div>
         <input className="input" aria-label={name} dir="ltr" type="password" autoComplete="new-password" spellCheck={false} maxLength={400} disabled={busy||removed} value={patch[id]??''}
@@ -76,7 +92,7 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
       </div>;
     })}
     {error&&<p className="form-error" role="alert">{error}</p>}
-    <button className="btn btn-primary" type="button" disabled={!status||busy||!Object.keys(keys).length} onClick={()=>void save()}>{busy?'שומר…':'אישור'}</button>
+    <button className="btn btn-primary" type="button" disabled={!status||persistent===undefined||busy||!Object.keys(keys).length} onClick={()=>void save()}>{busy?'שומר…':persistent===false?'אישור להפעלה זמנית':'אישור'}</button>
     {success&&<div className="setup-tip" role="status">{success}</div>}
   </div>;
 }

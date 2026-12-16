@@ -65,7 +65,13 @@ async function savePersonal(db,uid,input){
     return status;
   });
 }
-async function personalConfig(db,uid){
+async function personalConfig(db,uid,input){
+  if(input?.sessionKeys){
+    if(input.sessionOwner!==uid)throw new HttpsError('permission-denied','החשבון התחלף.');
+    const providers=await changes(input.sessionKeys);
+    if(Object.values(providers).some(v=>!v))throw new HttpsError('invalid-argument','מפתח לא תקין.');
+    return {providers,updatedAt:Number(input.sessionRevision)||0,model:'auto',perUserDaily:200,reviewCacheEnabled:false};
+  }
   const record=(await db.collection('aiVault').doc(uid).get()).data();
   if(!record)throw new HttpsError('failed-precondition','יש להוסיף מפתח אישי בהגדרות תחת מנועי AI.');
   const providers=open(uid,record);

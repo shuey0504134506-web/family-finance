@@ -1,3 +1,4 @@
+import {sessionPayload,useSessionProviders} from './sessionAi';
 import { privateStorage } from './devicePrivacy';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { collection, deleteDoc, doc, getDocsFromServer, writeBatch, type Unsubscribe } from 'firebase/firestore';
@@ -43,7 +44,7 @@ type StreamingCall = {
 export async function askAi(question: string, summary: unknown, history: readonly AiMessage[], options: AskOptions = {}): Promise<AiAnswer> {
   options.validateConsent?.();
   const call = httpsCallable<unknown, AiAnswer>(functions(), 'aiAsk', { timeout: 125_000 });
-  const payload = { question, summary: JSON.stringify(summary), history: history.slice(-10), deep: options.deep === true, lang: options.lang ?? 'he', remoteConsent: options.remoteConsent === true, consentVersion: 4, generateTitle: options.generateTitle === true };
+  const payload = { ...sessionPayload(), question, summary: JSON.stringify(summary), history: history.slice(-10), deep: options.deep === true, lang: options.lang ?? 'he', remoteConsent: options.remoteConsent === true, consentVersion: 4, generateTitle: options.generateTitle === true };
   const streamer = (call as unknown as StreamingCall).stream;
   if (typeof streamer === 'function' && options.onText) {
     try {
@@ -76,8 +77,8 @@ export async function askAi(question: string, summary: unknown, history: readonl
 }
 
 export async function loadAiQuota(): Promise<{ remaining: number; limit: number }> {
-  const call = httpsCallable<void, { remaining: number; limit: number }>(functions(), 'aiQuota');
-  return (await call()).data;
+  const call = httpsCallable<unknown, { remaining: number; limit: number }>(functions(), 'aiQuota');
+  return (await call(sessionPayload())).data;
 }
 
 /** הודעת שגיאה בעברית מתוך תשובת השרת. */
@@ -108,7 +109,8 @@ function useAiFeatureAccess(uid: string, offlineOnly: boolean, field: 'enabled' 
       () => setAccess({ uid, allowed: false }),
     );
   }, [uid, offlineOnly, field]);
-  return AI_SUPPORTED && !offlineOnly && access?.uid === uid && access.allowed;
+  const transient=useSessionProviders(uid);
+  return AI_SUPPORTED && !offlineOnly && (transient.length>0 || (access?.uid === uid && access.allowed));
 }
 
 const chatsCollection = (uid: string) => collection(db, 'users', uid, 'aiChats');
