@@ -74,3 +74,17 @@ writes, and feedback. Existing category order, management dialog, and storage
 contract are preserved. `tools/reliability/transaction_parity.py` compares
 untouched UI entry points using two independently built versions of the same
 in-memory help fixture and blocks all off-origin requests.
+
+Third slice: the attachment draft owns its own load and save lifecycle. A failed
+or in-flight receipt read is not treated as an empty receipt list, so normal
+transaction edits do not delete an unread receipt. Pending local image changes
+belong to one account and one entry. Explicit removal is still saved when the
+transaction is saved, not when the removal button is pressed. Existing
+non-blocking Firestore behavior remains unchanged.
+
+Run the browser comparison with `--receipts` and the same refreshed help fixture
+on baseline and candidate to verify a synthetic PNG survives successful save,
+an edit after a simulated read failure, and cancellation after pressing remove.
+The test also verifies that a confirmed removal deletes the image. This is a
+browser fixture result, not validation of Android camera, Windows file picker,
+or installed-app backup/restore.

@@ -6,6 +6,7 @@ Requires Playwright and a locally available Chromium executable.
 """
 
 import argparse
+import base64
 from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +21,9 @@ LIST = "#/household/list/expense"
 ORIGINAL = "PARITY-EXPENSE"
 EDITED = "PARITY-EDITED"
 DISCARDED = "PARITY-DISCARDED"
+RECEIPT_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAADAAAAAYCAIAAAAzn+mLAAAAUklEQVR4nGP8//8/w2ACTAPtAHQw6iBCYNA5iAWZYxbRRn8XnFpRhcwddCE06iBCYNRBhMCogwgBxtHKlQAYdRAhMOogQmDUQYTAqIMIgUHnIADYLwkrLlTvRgAAAABJRU5ErkJggg=="
+)
 
 
 class QuietServerHandler(SimpleHTTPRequestHandler):
@@ -27,7 +31,7 @@ class QuietServerHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def exercise(browser, origin, width):
+def exercise(browser, origin, width, receipts):
     context = browser.new_context(
         viewport={"width": width, "height": 800},
         locale="he-IL",
@@ -57,11 +61,17 @@ def exercise(browser, origin, width):
             assert find_row(label).count() == 1
             button("עריכה: " + label).click()
 
-        page.goto(origin + ENTRY + "#/household")
+        page.goto(origin + ENTRY + ("?parity-test" if receipts else "") + "#/household")
         button("הוספת הוצאה").click()
         amount.fill("12.34")
         name.fill(ORIGINAL)
         page.get_by_role("radio", name="מזון", exact=True).click()
+        if receipts:
+            button("פרטים נוספים").click()
+            page.locator("input[type=file]:not([capture])").set_input_files({
+                "name": "synthetic-receipt.png", "mimeType": "image/png", "buffer": RECEIPT_PNG,
+            })
+            button("הצגת תמונה 1").wait_for()
         button("שמירה").click()
         button("הוספת הוצאה").wait_for()
         page.evaluate("(hash) => location.hash = hash", LIST)
@@ -74,6 +84,24 @@ def exercise(browser, origin, width):
         assert (amount.input_value(), name.input_value()) == ("23.45", EDITED)
         assert page.get_by_role("radio", name="מזון", exact=True).get_attribute("aria-checked") == "true"
 
+        if receipts:
+            thumb = button("הצגת תמונה 1")
+            thumb.click()
+            receipt_src = page.locator("img.att-full").get_attribute("src")
+            assert receipt_src and receipt_src.startswith("data:image/")
+            button("סגירה").click()
+            # Leave a failed read on the next edit, save the fields, and reopen.
+            button("חזרה").click()
+            page.evaluate("window.failNextAttachmentRead()")
+            check_saved(EDITED)
+            page.get_by_text("לא הצלחנו לטעון את התמונות השמורות.", exact=False).wait_for()
+            button("שמירת שינויים").click()
+            check_saved(EDITED)
+            thumb.click()
+            assert page.locator("img.att-full").get_attribute("src") == receipt_src
+            button("סגירה").click()
+            button("הסרת תמונה 1").click()
+
         # The back action leaves the saved version intact and makes no new row.
         amount.fill("99.99")
         name.fill(DISCARDED)
@@ -83,6 +111,13 @@ def exercise(browser, origin, width):
         check_saved(EDITED)
         result = (amount.input_value(), name.input_value())
         assert result == ("23.45", EDITED)
+        if receipts:
+            thumb.wait_for()
+            button("הסרת תמונה 1").click()
+            button("שמירת שינויים").click()
+            check_saved(EDITED)
+            button("בחירה מהמכשיר").wait_for()
+            assert thumb.count() == 0, "Explicitly removed receipt was not deleted"
         assert not errors, errors
         return result
     finally:
@@ -94,6 +129,7 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--chromium", help="Use this executable instead of Playwright's bundled Chromium")
+    parser.add_argument("--receipts", action="store_true", help="Check receipt retention, fault, cancellation and removal")
     args = parser.parse_args()
 
     servers = []
@@ -108,9 +144,10 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=args.chromium)
             for width in (240, 390, 1200):
-                old, new = (exercise(browser, f"http://127.0.0.1:{s.server_port}", width) for s in servers)
+                old, new = (exercise(browser, f"http://127.0.0.1:{s.server_port}", width, args.receipts) for s in servers)
                 assert old == new, (width, old, new)
-                print(f"{width}px: add, edit, and cancel match the baseline", flush=True)
+                flow = "add, edit, cancel, receipt retention and removal" if args.receipts else "add, edit, and cancel"
+                print(f"{width}px: {flow} match the baseline", flush=True)
             browser.close()
     finally:
         for server in servers:

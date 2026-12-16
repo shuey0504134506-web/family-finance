@@ -1,5 +1,10 @@
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../src/firebase/config';
+import { failNextAttachmentRead } from './fake-firestore';
+
+if (new URLSearchParams(location.search).has('parity-test')) {
+  Object.assign(window, { failNextAttachmentRead });
+}
 import { createUserRecords } from '../../src/services/profileService';
 import { saveTransaction } from '../../src/services/transactionService';
 import { saveBudget } from '../../src/services/budgetService';

@@ -70,7 +70,17 @@ const runQuery = (q: Query | Ref) => {
 };
 const snapshotOf = (target: Ref | Query) => (target.__kind === 'doc' ? docSnap(target.path) : runQuery(target));
 
-export const getDoc = async (r: Ref) => docSnap(r.path);
+let failAttachmentRead = false;
+export function failNextAttachmentRead() {
+  failAttachmentRead = true;
+}
+export const getDoc = async (r: Ref) => {
+  if (failAttachmentRead && /^users\/[^/]+\/attachments\/[^/]+$/.test(r.path)) {
+    failAttachmentRead = false;
+    throw new Error('Synthetic attachment read failure');
+  }
+  return docSnap(r.path);
+};
 export const getDocFromServer = getDoc;
 export const getDocs = async (q: Ref | Query) => runQuery(q);
 export const getDocsFromServer = getDocs;
