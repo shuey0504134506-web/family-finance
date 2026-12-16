@@ -1,0 +1,21 @@
+name: inspect-mobile-release
+on:
+  push:
+    branches: [checks/inspect-mobile-release-0de8]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check official client versions and workflow status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release list --limit 8 --json tagName,publishedAt,targetCommitish
+          gh run list --workflow build-android.yml --limit 3 --json databaseId,number,headSha,status,conclusion
+          gh run list --workflow build-desktop.yml --limit 3 --json databaseId,number,headSha,status,conclusion
+          gh workflow list --all --limit 100
