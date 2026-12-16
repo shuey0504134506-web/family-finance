@@ -51,8 +51,6 @@ function post(s,prefix){
 }
 
 const actionMenu=s=>play(s,'guidedAction',actions.map(label=>'ל'+label));
-const pinPrompt=(s,prefix='')=>'read=t-'+prefix+'הקישו את קוד הבירור בן שש הספרות='+nextKey(s)+',,6,6,12,No';
-
 function paymentKeys(kind){
   return kind==='income'?['cash','transfer','check']:Object.keys(paymentFields);
 }
@@ -89,10 +87,7 @@ function close(s,message){
 
 function guidedStep(s,b,random,date){
   const input=b[s.key];
-  if(s.phase==='guidedPin'){
-    if(typeof input!=='string'||!/^\d{6}$/.test(input))return close(s,'לא התקבל קוד הבירור');
-    return {account:s.account,pin:input};
-  }
+  if(s.phase==='guidedPin')return main(s);
   if(s.phase==='guidedField'){
     const field=fields[s.draft.kind][s.field];
     if(field==='shekels'||field==='agorot'){
@@ -121,8 +116,6 @@ function guidedStep(s,b,random,date){
   switch(s.phase){
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
-      s.phase='guidedPin';
-      s.account=choice;
       return {account:choice};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
@@ -165,4 +158,4 @@ async function accountMessage(t,db,uid,option,date){
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={main,post,pinPrompt,guidedStep,accountMessage};
+module.exports={main,post,guidedStep,accountMessage};

@@ -434,38 +434,35 @@ test('shopping recording starts transcription after approval only in live mode',
   }
 });
 
-test('financial inquiries require an app PIN, speak only household entries, and apply rate limits',async()=>{
+test('linked numbers can hear household data directly and unlinking cuts off an open call',async()=>{
   const {request,call,records}=guidedSetup();
   const {pin}=await request({consent:true});
-  let menu=await call({pin});
-  assert.match(await choose(call,menu,'2'),/הגדירו קוד/);
-  await request({inquiryPin:'654321'});
-  assert.equal((await request({status:true})).inquiryEnabled,true);
-  assert.doesNotMatch(JSON.stringify(records),/654321/);
+  const menu=await call({pin});
   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
   const yearMonth=date.slice(0,7);
   records['users/demo/householdTransactions/expense']={type:'expense',amountAgorot:8001,date,yearMonth};
   records['users/demo/householdTransactions/income']={type:'income',amountAgorot:1000,date,yearMonth};
   records['users/demo/businessTransactions/other']={type:'income',amountAgorot:100000,date,yearMonth};
-  menu=await call({ApiCallId:'balance'});
-  const balance=(prompt,value)=>choose(args=>call({...args,ApiCallId:'balance'}),prompt,value);
-  let ask=await balance(menu,'2');
-  assert.match(ask,/שש הספרות/);
-  ask=await balance(ask,'000000');
-  assert.match(ask,/קוד שגוי/);
-  assert.match(await balance(ask,'654321'),/מינוס 70 שקלים ועוד 1 אגורות/);
+  assert.match(await choose(call,menu,'2'),/מינוס 70 שקלים ועוד 1 אגורות/);
   for(const [id,option,expected] of [['expenses','3',/הוצאות אחרונות.*80 שקלים/],['income','4',/הכנסות אחרונות.*10 שקלים/]]){
     const prompt=await call({ApiCallId:id});
-    const send=(p,v)=>choose(args=>call({...args,ApiCallId:id}),p,v);
-    assert.match(await send(await send(prompt,option),'654321'),expected);
+    const answer=await choose(args=>call({...args,ApiCallId:id}),prompt,option);
+    assert.match(answer,expected);
+    assert.doesNotMatch(answer,/קוד/);
   }
-  menu=await call({ApiCallId:'locked'});
-  const locked=(prompt,value)=>choose(args=>call({...args,ApiCallId:'locked'}),prompt,value);
-  ask=await locked(menu,'4');
-  for(let i=0;i<5;i++)ask=await locked(ask,'000000');
-  assert.match(ask,/רבע שעה/);
-  menu=await call({ApiCallId:'again'});
-  assert.match(await choose(args=>call({...args,ApiCallId:'again'}),menu,'2'),/רבע שעה/);
+  const open=await call({ApiCallId:'open'});
+  await request({cancel:true});
+  assert.match(await choose(args=>call({...args,ApiCallId:'open'}),open,'2'),/לא ניתן/);
+  assert.match(await call({ApiCallId:'fresh'}),/=pin/);
+});
+
+test('a different caller cannot retrieve a linked account balance',async()=>{
+  const {request,call}=guidedSetup();
+  const {pin}=await request({consent:true});
+  const menu=await call({pin});
+  const stranger={ApiPhone:'0501111111',[keyOf(menu)]:'2'};
+  assert.match(await call(stranger),/לא ניתן/);
+  assert.match(await call({...stranger,ApiCallId:'other'}),/=pin/);
 });
 
 const automaticCases=[
