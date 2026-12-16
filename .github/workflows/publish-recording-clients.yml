@@ -1,0 +1,73 @@
+name: publish-recording-clients
+on:
+  push:
+    branches: [checks/publish-recording-clients-0de8]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify signed version and exact scanned candidates before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: 9404327fba50a2120a8a2dfd2d7a277f1262c868
+          BRANCH: release/phone-recordings-206
+          NOTES: |
+            ## מה חדש
+
+            במרכז ההודעות אפשר להאזין להקלטות מהקו ולהשלים פרטים חסרים.
+            אישור אחד בטלפון מספיק לשמירה אוטומטית כשהפרטים ברורים.
+            ממספר מחובר אפשר לשמוע את יתרת החודש ואת התנועות האחרונות בלי קוד נוסף.
+
+            ## What's new
+
+            Play phone recordings in Notifications to complete missing details.
+            Confirm once by phone to save actions automatically when the details are clear.
+            Hear the monthly household balance and recent transactions from a linked number without another PIN.
+
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/commits/$BRANCH --jq .sha)" = "$SHA"
+          for id in 49923358761 49923363001 49923447501; do
+            gh api "repos/$GH_REPO/actions/runs/$id" > meta.json
+            jq -e '.conclusion=="success"' meta.json
+            if test "$id" = 49923447501; then
+              jq -e '.head_sha=="3f841680a8aa73c49d25dc5c6154e09c5d326397"' meta.json
+            else
+              jq -e --arg branch "$BRANCH" --arg sha "$SHA" '.head_branch==$branch and .head_sha==$sha' meta.json
+            fi
+          done
+          gh run download 49923358761 --name family-finance-apk --dir files
+          gh run download 49923363001 --name finance-desktop-windows --dir files
+          cat > expected <<'HASHES'
+          fe3d6ccd2d12ae3151a3b4eda4adb15ca665d66ad08a4efe0f129ae5252a4ee7  files/family-finance-2.0.6.apk
+          033968def0c8f0177a180d9001b0314d1d77e242986a1b5002d2349ecf9cf2c6  files/finance-desktop-2.0.6-x64.exe
+          ab4f54b224da2c6bb1e7a96a197f12a0757fd0e8385d2d33778332ce4b9515a3  files/finance-desktop-portable-2.0.6-x64.exe
+          HASHES
+          sha256sum -c expected
+          gh release list --limit 80 --json tagName > published.json
+          for target in android desktop; do
+            newest=$(jq -r '.[].tagName' published.json | grep "^$target-v" | sort -V | tail -1)
+            [[ "$newest" == "$target-v2.0.5" || "$newest" == "$target-v2.0.6" ]]
+          done
+          for target in android desktop; do
+            tag="$target-v2.0.6"
+            if [[ "$target" = android ]]; then
+              candidates=(files/family-finance-2.0.6.apk)
+            else
+              candidates=(files/finance-desktop-2.0.6-x64.exe files/finance-desktop-portable-2.0.6-x64.exe)
+            fi
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              printf '%s\n## SHA-256\n\n' "$NOTES" > notes.md
+              sha256sum "${candidates[@]}" | sed 's@files/@@' >> notes.md
+              gh release create "$tag" "${candidates[@]}" --target "$SHA" --title "$target 2.0.6" --notes-file notes.md
+            fi
+            gh release view "$tag" --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == false' | grep -x true
+            gh release download "$tag" --dir downloaded
+          done
+          sed 's@files/@downloaded/@' expected | sha256sum --check
+
