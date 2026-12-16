@@ -12,7 +12,7 @@ import {parseShekelsToAgorot} from '../../domain/money';
 import {saveBudget,subscribeBudgets} from '../../services/budgetService';
 import type {Budget} from '../../domain/types';
 import {isLocalAccount} from '../../services/localAccount';
-import {AiEngines,useEngines} from './AiEngines';
+import {AiEngines} from './AiEngines';
 import {PhoneSettings} from '../transactions/PhoneExpense';
 import {HomeBackgroundControl} from './HomeBackgroundControl';
 import {LockSection} from './LockSection';
@@ -37,7 +37,6 @@ export function FirstRun({children,disabled}:{children:ReactNode;disabled:boolea
 function Setup({finish}:{finish:()=>void}){
   const {user}=useReadyAuth(),local=isLocalAccount(user);
   const {businesses,householdName}=useSpaces();
-  const engines=useEngines();
   const [step,go]=useState(0);
   const [name,rename]=useState('');
   const [draft,update]=useState<Record<string,string>>({});
@@ -93,7 +92,7 @@ function Setup({finish}:{finish:()=>void}){
     </>}
     {step===3&&<><AiEngines onBusy={wait}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
     {step===4&&<><p>אפשר לדווח על פעולות בשיחה גם בלי לפתוח את האפליקציה. מחברים כל מספר בנפרד בעזרת קוד חד־פעמי. לאחר החיבור הראשון אפשר לבחור ״חיבור מספר נוסף״. כל המספרים ידווחו לאותו משק בית.</p>
-      {local?<p>הקו זמין בחשבון מקוון בלבד.</p>:engines?.providers.includes('groq')?<PhoneSettings uid={user.uid}/>:<p className="setup-tip">לתמלול השיחות צריך מפתח Groq. אפשר לחזור שלב אחד או להגדיר אותו בהמשך.</p>}</>}
+      {local?<p>הקו זמין בחשבון מקוון בלבד.</p>:<PhoneSettings uid={user.uid}/>}</>}
     {step===5&&<><p>בחרו מראה נעים למסך הבית. הרקע נשמר במכשיר הזה מיד עם הבחירה.</p><HomeBackgroundControl/></>}
     {step===6&&<><p>כדי להגן על הנתונים גם כשהמכשיר עובר לידיים אחרות, בחרו איך ומתי לנעול. בחירות שהושלמו נשמרות מיד במכשיר הזה.</p><LockSection/></>}
     {step===7&&<p>בואו נתחיל! הוסיפו את ההוצאה או ההכנסה הראשונה ובחרו קטגוריה. הסיכום במסך הבית יתעדכן עם כל פעולה. גם את השלבים שדילגתם עליהם אפשר להשלים בהמשך.</p>}
