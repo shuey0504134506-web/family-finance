@@ -370,18 +370,26 @@ const guidedSetup=(live=true)=>setup(live,()=>assert.fail('guided calls must not
 const keyOf=prompt=>/=([a-zA-Z0-9]+),/.exec(prompt)?.[1];
 const choose=(call,prompt,value)=>call({[keyOf(prompt)]:value});
 
-test('paired menu announces choices with pauses and keeps enrollment unchanged',async()=>{
+test('all guided menu choices share one read without per-option timeouts',async()=>{
   const {request,call}=guidedSetup();
   assert.match(await call({}),/=pin,,10,10,18,No$/);
   const {pin}=await request({consent:true});
   const menu=await call({pin});
   assert.equal(await call({ApiCallId:'second'}),menu);
-  assert.match(menu,/להוספת פעולות.*,,1,1,1,No/);
-  const balance=await choose(call,menu,'next');
-  assert.match(balance,/לבירור יתרת החודש/);
-  const expenses=await choose(call,balance,'next');
-  assert.match(expenses,/להוצאות אחרונות/);
-  assert.match(await choose(call,expenses,'next'),/להכנסות אחרונות/);
+  assert.match(menu,/להוספת פעולות הקישו אחת\.t-לבירור יתרת החודש הקישו שתיים\.t-להוצאות אחרונות הקישו שלוש\.t-להכנסות אחרונות הקישו ארבע/);
+  const actions=await choose(call,menu,'1');
+  const amount=await choose(call,actions,'1');
+  const agorot=await choose(call,amount,'10');
+  const name=await choose(call,agorot,'0');
+  const category=await choose(call,name,'ok');
+  const payment=await choose(call,category,'ok');
+  const approval=await choose(call,payment,'5');
+  const after=await choose(call,approval,'2');
+  for(const [prompt,count] of [[menu,4],[actions,6],[payment,5],[approval,2],[after,3]]){
+    assert.equal(prompt.match(/הקישו/g).length,count);
+    assert.match(prompt,/=guided\d+,,1,1,8,No$/);
+    assert.doesNotMatch(prompt,/Ok,next/);
+  }
 });
 
 test('guided expense stores an app draft once and recordings play only for its owner',async()=>{
