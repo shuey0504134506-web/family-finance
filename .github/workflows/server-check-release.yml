@@ -16,12 +16,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: patched-server
-          run-id: 49919455930
+          run-id: 49920617194
           github-token: ${{ github.token }}
       - name: Check scanned SHA and installed dependency
         run: |
-          echo "0313b64c5fdd0cad9f76a6b42c2058eaf98cea9f135d1d2a5948c65f12844bc7  server.tgz" | sha256sum --check
+          echo "72d5a4fb168ef9795d7840791adc6a6e91ed901372a330381f6e0ca73ec6b869  server.tgz" | sha256sum --check
           tar -xzf server.tgz
+          grep -F "parts.join('.t-')" functions/phone/guided.js
+          if grep -E 'pinPrompt|inquiryPin|הגדירו קוד בירור' functions/phone/bridge.js; then exit 1; fi
+          grep -rlF 'ללא קוד נוסף' dist/assets --include='*.js'
           npm ci --prefix functions --ignore-scripts
           npm audit --prefix functions --omit=dev --audit-level=low
           npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
@@ -31,7 +34,7 @@ jobs:
           assert.equal(require('./functions/node_modules/semver/package.json').version,'7.8.6');
           const names=Object.keys(require('./functions'));
           assert.ok(names.includes('phoneExpense') && names.includes('phoneTicket') && names.includes('aiAsk'));
-          fs.writeFileSync('targets',names.map(n=>'functions:'+n).join(','));
+          fs.writeFileSync('targets',['phoneExpense','phoneTicket'].map(n=>'functions:'+n).join(','));
           NODE
       - name: Configure temporary credentials
         env:
@@ -63,7 +66,7 @@ jobs:
             const url='https://cloudfunctions.googleapis.com/v2/projects/'+process.env.PROJECT_ID+'/locations/europe-west1/functions';
             const {data}=await client.request({url,params:{pageSize:100}});
             const start=Number(fs.readFileSync('start','utf8'))*1000;
-            for(const name of Object.keys(require('./functions'))){
+            for(const name of ['phoneExpense','phoneTicket']){
               const fn=data.functions.find(f=>f.name.endsWith('/'+name));
               assert.equal(fn?.state,'ACTIVE',name);
               assert.ok(Date.parse(fn.updateTime)>=start,name);
@@ -91,6 +94,7 @@ jobs:
             assert.equal(response.status,200);
             const digest=hash(Buffer.from(await response.arrayBuffer()));
             assert.equal(digest,hash(readFileSync('dist'+path)));
+            if(path==='/index.html')assert.notEqual(digest,'64834213dcbcfae3e0128dd56447975aceb533a0056af7603dfe24ae78175fa5');
             console.log(path,digest);
           }
           NODE
