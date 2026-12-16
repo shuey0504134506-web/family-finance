@@ -1,0 +1,69 @@
+name: scan-208-8005
+on:
+  push:
+    branches: [checks/scan-208-8005]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Check exact builds, identity and Android update compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_RUN: '49936388300'
+          WINDOWS_RUN: '49936386372'
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          for id in "$ANDROID_RUN" "$WINDOWS_RUN"; do
+            for attempt in {1..90}; do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)
+              if [[ "$state" == completed ]]; then break; fi
+              sleep 10
+            done
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            jq -e --arg sha '8005f1c377f181243e89ae98031e06073de32d8e' '.head_sha == $sha and .head_branch == "main" and .conclusion == "success"' <<< "$meta"
+          done
+          gh run download "$ANDROID_RUN" --name family-finance-apk --dir candidate/android
+          gh run download "$WINDOWS_RUN" --name finance-desktop-windows --dir candidate/windows
+          test "$(find candidate/android -type f -name '*.apk' | wc -l)" = 1
+          test "$(find candidate/windows -type f -name '*.exe' | wc -l)" = 2
+          (cd candidate/android && sha256sum -c SHA256SUMS)
+          gh release download android-v2.0.6 --pattern family-finance-2.0.6.apk --dir "$RUNNER_TEMP"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          prior="$RUNNER_TEMP/family-finance-2.0.6.apk"
+          current=$(find candidate/android -type f -name '*.apk')
+          "$tools/apksigner" verify --print-certs "$prior" > "$RUNNER_TEMP/previous.cert"
+          "$tools/apksigner" verify --print-certs "$current" > "$RUNNER_TEMP/current.cert"
+          diff <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/previous.cert") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/current.cert")
+          grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/current.cert"
+          "$tools/aapt" dump permissions "$current" > "$RUNNER_TEMP/current.permissions"
+          "$tools/aapt" dump permissions "$prior" > "$RUNNER_TEMP/prior.permissions"
+          diff "$RUNNER_TEMP/prior.permissions" "$RUNNER_TEMP/current.permissions"
+          unzip -q "$current" 'assets/public/assets/*.js' -d "$RUNNER_TEMP/web"
+          grep -rlF 'playRecording' "$RUNNER_TEMP/web"
+          grep -rlF 'engine-result' "$RUNNER_TEMP/web"
+          "$tools/aapt" dump badging "$prior" > "$RUNNER_TEMP/previous.package"
+          "$tools/aapt" dump badging "$current" > "$RUNNER_TEMP/current.package"
+          grep "^package: name='com.familyfinance.app'" "$RUNNER_TEMP/current.package"
+          previous=$(awk -F"'" '/^package:/{print $4}' "$RUNNER_TEMP/previous.package")
+          next=$(awk -F"'" '/^package:/{print $4}' "$RUNNER_TEMP/current.package")
+          test "$next" -gt "$previous"
+      - name: Scan the APK and both Windows packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan --version
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} +
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -print0 | xargs -0 -n1 -P3 clamscan --max-scantime=900000 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes
+          date -u
+
