@@ -15,7 +15,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release list --limit 8 --json tagName,publishedAt,targetCommitish
+          gh release list --limit 8 --json tagName,publishedAt
           gh run list --workflow build-android.yml --limit 3 --json databaseId,number,headSha,status,conclusion
           gh run list --workflow build-desktop.yml --limit 3 --json databaseId,number,headSha,status,conclusion
-          gh workflow list --all --limit 100
+          gh api repos/$GH_REPO/actions/workflows --jq '.workflows[].path'
