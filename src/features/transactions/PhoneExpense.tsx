@@ -111,7 +111,7 @@ export function PhoneExpense({uid}:{uid:string}) {
       {ticket.pending&&<p>הפקת קוד חדש תבטל את הקוד הקודם.</p>}
       <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות למשק הבית.</p>
       <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
-        {ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח לצורך השמעה והשלמת הפעולה באפליקציה.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת.'} עותקים עשויים להישמר גם לאחר ביטול.</label>
+        {ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח לצורך השמעה והשלמת הפעולה באפליקציה. עותקים עשויים להישמר גם לאחר ביטול.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.'}</label>
       <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request('issue')}>{ticket.linked?'הפקת קוד למספר נוסף':'הפקת קוד חד־פעמי'}</button>
     </>}
     {ticket?.pending&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void request('cancelCode')}>ביטול הקוד</button>}
@@ -142,6 +142,10 @@ export function PhoneExpense({uid}:{uid:string}) {
 
 const recordingLabels={
   counterparty:'שם העסק או האדם',category:'קטגוריה',title:'תיאור הפעולה',
+} as const;
+const recordingButtons={
+  counterparty:'טעינת הקלטה של שם העסק או האדם',category:'טעינת הקלטה של קטגוריה',
+  title:'טעינת הקלטה של תיאור הפעולה',
 } as const;
 type RecordingField=keyof typeof recordingLabels;
 export type PhoneDraft={recordings?:Partial<Record<RecordingField,string>>;kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
@@ -189,7 +193,7 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
     {draft.recordings&&<div className="stack">
       {(Object.keys(recordingLabels) as RecordingField[]).filter(field=>draft.recordings?.[field]).map(field=>
         <button key={field} type="button" className="btn btn-secondary" disabled={busy||loadingRecording}
-          onClick={()=>void loadRecording(field)}>טעינת הקלטה של {recordingLabels[field]}</button>)}
+          onClick={()=>void loadRecording(field)}>{recordingButtons[field]}</button>)}
       {recording&&audioUrl&&<audio key={audioUrl} controls src={audioUrl} style={{maxWidth:'100%'}}
         aria-label={recordingLabels[recording.field]}/>}
       {loadingRecording&&<p role="status">ההקלטה נטענת.</p>}
