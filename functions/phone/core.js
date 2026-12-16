@@ -79,4 +79,4 @@ function step(s,b,hash,time){
   if(!['agree','review'].includes(s.phase))fail();
   s.phase='closed';delete s.row;return end('בוטל לא נשמר דבר');
 }
-module.exports={confirmation,parse,expense,step,review,end,fail,read,safe,payments};
+module.exports={confirmation,parse,expense,step,review,end,fail,read,safe,payments,timed};

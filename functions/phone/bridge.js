@@ -6,6 +6,7 @@ const {linesOf,linkedState,seal,display}=require('./lines');
 const {extract,prepare,preview}=require('./batch');
 const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
+const guided=require('./guided');
 async function download(file,token,send=fetch){
   const signal=AbortSignal.timeout(10000);
   const response=await send('https://www.call2all.co.il/ym/api/DownloadFile',{
@@ -57,6 +58,20 @@ module.exports=function install({transcribe,region,draftActions}){
     const uid=req.auth.uid,b=req.data||{};
     const {db,c,hash}=await config();
     const owner=db.doc('phoneOwners/'+hash('uid:'+uid));
+    if(b.playRecording!==undefined){
+      const {playRecording:id,field}=b;
+      if(typeof id!=='string'||!/^tel_[a-f0-9]{32}$/.test(id)||
+        !['category','counterparty','title'].includes(field)||c.live!==true)fail();
+      const file=await db.runTransaction(async t=>{
+        await access(t,db,uid);
+        const draft=(await t.get(db.doc('users/'+uid+'/notificationEvents/'+id))).data()?.phoneDraft;
+        const name=draft?.recordings?.[field];
+        if(typeof name!=='string'||!/^[a-f0-9]{32}$/.test(name))fail();
+        return name;
+      });
+      const audio=await download(file,c.token);
+      return {audio};
+    }
     return db.runTransaction(async t=>{
       const old=(await t.get(owner)).data();
       const stored=linesOf(old);
@@ -68,7 +83,11 @@ module.exports=function install({transcribe,region,draftActions}){
         if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
         const keep=stored.filter(line=>line!==target);
         if(keep.length)t.set(owner,linkedState(keep,old.epoch,old.defaults||{}));
-        else t.delete(owner);
+        else{
+          t.delete(owner);
+          t.delete(db.doc('phoneInquiryPins/'+hash(uid)));
+          t.delete(db.doc('phoneInquiryAttempts/'+hash(uid)));
+        }
         t.delete(db.doc('phoneSessions/'+hash(uid)));
         return {cancelled:true};
       }
@@ -98,6 +117,16 @@ module.exports=function install({transcribe,region,draftActions}){
         return {resolved:true};
       }
       const epoch=await access(t,db,uid);
+      if(b.inquiryPin!==undefined){
+        if(!old?.linked||old.epoch!==epoch)fail();
+        if(b.inquiryPin===null)t.delete(db.doc('phoneInquiryPins/'+hash(uid)));
+        else{
+          if(typeof b.inquiryPin!=='string'||!/^\d{6}$/.test(b.inquiryPin))fail();
+          t.set(db.doc('phoneInquiryPins/'+hash(uid)),{pin:hash('inquiry:'+uid+':'+b.inquiryPin),epoch});
+        }
+        return {inquiryEnabled:b.inquiryPin!==null};
+      }
+      const inquiry=b.status?(await t.get(db.doc('phoneInquiryPins/'+hash(uid)))).data():null;
       const defaults=old?.defaults||{};
       if(b.defaults){
         for(const type of ['expense','income']){
@@ -112,8 +141,10 @@ module.exports=function install({transcribe,region,draftActions}){
       }
       const lines=old?.epoch===epoch?stored:[];
       const info={linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
-        lines:lines.map(line=>display(line,uid,hash)),pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
-      if(b.status)return info;
+        lines:lines.map(line=>display(line,uid,hash)),guided:c.guided!==false,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+      if(b.status){
+        return {...info,inquiryEnabled:lines.length>0&&inquiry?.epoch===epoch};
+      }
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
       if(old?.epoch!==epoch)for(const line of stored)t.delete(db.doc('phoneLinks/'+line.number));
@@ -178,11 +209,57 @@ module.exports=function install({transcribe,region,draftActions}){
               t.set(owner,{...old,lines});
             }
           }
-          t.create(ref,{...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),until:now+300000,expiresAt:new Date(now+300000)});
-          return read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
+          const session={...link,call,phone:number,phase:'agree',dry,id:'tel_'+random(),
+            until:now+300000,expiresAt:new Date(now+300000)};
+          if(c.guided!==false){
+            session.sequence=0;
+            session.prompt=guided.main(session);
+          }
+          t.create(ref,session);
+          return session.prompt||read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
         }
         if(s.phase==='closed')return end('השיחה הסתיימה');
         await verify(t,s);
+        if(s.phase.startsWith('guided')){
+          if(!Object.hasOwn(b,s.key))return s.prompt;
+          let prompt=guided.guidedStep(s,b,random,today());
+          if(prompt.save){
+            if(!dry)t.create(db.doc('users/'+s.uid+'/notificationEvents/'+s.id),{
+              title:'פעולה מהטלפון ממתינה להשלמה',body:s.draft.text,date:now,popup:true,phoneDraft:s.draft,
+            });
+            delete s.draft;
+            prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה להשלמה ולהשמעה באפליקציה');
+          }else if(prompt.account){
+            const ownerKey=hash(s.uid);
+            const pinRef=db.doc('phoneInquiryPins/'+ownerKey);
+            const secret=(await t.get(pinRef)).data();
+            const guard=db.doc('phoneInquiryAttempts/'+ownerKey);
+            const attempt=(await t.get(guard)).data();
+            const count=attempt?.until>now?attempt.count:0;
+            if(dry)prompt=guided.post(s,'בירור יתרה ותנועות אינו זמין במצב בדיקה');
+            else if(!secret?.pin||secret.epoch!==s.epoch)
+              prompt=guided.post(s,'כדי לברר יתרה או תנועות הגדירו קוד בירור באפליקציה');
+            else if(count>=5)prompt=guided.post(s,'נסו שוב בעוד רבע שעה');
+            else if(!prompt.pin)prompt=guided.pinPrompt(s);
+            else if(!timingSafeEqual(Buffer.from(secret.pin),Buffer.from(hash('inquiry:'+s.uid+':'+prompt.pin)))){
+              const until=now+900000;
+              t.set(guard,{count:count+1,until,expiresAt:new Date(until)});
+              prompt=count+1>=5?guided.post(s,'נסו שוב בעוד רבע שעה'):guided.pinPrompt(s,'קוד שגוי ');
+            }else{
+              const message=await guided.accountMessage(t,db,s.uid,prompt.account,today());
+              t.delete(guard);
+              prompt=guided.post(s,message);
+            }
+          }
+          if(s.phase==='closed')t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
+          else{
+            s.prompt=prompt;
+            s.until=now+300000;
+            s.expiresAt=new Date(s.until);
+            t.set(ref,s);
+          }
+          return prompt;
+        }
         const next=step(s,{...b,ApiPhone:number,ApiCallId:call},x=>x,now);
         const close=()=>t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
         if(next.commit){

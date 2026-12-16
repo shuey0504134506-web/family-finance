@@ -37,6 +37,7 @@ jobs:
           const db=require('firebase-admin/firestore').getFirestore(app);
           const cfg={uid:'fictional',phone:'0500000000',did:'0700000000',hook:'a'.repeat(64),token:'fake',live:true};
           cfg.initialized=true;
+          cfg.guided=false;
           const {phoneTicket,phoneExpense}=require('./phone/bridge')({region:'europe-west1',transcribe:async()=>({text:speech})});
           let speech='הוצאתי 250 שקל ברמי לוי בדיירקט קטגוריה מזון';
           async function run(){
