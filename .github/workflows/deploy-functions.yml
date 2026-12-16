@@ -39,6 +39,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if ! gcloud secrets describe AI_VAULT_KEY --project="$PROJECT_ID" >/dev/null 2>"$RUNNER_TEMP/vault-check"; then
+            if grep -q SERVICE_DISABLED "$RUNNER_TEMP/vault-check"; then
+              gcloud services enable secretmanager.googleapis.com --project="$PROJECT_ID"
+            fi
+          fi
           if ! gcloud secrets describe AI_VAULT_KEY --project="$PROJECT_ID" >/dev/null; then
             # create is exclusive. A failure to read an existing key must never rotate it.
             openssl rand -base64 32 | gcloud secrets create AI_VAULT_KEY --project="$PROJECT_ID" --replication-policy=automatic --data-file=-
