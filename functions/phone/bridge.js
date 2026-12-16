@@ -7,6 +7,8 @@ const {extract,prepare,preview}=require('./batch');
 const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
 const guided=require('./guided');
+const {processJob}=require('./automatic');
+const {onDocumentCreated}=require('firebase-functions/v2/firestore');
 async function download(file,token,send=fetch){
   const signal=AbortSignal.timeout(10000);
   const response=await send('https://www.call2all.co.il/ym/api/DownloadFile',{
@@ -224,11 +226,11 @@ module.exports=function install({transcribe,region,draftActions}){
           if(!Object.hasOwn(b,s.key))return s.prompt;
           let prompt=guided.guidedStep(s,b,random,today());
           if(prompt.save){
-            if(!dry)t.create(db.doc('users/'+s.uid+'/notificationEvents/'+s.id),{
-              title:'פעולה מהטלפון ממתינה להשלמה',body:s.draft.text,date:now,popup:true,phoneDraft:s.draft,
+            if(!dry)t.create(db.doc('phoneJobs/'+s.id),{
+              uid:s.uid,id:s.id,phone:s.phone,version:s.version,epoch:s.epoch,draft:s.draft,
             });
             delete s.draft;
-            prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה להשלמה ולהשמעה באפליקציה');
+            prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה');
           }else if(prompt.account){
             const ownerKey=hash(s.uid);
             const pinRef=db.doc('phoneInquiryPins/'+ownerKey);
@@ -320,5 +322,26 @@ module.exports=function install({transcribe,region,draftActions}){
       }));
     }catch{return res.send(end('לא ניתן לאשר את הפעולה בדקו באפליקציה לפני ניסיון נוסף'));}
   });
-  return {phoneExpense,phoneTicket};
+  const phoneProcess=onDocumentCreated({...opts,document:'phoneJobs/{id}',retry:true},async event=>{
+    const {db,c}=await config();
+    await processJob({
+      db,ref:db.doc('phoneJobs/'+event.params.id),
+      async authorize(t,job){
+        if(c.live!==true)return false;
+        const link=(await t.get(db.doc('phoneLinks/'+job.phone))).data();
+        if(link?.uid!==job.uid||link.version!==job.version||link.epoch!==job.epoch)return false;
+        try{return await access(t,db,job.uid)===job.epoch;}
+        catch(error){
+          if(error.message==='invalid phone session')return false;
+          throw error;
+        }
+      },
+      async speech(uid,file,field){
+        const audio=await download(file,c.token);
+        const result=await transcribe({auth:{uid},data:{audio,consent:true,mime:'audio/wav',lang:'he'}},true,field);
+        return result.text;
+      },
+    });
+  });
+  return {phoneExpense,phoneTicket,phoneProcess};
 };

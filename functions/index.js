@@ -682,7 +682,7 @@ async function draftActions(request,phoneSegments) {
 
 exports.aiTranscribeAction = onCall({region:REGION,timeoutSeconds:60,maxInstances:5},request=>transcribeAction(request,false));
 Object.assign(exports,require('./phone/bridge')({region:REGION,transcribe:transcribeAction,draftActions}));
-async function transcribeAction(request,internalWav){
+async function transcribeAction(request,internalWav,field){
   const uid = await requireAiAccount(request);
   const [access,cfg]=await Promise.all([getFirestore().collection('aiAccess').doc(uid).get(),aiConfig()]);
   if(!canDraftActions(access.data(),cfg))throw new HttpsError('permission-denied','אין לך גישה ליצירת פעולות באמצעות AI.');
@@ -697,13 +697,17 @@ async function transcribeAction(request,internalWav){
   data.set('model','whisper-large-v3-turbo');
   data.set('language',lang==='en'?'en':'he');
   data.set('temperature','0');
-  data.set('prompt',lang==='en'?'Finance transactions, amounts, business names and payment methods.':'תיעוד הכנסות והוצאות בעברית: סכומים, שמות בתי עסק ואמצעי תשלום.');
+  if(field)data.set('response_format','verbose_json');
+  else data.set('prompt',lang==='en'?'Finance transactions, amounts, business names and payment methods.':'תיעוד הכנסות והוצאות בעברית: סכומים, שמות בתי עסק ואמצעי תשלום.');
   const attempt = await providerMeter().run(groq, async () => {
     const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST', headers: { authorization: 'Bearer ' + groq.apiKey }, body: data,
       signal: AbortSignal.timeout(internalWav ? 16000 : 45000),
     });
-    return { status: res.status, text: res.ok ? cleanText((await res.json()).text, 3000) : '' };
+    const result=res.ok?await res.json():null;
+    const uncertain=field&&(!result?.segments?.length||result.segments.some(segment=>
+      segment.no_speech_prob>0.6||segment.avg_logprob < -1||segment.compression_ratio>2.4));
+    return {status:res.status,text:result&&!uncertain?cleanText(result.text,3000):''};
   });
   if (!attempt) throw new HttpsError('resource-exhausted', 'מכסת התמלול של הספק הסתיימה.');
   const { status, text } = attempt.result;

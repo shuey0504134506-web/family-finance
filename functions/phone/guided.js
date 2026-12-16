@@ -61,7 +61,7 @@ function fieldPrompt(s,random){
     const d=s.draft;
     const summary=[actions[kinds.indexOf(d.kind)],d.amountText&&amount(Math.round(Number(d.amountText)*100)),
       d.direction==='owe'?'אני חייב':d.direction==='owed'?'חייבים לי':'',payments[d.payment]].filter(Boolean).join(' ');
-    return play(s,'guidedConfirm',['לאישור הפעולה','לביטול'],summary);
+    return play(s,'guidedConfirm',['לאישור תמלול ושמירה אוטומטית','לביטול'],summary);
   }
   if(field==='direction')return play(s,'guidedDirection',['אם אתם חייבים','אם חייבים לכם']);
   if(field==='payment')return play(s,'guidedPayment',paymentKeys(s.draft.kind).map(key=>paymentFields[key]));
