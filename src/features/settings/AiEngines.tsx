@@ -1,5 +1,5 @@
 import {mergeSessionKeys,setSessionKeys,useSessionProviders} from '../../services/sessionAi';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {doc} from 'firebase/firestore';
 import {httpsCallable,getFunctions} from 'firebase/functions';
 import {app,auth,db} from '../../firebase/config';
@@ -31,7 +31,7 @@ export function useEngines(){
   return state?.uid===uid?state.status:undefined;
 }
 
-export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
+export function AiEngines({onBusy,onDirty}:{onBusy?:(busy:boolean)=>void;onDirty?:(dirty:boolean)=>void}){
   const {user}=useReadyAuth();
   const status=useEngines();
   const temporaryProviders=useSessionProviders(user.uid);
@@ -50,12 +50,18 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
   const [busy,wait]=useState(false);
   const [error,fail]=useState('');
   const [success,done]=useState('');
-  if(isLocalAccount(user))return <p>בחשבון מנותק הנתונים נשארים במכשיר. מנועי AI והקו הטלפוני זמינים בחשבון מקוון בלבד.</p>;
+  const confirmation=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    if(success)confirmation.current?.showModal();
+  },[success]);
   function change(id:string,value:string|null){
     start(revision??status?.revision);
     set({...patch,[id]:value});fail('');done('');
   }
   const keys=Object.fromEntries(Object.entries(patch).filter(([,v])=>v===null||v.trim()).map(([k,v])=>[k,v?.trim()??null]));
+  const dirty=Object.keys(keys).length>0;
+  useEffect(()=>{onDirty?.(dirty);},[dirty,onDirty]);
+  if(isLocalAccount(user))return <p>בחשבון מנותק הנתונים נשארים במכשיר. מנועי AI והקו הטלפוני זמינים בחשבון מקוון בלבד.</p>;
   async function save(){
     if(busy||!status||persistent===undefined||auth.currentUser?.uid!==user.uid)return;
     wait(true);onBusy?.(true);fail('');
@@ -75,8 +81,8 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
       <p>מפתח API הוא קוד אישי וסודי שמחבר את האפליקציה לחשבון שלך אצל ספק בינה מלאכותית. הוא מאפשר לקבל סקירה של ההכנסות וההוצאות ולהפוך תיאור במילים לפעולות שמאשרים לפני השמירה.</p>
       <p>פותחים את הקישור שליד שם החברה, נכנסים או נרשמים, בוחרים יצירת מפתח חדש, מעתיקים אותו ומדביקים בשורה של אותה חברה. אין לשלוח את הקוד לאיש, גם לא לתמיכה.</p>
     </div>
-    <p>אפשר להוסיף עד חמישה מפתחות. אם ספק לא זמין, הבקשה עשויה לעבור לספק הבא שהגדרת. לתמלול הקלטות ולחיבור הקו הטלפוני צריך מפתח של Groq.</p>
-    {persistent===false&&<p role="status" className="setup-tip">הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. הקו הטלפוני יהיה זמין רק לאחר הפעלת שמירה מוצפנת קבועה.</p>}
+    <p>אפשר להוסיף עד חמישה מפתחות. אם ספק לא זמין, הבקשה עשויה לעבור לספק הבא שהגדרת. לתמלול אוטומטי של הקלטות צריך מפתח של Groq.</p>
+    {persistent===false&&<p role="status" className="setup-tip">הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. זמינות החיבור הטלפוני תלויה בהרשאות החשבון. אפשר לבדוק אותה תחת ״רישום פעולות בטלפון״. הקלטות מהקו שדורשות תמלול ימתינו להשלמה ידנית בהתראות.</p>}
     <details><summary>מה חשוב לדעת לפני האישור?</summary>
       <p>בשמירה קבועה המפתחות נשמרים מוצפנים בשרת עבור החשבון שלך ואינם מוצגים שוב. לכל ספק תנאים ומכסות משלו. שימוש בחשבון בתשלום עלול לגרור חיובים ישירות אצל הספק. יש לבדוק את מסלול החיוב לפני השימוש.</p>
       <p>האישור שומר את ההגדרות. הבדיקה מול המנוע מתבצעת בשימוש בפועל, אחרי אישור העברת הנתונים. ב־Cloudflare נבדקת גם גישה לחשבון בזמן השמירה. יש להגביל את המפתח לחשבון יחיד עם קריאת פרטי חשבון והרשאות קריאה ועריכה של Workers AI.</p>
@@ -93,6 +99,12 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
     })}
     {error&&<p className="form-error" role="alert">{error}</p>}
     <button className="btn btn-primary" type="button" disabled={!status||persistent===undefined||busy||!Object.keys(keys).length} onClick={()=>void save()}>{busy?'שומר…':persistent===false?'אישור להפעלה זמנית':'אישור'}</button>
-    {success&&<div className="setup-tip" role="status">{success}</div>}
+    <dialog className="setup-dialog" ref={confirmation} aria-labelledby="engine-result" onClose={()=>done('')}>
+      <div className="stack">
+        <strong id="engine-result">{success}</strong>
+        {persistent===false&&temporaryProviders.length>0&&<p>ההפעלה זמנית. ברענון, בסגירת הלשונית או ביציאה מהחשבון המפתחות יימחקו.</p>}
+        <button type="button" className="btn btn-primary" onClick={()=>confirmation.current?.close()}>אישור</button>
+      </div>
+    </dialog>
   </div>;
 }

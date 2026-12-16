@@ -38,6 +38,8 @@ function Setup({finish}:{finish:()=>void}){
   const {user}=useReadyAuth(),local=isLocalAccount(user);
   const {businesses,householdName}=useSpaces();
   const [step,go]=useState(0);
+  const [dirty,setDirty]=useState(false);
+  const [separate,setSeparate]=useState(false);
   const [name,rename]=useState('');
   const [draft,update]=useState<Record<string,string>>({});
   const [budgets,load]=useState<Budget[]>();
@@ -51,7 +53,7 @@ function Setup({finish}:{finish:()=>void}){
     const key=overallBudgetId(scope,s.id);
     return {...s,key,scope,old:budgets?.find(b=>b.id===key)};
   });
-  function change(next:number){fail('');go(next);}
+  function change(next:number){setDirty(false);fail('');go(next);}
   async function next(){
     if(busy)return;
     fail('');
@@ -61,8 +63,8 @@ function Setup({finish}:{finish:()=>void}){
         if(issue)return fail(issue);
         if(businesses.some(b=>b.name===name.trim()))return fail('כבר קיים עסק בשם הזה.');
         wait(true);
-        await addBusiness(user.uid,name,Math.max(0,...businesses.map(b=>b.sortOrder))+1).saved;
-        rename('');
+        await addBusiness(user.uid,name,Math.max(0,...businesses.map(b=>b.sortOrder))+1,separate).saved;
+        rename('');setSeparate(false);
       }
       if(step===2){
         const amounts=spaces.filter(s=>draft[s.key]?.trim()).map(s=>({...s,amount:parseShekelsToAgorot(draft[s.key]!)}));
@@ -85,12 +87,16 @@ function Setup({finish}:{finish:()=>void}){
       <div className="setup-tip">לדוגמה, אם נכנסו לעסק 8,000 ₪ ויצאו 3,000 ₪, הבית יראה הכנסה של 5,000 ₪. להפרדה מלאה אפשר לבטל את הכללת הנטו בהגדרות תחת ״ייעוד האפליקציה״. שם אפשר גם להעביר פעולות שכבר נרשמו בבית.</div>
       {businesses.map(b=><strong key={b.id}>עסק קיים · {b.name}</strong>)}
       <label>שם העסק החדש (לא חובה)<input className="input" value={name} maxLength={60} disabled={busy} onChange={e=>rename(e.target.value)}/></label>
+      {name.trim()&&<label className="check-row">
+        <input type="checkbox" disabled={busy} checked={separate} onChange={e=>setSeparate(e.target.checked)}/>
+        לנהל בנפרד ולהשאיר את נטו העסק מחוץ להכנסות הבית
+      </label>}
     </>}
     {step===2&&<>
       <p>כמה נרצה להוציא בכל חודש? קובעים מסגרת נפרדת לכל מסך. הסכומים חוזרים מדי חודש ואפשר לשנות אותם או לחלק לקטגוריות במסך התקציב. שדה ריק משאיר את המצב הקיים.</p>
       {spaces.map(s=><label key={s.key}>{s.name} ({currencySymbol()})<input className="input" type="text" inputMode="decimal" disabled={busy||!budgets} value={draft[s.key]??''} placeholder={s.old?String(s.old.amountAgorot/100):'סכום חודשי'} onChange={e=>update({...draft,[s.key]:e.target.value})}/></label>)}
     </>}
-    {step===3&&<><AiEngines onBusy={wait}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
+    {step===3&&<><AiEngines onBusy={wait} onDirty={setDirty}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
     {step===4&&<><p>אפשר לדווח על פעולות בשיחה גם בלי לפתוח את האפליקציה. מחברים כל מספר בנפרד בעזרת קוד חד־פעמי. לאחר החיבור הראשון אפשר לבחור ״חיבור מספר נוסף״. כל המספרים ידווחו לאותו משק בית.</p>
       {local?<p>הקו זמין בחשבון מקוון בלבד.</p>:<PhoneSettings uid={user.uid}/>}</>}
     {step===5&&<><p>בחרו מראה נעים למסך הבית. הרקע נשמר במכשיר הזה מיד עם הבחירה.</p><HomeBackgroundControl/></>}
@@ -98,8 +104,8 @@ function Setup({finish}:{finish:()=>void}){
     {step===7&&<p>בואו נתחיל! הוסיפו את ההוצאה או ההכנסה הראשונה ובחרו קטגוריה. הסיכום במסך הבית יתעדכן עם כל פעולה. גם את השלבים שדילגתם עליהם אפשר להשלים בהמשך.</p>}
     {error&&<p role="alert" className="form-error">{error}</p>}
     <div className="setup-nav">
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>step===7?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=6?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
-      {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1)rename('');if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
+      <button type="button" className="btn btn-primary" disabled={busy||dirty} onClick={()=>step===7?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=6?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
+      {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1){rename('');setSeparate(false);}if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
       {step>0&&step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
     </div>
   </section></main>;
