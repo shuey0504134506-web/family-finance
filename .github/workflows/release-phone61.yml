@@ -35,7 +35,7 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
           PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only functions:phoneProcess --project "$PROJECT_ID" --non-interactive'
+        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only functions:phoneProcess --force --project "$PROJECT_ID" --non-interactive'
       - name: Publish phoneTicket,functions:phoneExpense
         env:
           GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
