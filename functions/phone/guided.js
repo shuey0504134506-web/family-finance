@@ -1,6 +1,6 @@
 'use strict';
 
-const {end, payments, read, safe, timed}=require('./core');
+const {end, payments, read, safe}=require('./core');
 
 const actions=['הוצאה','הכנסה','חוב כספי','חוב מצרכים','משימה','קניות'];
 const kinds=['expense','income','debt','goods','task','shopping'];
@@ -28,15 +28,17 @@ function nextKey(s){
 }
 
 function play(s,phase,labels,prefix=''){
-  Object.assign(s,{phase,labels,index:0,prefix});
-  return option(s);
+  Object.assign(s,{phase,labels});
+  delete s.prefix;
+  return options(s,prefix);
 }
 
-function option(s){
-  const index=s.index;
-  const prompt=(index===0&&s.prefix?s.prefix+'.t-':'')+s.labels[index]+' הקישו '+keys[index];
-  const key=nextKey(s);
-  return index===s.labels.length-1?read(prompt,key):timed(prompt,key);
+function options(s,prefix=''){
+  // A single read keeps DTMF active throughout playback and avoids a
+  // timeout and HTTP round trip between consecutive menu choices.
+  const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
+  if(prefix)parts.unshift(prefix);
+  return read(parts.join('.t-'),nextKey(s));
 }
 
 function main(s,prefix=''){
@@ -49,8 +51,6 @@ function post(s,prefix){
 }
 
 const actionMenu=s=>play(s,'guidedAction',actions.map(label=>'ל'+label));
-const pinPrompt=(s,prefix='')=>'read=t-'+prefix+'הקישו את קוד הבירור בן שש הספרות='+nextKey(s)+',,6,6,12,No';
-
 function paymentKeys(kind){
   return kind==='income'?['cash','transfer','check']:Object.keys(paymentFields);
 }
@@ -87,10 +87,7 @@ function close(s,message){
 
 function guidedStep(s,b,random,date){
   const input=b[s.key];
-  if(s.phase==='guidedPin'){
-    if(typeof input!=='string'||!/^\d{6}$/.test(input))return close(s,'לא התקבל קוד הבירור');
-    return {account:s.account,pin:input};
-  }
+  if(s.phase==='guidedPin')return main(s);
   if(s.phase==='guidedField'){
     const field=fields[s.draft.kind][s.field];
     if(field==='shekels'||field==='agorot'){
@@ -108,9 +105,10 @@ function guidedStep(s,b,random,date){
     }
     return advance(s,random);
   }
-  if(input==='next'&&s.index<s.labels.length-1){
-    s.index++;
-    return option(s);
+  if(input==='next'&&Object.hasOwn(s,'prefix')){
+    delete s.prefix;
+    // Calls started on the previous release may still send a timeout marker.
+    return options(s);
   }
   if(typeof input!=='string'||!/^\d$/.test(input)||Number(input)<1||Number(input)>s.labels.length)
     return close(s,'לא נבחרה אפשרות');
@@ -118,8 +116,6 @@ function guidedStep(s,b,random,date){
   switch(s.phase){
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
-      s.phase='guidedPin';
-      s.account=choice;
       return {account:choice};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
@@ -162,4 +158,4 @@ async function accountMessage(t,db,uid,option,date){
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={main,post,pinPrompt,guidedStep,accountMessage};
+module.exports={main,post,guidedStep,accountMessage};

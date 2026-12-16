@@ -7,7 +7,7 @@ import type {Category} from '../../domain/types';
 import {useAiActionAccess} from '../../services/aiService';
 import {useReadyAuth} from '../auth/AuthContext';
 
-type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;inquiryEnabled?:boolean;audio?:string};
+type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
 const call=async (uid:string,data:unknown)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
   const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket')(data);
@@ -36,7 +36,6 @@ export function PhoneExpense({uid}:{uid:string}) {
   const [message,notify]=useState('');
   const [consent,approve]=useState(false);
   const [disconnect,setDisconnect]=useState('');
-  const [inquiryPin,setInquiryPin]=useState('');
   useEffect(()=>{
     if(busy)return;
     let active=true;
@@ -74,17 +73,6 @@ export function PhoneExpense({uid}:{uid:string}) {
       notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לאמת את מצב הקו.');
     }finally{setBusy(false);}
   }
-  async function saveInquiryPin(pin:string|null){
-    if(busy)return;
-    setBusy(true);notify('');
-    try{
-      const r=await call(uid,{inquiryPin:pin});
-      setTicket(old=>old?{...old,inquiryEnabled:r.inquiryEnabled===true}:old);
-      setInquiryPin('');
-      notify(pin?'קוד הבירור נשמר.':'בירור היתרה והתנועות בטלפון כובה.');
-    }catch{notify('לא ניתן לעדכן את קוד הבירור.');}
-    finally{setBusy(false);}
-  }
   return <div className="stack">
     <a className="btn btn-secondary" href="tel:0772293354"><bdi>077-229-3354</bdi></a>
     <section className="stack" aria-live="polite">
@@ -109,28 +97,19 @@ export function PhoneExpense({uid}:{uid:string}) {
       <p>הקוד תקף לחמש דקות ולשימוש אחד. אל תשתפו אותו.</p>
     </div>:ticket&&<>
       {ticket.pending&&<p>הפקת קוד חדש תבטל את הקוד הקודם.</p>}
-      <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות למשק הבית.</p>
+      <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות ולשמוע את יתרת משק הבית והתנועות האחרונות ללא קוד נוסף.</p>
       <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
         {ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח ולתמלול באמצעות Groq אחרי אישור בטלפון לצורך שמירה אוטומטית. עותקים עשויים להישמר גם לאחר ביטול.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.'}</label>
       <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request('issue')}>{ticket.linked?'הפקת קוד למספר נוסף':'הפקת קוד חד־פעמי'}</button>
     </>}
     {ticket?.pending&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void request('cancelCode')}>ביטול הקוד</button>}
     <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>
-    {ticket?.guided&&ticket.linked&&!ticket.dry&&<form className="stack" onSubmit={e=>{e.preventDefault();void saveInquiryPin(inquiryPin);}}>
-      <h3 className="subhead">קוד לבירור יתרה ותנועות בטלפון</h3>
-      <label>{ticket.inquiryEnabled?'קוד חדש בן שש ספרות':'בחרו קוד בן שש ספרות'}
-        <input className="input" type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{6}" maxLength={6}
-          value={inquiryPin} onChange={e=>setInquiryPin(e.target.value.replace(/[^0-9]/g,''))} required/>
-      </label>
-      <button type="submit" className="btn btn-secondary" disabled={busy||inquiryPin.length!==6}>שמירת קוד בירור</button>
-      {ticket.inquiryEnabled&&<button type="button" className="link-btn" disabled={busy} onClick={()=>void saveInquiryPin(null)}>כיבוי בירור בטלפון</button>}
-    </form>}
     <p role="status">{message}</p>
     {ticket?.guided?<ol style={{paddingInlineStart:'1.3em'}}>
       <li>הפיקו קוד חד־פעמי וחייגו ממספר גלוי. בשיחות הבאות מהמספר המחובר אפשר לבחור פעולה מיד.</li>
       <li>הקישו 1 להוספת פעולה ובחרו את הסוג. הזינו סכום במקשים והקליטו את הפרטים לפי ההנחיות. סיימו כל הקלטה בסולמית.</li>
       <li>הקישו 1 לאישור. אפשר לנתק מיד. הפעולה תישמר אוטומטית אחרי התמלול. אם חסר פרט או שהזיהוי אינו ברור, תקבלו הודעה להשלמה עם ההקלטות.</li>
-      <li>הקישו 2 ליתרת תנועות משק הבית בחודש הנוכחי, 3 להוצאות אחרונות או 4 להכנסות אחרונות. הזינו את קוד הבירור שקבעתם כאן.</li>
+      <li>הקישו 2 ליתרת תנועות משק הבית בחודש הנוכחי, 3 להוצאות אחרונות או 4 להכנסות אחרונות.</li>
     </ol>:<ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
       <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
