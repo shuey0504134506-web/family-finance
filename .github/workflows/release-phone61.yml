@@ -16,11 +16,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: phone61
-          run-id: 49911667442
+          run-id: 49912872404
           github-token: ${{ github.token }}
       - name: Verify approved bundle
         run: |
-          echo "c92c44c7b6ab1b68f629b39e9fef8515458b6573a62d15f78cea96656438a8a5  phone61.tgz" | sha256sum --check
+          echo "9e441664187ed502107f874fafad737e63ced02701f4558ee0cf1aae6f5f1e66  phone61.tgz" | sha256sum --check
           tar -xzf phone61.tgz
           npm ci --prefix functions --ignore-scripts
           npm install --prefix "$RUNNER_TEMP/cli" firebase-tools@15.37.0 --no-audit --no-fund
@@ -31,11 +31,6 @@ jobs:
           test -n "$KEY"
           umask 077
           printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
-      - name: Publish phoneProcess
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
-          PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-        run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only functions:phoneProcess --force --project "$PROJECT_ID" --non-interactive'
       - name: Publish phoneTicket,functions:phoneExpense
         env:
           GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
@@ -46,5 +41,25 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS:  ${{ runner.temp }}/sa.json
           PROJECT_ID:  ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
         run: '"$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only hosting --project "$PROJECT_ID" --non-interactive'
+      - name: Verify published Hosting assets against the scanned bundle
+        env:
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+          const html = readFileSync('dist/index.html','utf8');
+          const assets = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g), m => m[1]);
+          assert.ok(assets.length);
+          for(const path of ['/index.html', ...assets]){
+            const response = await fetch('https://'+process.env.PROJECT_ID+'.web.app'+path+'?release=b2c0ef53');
+            assert.equal(response.status,200);
+            const digest=hash(Buffer.from(await response.arrayBuffer()));
+            assert.equal(digest,hash(readFileSync('dist'+path)));
+            console.log(path,digest);
+          }
+          NODE
       - if: always()
         run: rm -f "$RUNNER_TEMP/sa.json"
