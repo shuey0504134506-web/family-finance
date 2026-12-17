@@ -210,3 +210,7 @@ Twenty-third slice: annual and monthly budget readers classify the same
 document types through a shared collector. Effective monthly budgets group
 defaults and overrides in one pass. Synthetic tests pin zero overrides,
 category order, annual exclusion and isolation between businesses.
+
+The [end-of-night verification record](architecture-parity-verification.md)
+pins the checks, fixture baseline, and remaining acceptance work. This is
+a milestone in the experiment, not completion of the whole repository.
