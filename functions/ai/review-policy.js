@@ -36,24 +36,30 @@ function buildReviewPrompt({ question, context, lang, deep, title, administrator
   };
 }
 
+const COMMON_EVIDENCE = ['currency', 'kind', 'selectedMonth', 'today', 'omittedForeignTransactions', 'coverage'];
+
+function evidenceFields(prompt, ids) {
+  if (/^(?:מהו|מהי|מה זה|הסבר(?: לי)? מה(?:י|ו)?) (?:תקציב אפס|קרן חירום|ריבית דריבית|תזרים מזומנים)$/.test(prompt)) {
+    return [];
+  }
+  if (ids.includes('budget') && /^(?:מה|כמה) (?:התקציב|ניצול התקציב|החריגה) (?:החודש|בחודש הנבחר)$/.test(prompt)) {
+    return [...COMMON_EVIDENCE, 'budgets', 'monthlyCategoryTotals'];
+  }
+  if (/^(?:מה (?:המצב|חדש)(?: היום)?|מה קורה(?: היום)?|עדכון יומי|מה קרה היום)$/u.test(prompt)) {
+    return [...COMMON_EVIDENCE, 'todayTotals', 'todayTransactions', 'monthlyTotals'];
+  }
+  return null;
+}
+
 // Use narrow projections only when the question explicitly names a single task.
 function selectReviewData(data, question, ids) {
   const prompt = question.trim().replace(/[?!.]+$/, '');
-  if (/^(?:מהו|מהי|מה זה|הסבר(?: לי)? מה(?:י|ו)?) (?:תקציב אפס|קרן חירום|ריבית דריבית|תזרים מזומנים)$/.test(prompt)) {
-    return {};
-  }
-  const common = ['currency', 'kind', 'selectedMonth', 'today', 'omittedForeignTransactions', 'coverage'];
-  let fields;
-  if (ids.includes('budget') && /^(?:מה|כמה) (?:התקציב|ניצול התקציב|החריגה) (?:החודש|בחודש הנבחר)$/.test(prompt)) {
-    fields = ['budgets', 'monthlyCategoryTotals'];
-  } else if (/^(?:מה (?:המצב|חדש)(?: היום)?|מה קורה(?: היום)?|עדכון יומי|מה קרה היום)$/u.test(prompt)) {
-    fields = ['todayTotals', 'todayTransactions', 'monthlyTotals'];
-  }
-  if (!fields) {
+  const fields = evidenceFields(prompt, ids);
+  if (fields === null) {
     const { space, ...evidence } = data;
     return evidence;
   }
-  return Object.fromEntries([...common, ...fields].filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
+  return Object.fromEntries(fields.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
 }
 
 module.exports = { CORE, buildReviewPrompt, selectReviewData };

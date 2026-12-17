@@ -160,3 +160,9 @@ when a queued write starts and leaves file format, encryption, retry, and
 close-time revision checks unchanged. In-memory disk testing pauses a write,
 edits a record, and verifies that reopening sees the newer value plus its
 pending sync operation. This is not installed Windows or disk-failure testing.
+
+Fifteenth slice: AI review's evidence selection separates question
+classification from field projection. Synthetic fixtures pin exactly what
+daily, budget, general-help and mixed questions pass forward. Mixed questions
+still retain their prior broad evidence (except internal space); this is not a
+change to consent or minimization policy. No provider was contacted.
