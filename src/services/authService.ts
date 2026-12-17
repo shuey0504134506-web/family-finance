@@ -43,18 +43,24 @@ export async function loginWithEmail(email: string, password: string): Promise<s
   return credential.user.uid;
 }
 
-export async function logout(): Promise<void> {
-  if (isSharedDevice()) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        waitForPendingWrites(db),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(Object.assign(new Error('Pending writes'), { code: 'app/backup-incomplete' })), 8_000);
-        }),
-      ]);
-    } finally { clearTimeout(timer); }
+async function awaitSharedDevicePendingWrites(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      waitForPendingWrites(db),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(Object.assign(new Error('Pending writes'), { code: 'app/backup-incomplete' }));
+        }, 8_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+export async function logout(): Promise<void> {
+  if (isSharedDevice()) await awaitSharedDevicePendingWrites();
   clearRecoverySession();
   await signOut(auth);
   clearPrivateSession();

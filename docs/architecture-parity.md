@@ -107,3 +107,11 @@ Sixth slice: the payment picker now calls pure plans for adding and removing
 custom options. The plans preserve income/expense separation, validation and
 the cash fallback when deleting the currently selected option. Persisted past
 labels, rendered controls and write timing are unchanged.
+
+Seventh slice: shared-device sign-out separates the pending-write deadline from
+session cleanup. Tests exercise the real logout entry point with synthetic
+Firebase boundaries before and after the extraction. Shared devices still wait
+up to eight seconds; trusted devices skip that wait. A timeout or rejected
+write still stops logout before cleanup. This is a known policy gap, not a
+security fix: a forced exit that can discard unsynced edits needs a separately
+reviewed UX and policy.
