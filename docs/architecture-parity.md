@@ -172,3 +172,8 @@ stream state and emission. Tests split the header at every character through
 the closing marker and verify unchanged handling of partial, unfinished and
 oversized headers. Response text, title bounds, prompt and provider settings
 are unchanged. All responses in the tests are synthetic.
+
+Seventeenth slice: Hebrew and English document metadata share one locale
+table and stored-language validation. Tests pin document direction, localized
+title and manifest, invalid-choice recovery, and preserving a manual choice.
+No translations, storage keys or browser fallback policy changed.

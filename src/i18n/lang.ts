@@ -2,10 +2,20 @@
 export type Lang = 'he' | 'en';
 
 const STORAGE_KEY = 'ff.lang.v1';
+const DOCUMENT_LOCALE = {
+  he: { dir: 'rtl', title: 'ניהול כספים', manifest: 'manifest.webmanifest' },
+  en: { dir: 'ltr', title: 'Family Finance', manifest: 'manifest.en.webmanifest' },
+} as const;
+
+function storedLang(): Lang | null {
+  const value = localStorage.getItem(STORAGE_KEY);
+  return value === 'he' || value === 'en' ? value : null;
+}
+
 function readStored(): Lang {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'he' || stored === 'en') return stored;
+    const stored = storedLang();
+    if (stored) return stored;
   } catch {
     // Safari private browsing and restricted storage must still use device language.
   }
@@ -31,11 +41,12 @@ export function isEnglish(): boolean {
 /** מחילה שפה על המסמך: lang, כיוון הטקסט וכותרת. */
 export function applyDocumentLang(lang: Lang = current): void {
   if (typeof document === 'undefined') return;
+  const locale = DOCUMENT_LOCALE[lang];
   document.documentElement.lang = lang;
-  document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
-  document.title = lang === 'en' ? 'Family Finance' : 'ניהול כספים';
+  document.documentElement.dir = locale.dir;
+  document.title = locale.title;
   const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-  if (manifest) manifest.href = `${import.meta.env.BASE_URL}${lang === 'en' ? 'manifest.en.webmanifest' : 'manifest.webmanifest'}`;
+  if (manifest) manifest.href = `${import.meta.env.BASE_URL}${locale.manifest}`;
 }
 
 /** מחליפה שפה, שומרת במכשיר ומעדכנת את ממשק המשתמש בלי לטעון את המסמך מחדש. */
@@ -54,8 +65,7 @@ export function changeLang(lang: Lang): void {
 /** האם המשתמש בחר שפה (או שהזיהוי האוטומטי כבר הוחל) במכשיר הזה. */
 export function hasStoredLang(): boolean {
   try {
-    const v = localStorage.getItem(STORAGE_KEY);
-    return v === 'he' || v === 'en';
+    return storedLang() !== null;
   } catch {
     return true;
   }
