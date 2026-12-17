@@ -65,3 +65,35 @@ produced screenshot differences, including background rendering, so raw
 Home and receipt pixel mismatches are not a verified regression or proof of
 parity. Keep the JSON report and paired captures for diagnosis, not as a golden
 baseline. The pass changed only test tooling and this record.
+
+## Daytime Home readiness baseline
+
+Main `832aa34fdeda06304a7dbb85ce4fa971bbdfad1f` and experiment
+`34e31e8c06cbb8a684e0f597f28a8b550ed1526e` were built with the same synthetic
+help fixture and compared in Chromium 158.0.8127.0. The checkpoint is the
+expected synthetic monthly balance visible in a Home that is no longer busy.
+Cold means navigation in a fresh browser context; warm means returning from
+Settings in the same document. Seven pairs per width used alternating build
+order. No external requests or service workers were allowed.
+
+| Width | Cold main / experiment | Warm main / experiment |
+| --- | --- | --- |
+| 240 px | 220 / 207 ms | 16 / 17 ms |
+| 390 px | 173 / 170 ms | 9 / 9 ms |
+| 1200 px | 204 / 224 ms | 13 / 17 ms |
+
+Values are medians. The sample ranges overlapped at every width in both modes,
+so this comparison does not establish a speedup or regression. Measurements
+include local startup and the readiness polling interval, not Firebase/network
+latency, a real low-end device, or AI response time. The test verifies the
+presence of the balance, not that all historical/background data has arrived.
+
+Repeat with the same synthetic build setup as the visual checkpoint:
+
+```sh
+python tools/reliability/home_readiness.py MAIN_BUILD TRIAL_BUILD \
+  --chromium /path/to/chromium --output NEW_REPORT.json
+```
+
+The JSON includes every timing and the range per mode. The pass adds a
+reusable measurement with no change to app runtime or published versions.
