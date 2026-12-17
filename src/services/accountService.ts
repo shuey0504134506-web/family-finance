@@ -314,23 +314,8 @@ const USER_COLLECTIONS = [
 ] as const;
 
 
-/**
- * מוחק את כל נתוני המשתמש ואת החשבון עצמו, ללא אפשרות שחזור.
- * דורש חיבור לאינטרנט וסיסמה. סדר הפעולות: אימות מחדש, מחיקת נתונים, מחיקת פרופיל, מחיקת
- * ההתחברות. אם נכשל באמצע אפשר להריץ שוב: מחיקה חוזרת של מה שכבר נמחק אינה גורמת נזק.
- */
-export async function deleteAccountAndData(user: User, password: string): Promise<void> {
-  if (isLocalAccount(user)) {
-    await reauthenticate(user, password);
-    // The local facade removes the encrypted account, including every collection.
-    await deleteUser(user);
-    forgetDeviceUser();
-    return;
-  }
-  requireOnline();
-  await reauthenticate(user, password);
-
-  const uid = user.uid;
+/** Delete the existing client-managed collections in their current order. */
+async function removeCloudAccountCollections(uid: string): Promise<void> {
   for (const name of USER_COLLECTIONS) {
     let snapshot;
     try {
@@ -346,8 +331,24 @@ export async function deleteAccountAndData(user: User, password: string): Promis
       await batch.commit();
     }
   }
+}
+
+/** Reauthenticate, finish the configured data cleanup, then remove the login. */
+export async function deleteAccountAndData(user: User, password: string): Promise<void> {
+  if (isLocalAccount(user)) {
+    await reauthenticate(user, password);
+    // The local facade removes the encrypted account, including every collection.
+    await deleteUser(user);
+    forgetDeviceUser();
+    return;
+  }
+  requireOnline();
+  await reauthenticate(user, password);
+
+  const uid = user.uid;
+  await removeCloudAccountCollections(uid);
   await deleteDoc(doc(db, 'users', uid));
-  if(auth.currentUser?.uid!==uid)throw appError('auth/user-mismatch');
+  if (auth.currentUser?.uid !== uid) throw appError('auth/user-mismatch');
   await deleteUser(auth.currentUser);
   forgetDeviceUser();
 }
