@@ -64,8 +64,10 @@
 .desktop-content { min-width: 0; }
 .desktop-content .app-shell { min-height: 100vh; }
 .desktop-content .content { max-width: none; padding: 28px 40px 48px; }
-.desktop-content .scope-tabs,
-.desktop-content .app-header button[aria-label="תפריט"] { display: none; }
+.desktop-content .scope-tabs { display: none; }
+.desktop-content .app-header .header-row {
+  grid-template-columns: minmax(max-content, 1fr) max-content 1fr;
+}
 
 /* מסך הבית: פריסה דו-טורית במקום עמודה אחת */
 .desktop-content .home-clean .content {
