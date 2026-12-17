@@ -2,7 +2,8 @@
 
 const {end, payments, read, safe}=require('./core');
 
-const {belongs}=require('./spaces');
+const {belongs,matchesCategory}=require('./spaces');
+const {FieldPath}=require('firebase-admin/firestore');
 const actions=['הוצאה','הכנסה','חוב כספי','חוב מצרכים','משימה','קניות'];
 const kinds=['expense','income','debt','goods','task','shopping'];
 const paymentFields={
@@ -44,6 +45,7 @@ function options(s,prefix=''){
 }
 
 function selectSpace(s,page=0,prefix=''){
+  delete s.list;
   delete s.draft;
   delete s.business;
   delete s.shekels;
@@ -63,7 +65,9 @@ function begin(s,list){
 }
 
 function main(s,prefix=''){
-  return play(s,'guidedMain',['להוספת פעולות','לבירור יתרת החודש','להוצאות אחרונות','להכנסות אחרונות'],
+  delete s.list;
+  return play(s,'guidedMain',['להוספת פעולות','לבירור יתרת החודש','להוצאות אחרונות','להכנסות אחרונות',
+    'לשמיעת רשימת הקניות','לשמיעת המשימות הפתוחות'],
     prefix||(s.dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים');
 }
 
@@ -152,7 +156,17 @@ function guidedStep(s,b,random,date){
       return choice===0?close(s,'תודה ולהתראות'):selectSpace(s);
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
+      if(choice>=4){
+        s.list={shopping:choice===4,starts:['']};
+        return {list:true};
+      }
       return {account:choice};
+    case 'guidedList':
+      if(choice===1)return main(s,'התפריט הראשי');
+      if(choice===2)return close(s,'תודה ולהתראות');
+      if(choice===3&&s.list.next)s.list.starts.push(s.list.next);
+      else if(choice>=3&&s.list.starts.length>1)s.list.starts.pop();
+      return {list:true};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
       return choice===1?actionMenu(s):main(s,'התפריט הראשי');
@@ -177,6 +191,43 @@ function guidedStep(s,b,random,date){
 
 function combinedPost(s,message){
   return play(s,'guidedCombined',['לסיום','לבחירת חשבון'],message);
+}
+
+// Keep only document cursors in the call state. Refresh open items on each page.
+async function listPrompt(t,db,s){
+  const {shopping,starts}=s.list;
+  const businessId=s.business?.id;
+  const size=5;
+  const items=[];
+  let cursor=starts.at(-1);
+  let query=db.collection('users/'+s.uid+(shopping?'/shoppingItems':'/tasks'))
+    .where('scope','==',businessId?'business':'household')
+    .where(shopping?'bought':'done','==',false);
+  // Older entries of the main business have no businessId.
+  if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
+  query=query.orderBy(FieldPath.documentId());
+  const batch=businessId==='main'?30:size+1;
+  while(items.length<=size){
+    const snap=await t.get((cursor?query.startAfter(cursor):query).limit(batch));
+    for(const doc of snap.docs){
+      const row=doc.data();
+      if(!matchesCategory(row,businessId))continue;
+      const raw=shopping?row.name:row.title;
+      const title=typeof raw==='string'?safe(raw).replace(/ +/g,' ').trim():'';
+      if(title)items.push({id:doc.id,title});
+      if(items.length>size)break;
+    }
+    if(snap.docs.length<batch)break;
+    cursor=snap.docs.at(-1).id;
+  }
+  s.list.next=items.length>size?items[size-1].id:'';
+  const labels=['לשמיעה חוזרת','לתפריט הראשי','לסיום'];
+  if(s.list.next)labels.push('להמשך הרשימה');
+  if(starts.length>1)labels.push('לעמוד הקודם');
+  const message=items.length?
+    [shopping?'רשימת הקניות':'משימות פתוחות',...items.slice(0,size).map(item=>item.title)].join('.t-'):
+    starts.length>1?'אין פריטים נוספים':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
+  return play(s,'guidedList',labels,message);
 }
 
 async function monthly(t,rows,date,include){
@@ -225,4 +276,4 @@ async function accountMessage(t,db,uid,option,date,s={}){
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={begin,main,post,combinedPost,guidedStep,accountMessage};
+module.exports={begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};

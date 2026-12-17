@@ -1,5 +1,7 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "מספר מחובר יוכל גם לשמוע קניות ומשימות פתוחות בחשבונות שהורשו לו.": "A linked phone can also hear outstanding shopping items and tasks in the spaces it can access.",
+  "הקישו 5 לשמיעת רשימת הקניות או 6 למשימות פתוחות. במהלך ההשמעה הקישו 1 לחזרה, 2 לתפריט הראשי או 3 לסיום.": "Press 5 for the shopping list or 6 for open tasks. During playback, press 1 to repeat, 2 for the main menu or 3 to end the call.",
   "לא ניתן לחבר את המספר כרגע. בדקו את המספר או נסו חיבור בקוד.": "Unable to link this number. Check it or try pairing with a code.",
   "ממתינים לשיחה מהמספר שמסתיים בספרות": "Waiting for a call from the number ending in",
   "חייגו מהמספר שהוספתם תוך חמש דקות עם זיהוי מתקשר גלוי. הקישו 1 לאישור החיבור.": "Call from the new number within five minutes with caller ID enabled. Press 1 to confirm.",

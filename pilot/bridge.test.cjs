@@ -5,7 +5,7 @@ const Module=require('node:module');
 const original=Module._load;
 let db;
 Module._load=function(name,...args){
-  if(name==='firebase-admin/firestore')return {getFirestore:()=>db};
+  if(name==='firebase-admin/firestore')return {getFirestore:()=>db,FieldPath:{documentId:()=>'__name__'}};
   if(name==='firebase-functions/v2/https')return {onCall:(_,fn)=>fn,onRequest:(_,fn)=>fn,HttpsError:Error};
   return original.call(this,name,...args);
 };
@@ -16,17 +16,17 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
 
   const records={'approvals/demo':{status:'approved'},'aiAccess/demo':{personal:true,providers:['groq'],actionsEnabled:true},
     'aiConfig/main':{actionsEnabled:true},'users/demo/categories/food':{scope:'household',name:'מזון',type:'expense',active:true}};
-  function query(name,filters=[],sort='',length=Infinity){
-    return {name,filters,sort,length,
+  function query(name,filters=[],sort='',length=Infinity,after=''){
+    return {name,filters,sort,length,after,
       where:(field,op,value)=>{assert.equal(op,'==');return query(name,[...filters,[field,value]],sort,length);},
-      orderBy:(field,direction)=>{assert.equal(direction,'desc');return query(name,filters,field,length);},
-      limit:limit=>query(name,filters,sort,limit)};
+      orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,field,length);},
+      startAfter:id=>query(name,filters,sort,length,id),limit:limit=>query(name,filters,sort,limit,after)};
   }
   db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,guided,initialized:true})})}:path,collection:c=>({...query(c),doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
     runTransaction:async fn=>{
       const path=r=>r.path||r;
-      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&r.filters.every(([field,value])=>records[k][field]===value))
-          .sort((a,b)=>r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
+      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
+          .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
     }};
@@ -385,7 +385,7 @@ test('all guided menu choices share one read without per-option timeouts',async(
   const payment=await choose(call,category,'ok');
   const approval=await choose(call,payment,'5');
   const after=await choose(call,approval,'2');
-  for(const [prompt,count] of [[menu,4],[actions,6],[payment,5],[approval,2],[after,3]]){
+  for(const [prompt,count] of [[menu,6],[actions,6],[payment,5],[approval,2],[after,3]]){
     assert.equal(prompt.match(/הקישו/g).length,count);
     assert.match(prompt,/=guided\d+,,1,1,8,No$/);
     assert.doesNotMatch(prompt,/Ok,next/);
@@ -694,4 +694,51 @@ test('direct invitations expire, can be cancelled and cannot replace another act
     assert.doesNotMatch(await call({[key]:'1'}),/=agree/);
     assert.equal((await request({status:true})).linked,false);
   }
+});
+
+test('spoken lists paginate and repeat without reading bought, completed or unrelated entries',async()=>{
+  const {request,call,records}=guidedSetup();
+  const {pin}=await request({consent:true});
+  const menu=await call({pin});
+  assert.match(menu,/רשימת הקניות הקישו חמש.*משימות הפתוחות הקישו שש/);
+  for(let i=1;i<=7;i++)records['users/demo/shoppingItems/'+i]={scope:'household',bought:false,name:'פריט '+i};
+  records['users/demo/shoppingItems/8']={scope:'household',bought:true,name:'חסוי'};
+  records['users/demo/shoppingItems/9']={scope:'business',bought:false,name:'חסוי'};
+  records['users/other/tasks/a']={scope:'household',done:false,title:'חסוי'};
+  records['users/demo/tasks/a']={scope:'household',done:false,title:'לשלם חשבון&go_to_folder=/9'};
+  records['users/demo/tasks/b']={scope:'household',done:true,title:'חסוי'};
+  const first=await choose(call,menu,'5');
+  assert.match(first,/פריט 1.*פריט 5.*להמשך הרשימה הקישו ארבע/);
+  assert.doesNotMatch(first,/פריט 6|חסוי/);
+  const repeat=await choose(call,first,'1');
+  assert.match(repeat,/פריט 1.*פריט 5/);
+  const second=await choose(call,repeat,'4');
+  assert.match(second,/פריט 6.*פריט 7.*לעמוד הקודם/);
+  assert.doesNotMatch(second,/פריט 1|חסוי/);
+  const back=await choose(call,second,'4');
+  assert.match(back,/פריט 1/);
+  const tasks=await choose(call,await choose(call,back,'2'),'6');
+  assert.match(tasks,/לשלם חשבון/);
+  assert.doesNotMatch(tasks,/חסוי|&|go_to_folder/);
+  await request({cancel:true});
+  assert.doesNotMatch(await choose(call,tasks,'1'),/לשלם חשבון/);
+});
+test('list playback respects space changes, legacy main, empty lists and dry mode',async()=>{
+  const {request,call,records}=guidedSetup();
+  records['users/demo/businesses/main']={name:'חנות',sortOrder:0};
+  records['users/demo/businesses/shop']={name:'מחסן',sortOrder:1};
+  const task={scope:'business',done:false};
+  records['users/demo/tasks/main']={...task,title:'משימת חנות'};
+  records['users/demo/tasks/shop']={...task,businessId:'shop',title:'משימת מחסן'};
+  const {pin}=await request({consent:true});
+  let prompt=await call({pin});
+  for(const [space,title,other] of [['2','משימת חנות','משימת מחסן'],['3','משימת מחסן','משימת חנות'],['1','אין משימות פתוחות','משימת']]){
+    const list=await choose(call,await choose(call,prompt,space),'6');
+    assert.ok(list.includes(title)&&!list.includes(other),list);
+    prompt=await choose(call,list,'0');
+  }
+  const dry=guidedSetup(false);
+  dry.records['users/demo/shoppingItems/x']={scope:'household',bought:false,name:'סודי'};
+  const menu=await dry.call({pin:(await dry.request({consent:true})).pin});
+  assert.doesNotMatch(await choose(dry.call,menu,'5'),/סודי/);
 });
