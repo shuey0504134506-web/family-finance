@@ -1,6 +1,6 @@
 import { auth } from '../../firebase/config';
 import { encryptBackup, type BackupRecipient } from '../../domain/backupEncryption';
-import { isBackupDue } from '../../domain/autoBackup';
+import { isManagedBackupDue } from '../../domain/autoBackup';
 import { exportAllData } from '../../services/accountService';
 import { readAutoBackup } from './autoBackupStore';
 import { withBackupLock } from './backupLock';
@@ -90,7 +90,7 @@ export function createManagedBackup(uid: string, recipient: BackupRecipient, aut
     if (automatic) {
       const state = readAutoBackup(uid);
       const latest = await latestManagedBackup(uid, false);
-      if (!isBackupDue({ ...state, lastAt: latest?.recipientSalt === recipient.privateKey.salt ? latest.at : null }, Date.now())) return;
+      if (!isManagedBackupDue(state.enabled, latest, recipient.privateKey.salt, Date.now())) return;
     }
     const { backup } = await exportAllData(uid, { requireComplete: true, withAttachments: true });
     const encrypted = await encryptBackup(JSON.stringify(backup), recipient);

@@ -16,3 +16,14 @@ export function isBackupDue(state: AutoBackupState, now: number): boolean {
   if (state.lastAt > now) return true;
   return now - state.lastAt >= BACKUP_INTERVAL_MS;
 }
+
+/** Only a completed copy for the current recipient satisfies the weekly schedule. */
+export function isManagedBackupDue(
+  enabled: boolean,
+  latest: { at: number; recipientSalt?: string } | null,
+  recipientSalt: string,
+  now: number,
+): boolean {
+  const lastAt = latest?.recipientSalt === recipientSalt ? latest.at : null;
+  return isBackupDue({ enabled, lastAt }, now);
+}
