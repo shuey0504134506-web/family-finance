@@ -53,15 +53,26 @@ export class Unlocked {
     this.timer = setTimeout(() => { this.timer = null; void this.flush().catch(() => undefined); }, this.debounceMs);
   }
 
+  private async persistSnapshot(): Promise<void> {
+    const payload: Payload = {
+      meta: this.meta,
+      db: this.db.state,
+      lastSync: this.lastSync,
+      ...(this.recoveryAnswers ? { recoveryAnswers: this.recoveryAnswers } : {}),
+    };
+    this.file = await sealVault(this.file, this.dataKey, JSON.stringify(payload));
+    await this.storage.write(vaultName(this.meta.id), JSON.stringify(this.file));
+    this.onSaveError(false);
+  }
+
   /** כותב את כל המצב לקובץ (מוצפן, בכתיבה אטומית). */
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    this.chain = this.chain.catch(() => undefined).then(async () => {
-      const payload: Payload = { meta: this.meta, db: this.db.state, lastSync: this.lastSync, ...(this.recoveryAnswers ? { recoveryAnswers: this.recoveryAnswers } : {}) };
-      this.file = await sealVault(this.file, this.dataKey, JSON.stringify(payload));
-      await this.storage.write(vaultName(this.meta.id), JSON.stringify(this.file));
-      this.onSaveError(false);
-    }).catch((error) => { this.onSaveError(true); throw error; });
+    // Capture state when this queued write starts, not when it is enqueued.
+    this.chain = this.chain
+      .catch(() => undefined)
+      .then(() => this.persistSnapshot())
+      .catch((error) => { this.onSaveError(true); throw error; });
     return this.chain;
   }
 

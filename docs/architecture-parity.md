@@ -153,3 +153,10 @@ share-sheet and Documents fallback. Text still prefers Android Downloads first
 and writes UTF-8; images still go straight to the share sheet with base64
 bytes. A dismissed sheet does not trigger a fallback write. Tests mock the
 Capacitor plugins; Android storage and iOS share UI remain device checks.
+
+Fourteenth slice: the Windows vault write queue delegates encoding and storage
+of one encrypted snapshot to a separate method. It still captures the state
+when a queued write starts and leaves file format, encryption, retry, and
+close-time revision checks unchanged. In-memory disk testing pauses a write,
+edits a record, and verifies that reopening sees the newer value plus its
+pending sync operation. This is not installed Windows or disk-failure testing.

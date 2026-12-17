@@ -93,3 +93,38 @@ describe('Session', () => {
     expect((await s.list()).map((m) => m.id)).toEqual([a.meta.id]);
   });
 });
+
+it('flushLatest persists intervening edits and sync metadata before it resolves', async () => {
+  const store = memory();
+  const session = new Session(store, { ...opts, debounceMs: 60_000 });
+  const account = await session.createOnline({
+    uid: 'synthetic-replay', email: 'test@example.invalid', displayName: 'Synthetic',
+  }, 'synthetic-password');
+  const key = 'users/synthetic-replay/settings/main';
+  const originalWrite = store.write;
+  let startWrite!: () => void;
+  let releaseWrite!: () => void;
+  const started = new Promise<void>(resolve => { startWrite = resolve; });
+  const released = new Promise<void>(resolve => { releaseWrite = resolve; });
+  let writes = 0;
+  store.write = async (name, text) => {
+    if (++writes === 1) {
+      startWrite();
+      await released;
+    }
+    await originalWrite(name, text);
+  };
+  account.db.set(key, { v: 1 });
+  const close = account.flushLatest();
+  await started;
+  account.lastSync = 123;
+  account.db.set(key, { v: 2 });
+  releaseWrite();
+  await close;
+  expect(writes).toBe(2);
+
+  const reopened = await session.unlock(account.meta.id, 'synthetic-password');
+  expect(reopened.db.get(key)?.data.v).toBe(2);
+  expect(reopened.db.pendingPaths()).toEqual([[key, 'set']]);
+  expect(reopened.lastSync).toBe(123);
+});
