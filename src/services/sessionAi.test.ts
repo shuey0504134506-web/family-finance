@@ -20,3 +20,13 @@ it('session keys cannot follow a user switch or survive sign out',()=>{
   data.change(null);
   expect(sessionPayload()).toEqual({});
 });
+
+it('keeps the selected Cloudflare account only with its matching session key',()=>{
+  const id='a'.repeat(32);
+  setSessionKeys('a',{cloudflare:'first'},id);
+  setSessionKeys('a',mergeSessionKeys('a',{groq:'second'}));
+  expect(sessionPayload().cloudflareAccountId).toBe(id);
+  setSessionKeys('a',{cloudflare:'replacement'});
+  expect(sessionPayload().cloudflareAccountId).toBeUndefined();
+  setSessionKeys('a',{});
+});

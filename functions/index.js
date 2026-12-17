@@ -621,8 +621,8 @@ exports.saveAiKeys=onCall({region:REGION,secrets,maxInstances:3},async request=>
   if(request.data?.uid!==uid) throw new HttpsError('permission-denied','החשבון התחלף.');
   if(request.data.checkOnly)return {persistent:vaultAvailable()};
   if(request.data.temporary===true){
-    const checked=await require('./ai/personal').changes(request.data.keys);
-    return {providers:Object.keys(checked).filter(id=>checked[id]),revision:0};
+    const checked=await require('./ai/personal').changes(request.data.keys,request.data.cloudflareAccountId);
+    return {providers:Object.keys(checked).filter(id=>checked[id]),revision:0,...(checked.cloudflare?{cloudflareAccountId:checked.cloudflare.accountId}:{})};
   }
   if(!vaultAvailable())throw new HttpsError('failed-precondition','שמירת מפתחות מוצפנת אינה זמינה כעת.');
   return savePersonal(getFirestore(),uid,request.data);

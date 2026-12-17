@@ -62,3 +62,36 @@ test('session keys belong to one uid, never touch storage and never use the owne
   await assert.rejects(personalConfig(db,'one',{...input,sessionKeys:{groq:null}}));
   await assert.rejects(personalConfig(db,'one'));
 });
+
+test('Cloudflare discovers a single account and encrypts the selection, without inference',async t=>{
+  const id='1'.repeat(32),db=store(),requests=[];
+  t.mock.method(global,'fetch',async(url,options)=>{
+    assert.equal(options.redirect,'error');
+    assert.equal(options.headers.Authorization,'Bearer '+sample);
+    requests.push(url);
+    return Response.json({success:true,result:[{id}]});
+  });
+  const status=await savePersonal(db,'one',{keys:{cloudflare:sample},revision:0});
+  assert.deepEqual(requests,[
+    'https://api.cloudflare.com/client/v4/accounts?per_page=50',
+    'https://api.cloudflare.com/client/v4/accounts/'+id+'/ai/models/search?per_page=1']);
+  assert.equal((await personalConfig(db,'one')).providers.cloudflare.accountId,id);
+  assert(!JSON.stringify(status).includes(id));
+  assert(!JSON.stringify(db.docs.get('aiVault/one')).includes(id));
+});
+test('Cloudflare never guesses between accounts; explicit choice only uses Workers AI',async t=>{
+  const id='a'.repeat(32),other='b'.repeat(32),db=store();
+  const request=t.mock.method(global,'fetch',async()=>Response.json({success:true,result:[{id,name:'A',extra:sample},{id:other,name:'B'}]}));
+  await assert.rejects(changes({cloudflare:sample}),e=>e.details.reason==='choose'&&
+    e.details.accounts.length===2&&!JSON.stringify(e.details).includes(sample));
+  await assert.rejects(changes({cloudflare:sample},'../bad'),e=>e.details.reason==='id');
+  assert.equal(request.mock.callCount(),1);
+  request.mock.mockImplementation(async url=>url.includes('/'+other+'/ai/models/search')?
+    Response.json({success:true,result:[]}):new Response(null,{status:403}));
+  await assert.rejects(changes({cloudflare:sample}),e=>e.details.reason==='discovery');
+  await assert.rejects(changes({cloudflare:sample},id),e=>e.details.reason==='workers');
+  const session=await personalConfig(db,'one',{sessionOwner:'one',sessionKeys:{cloudflare:sample},cloudflareAccountId:other});
+  assert.equal(session.providers.cloudflare.accountId,other);
+  request.mock.mockImplementation(async()=>{throw Error(sample);});
+  await assert.rejects(changes({cloudflare:sample}),e=>e.code==='unavailable'&&!e.message.includes(sample));
+});
