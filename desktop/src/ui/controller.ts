@@ -230,20 +230,28 @@ export class Controller {
     await this.engine?.syncNow();
   }
 
-  async logout(): Promise<void> {
-    const u = this.cur;
-    if (u) await u.flush(); // Keep the unlocked session if persistence fails.
+  private stopSyncForLogout(): void {
     this.engine?.stop();
     this.offEngine?.();
     this.engine = null;
     this.offEngine = null;
-    await this.connecting;
-    this.connecting = null;
-    if (u) { await u.lock(); }
+  }
+
+  private clearLocalAccount(): void {
     this.cur = null;
     clearRecoverySession();
     this.password = '';
     setActiveDb(new LocalDb());
+  }
+
+  async logout(): Promise<void> {
+    const u = this.cur;
+    if (u) await u.flush(); // Keep the unlocked session if persistence fails.
+    this.stopSyncForLogout();
+    await this.connecting;
+    this.connecting = null;
+    if (u) await u.lock();
+    this.clearLocalAccount();
     try { await this.cloud.signOut(); } catch { /* אין חיבור */ }
     publishUser(null);
     this.set({ phase: 'picker', me: null, sync: { kind: 'local' }, accounts: await this.session.list(), recoveryQuestions: null, needsPasswordSync: false });

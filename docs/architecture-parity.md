@@ -228,3 +228,10 @@ administrator privileges or production credentials are needed.
 
 This covers named data paths, not complete authorization or account-deletion
 acceptance. Rules policy and deployment remain unchanged.
+
+Windows logout now names the sync shutdown and local-session cleanup phases
+without changing their ordering. Synthetic controller tests keep the active
+session and expense on a failed vault write, then retry and reopen it. A
+cloud sign-out failure still allows local state and the recovery session to
+clear. These are controller tests with fake storage and cloud boundaries,
+not verification of installed Windows or cloud-session revocation.
