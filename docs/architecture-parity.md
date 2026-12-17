@@ -205,3 +205,8 @@ Twenty-second slice: import approval and validation remain outside the
 function that builds one accepted transaction. Tests verify stable row IDs,
 input order, cent-level amounts and skipping invalid rows alongside the
 existing duplicate-review tests. No importer policy or write path changed.
+
+Twenty-third slice: annual and monthly budget readers classify the same
+document types through a shared collector. Effective monthly budgets group
+defaults and overrides in one pass. Synthetic tests pin zero overrides,
+category order, annual exclusion and isolation between businesses.

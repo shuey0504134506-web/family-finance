@@ -169,6 +169,28 @@ export function budgetDocId(baseId: string, period?: string): string {
   return period ? `${baseId}@${period}` : baseId;
 }
 
+function emptyBudgetSplit(): SplitBudgets {
+  return { overallAgorot: null, byCategory: new Map(), categoriesTotalAgorot: 0, savingsGoalAgorot: null };
+}
+
+function budgetCollector(scope: Scope, businessId?: string) {
+  const overallId = overallBudgetId(scope, businessId);
+  const goalId = savingsGoalId(scope, businessId);
+  const space = { key: '', scope, businessId: scope === 'business' ? businessId || DEFAULT_BUSINESS_ID : '' };
+  return {
+    includes: (budget: Budget) => inSpace(budget, space),
+    add(target: SplitBudgets, budget: Budget) {
+      const { categoryId, amountAgorot } = budget;
+      if (categoryId === goalId) target.savingsGoalAgorot = amountAgorot;
+      else if (categoryId === overallId) target.overallAgorot = amountAgorot;
+      else {
+        target.byCategory.set(categoryId, amountAgorot);
+        target.categoriesTotalAgorot += amountAgorot;
+      }
+    },
+  };
+}
+
 /**
  * מפריד את מסמכי התקציב של תחום לתקציב כללי ולתקציבים פרטניים.
  * בלי period: רק התקציבים החודשיים הקבועים. עם period ('YYYY-MM' או 'YYYY'): רק מסמכי התקופה הזו.
@@ -179,28 +201,12 @@ export function splitBudgets(
   businessId?: string,
   period?: string,
 ): SplitBudgets {
-  const overallId = overallBudgetId(scope, businessId);
-  const goalId = savingsGoalId(scope, businessId);
-  const space = { key: '', scope, businessId: scope === 'business' ? businessId || DEFAULT_BUSINESS_ID : '' };
-  let overallAgorot: Agorot | null = null;
-  let savingsGoalAgorot: Agorot | null = null;
-  const byCategory = new Map<string, Agorot>();
-  let total = 0;
-  for (const b of budgets) {
-    if (!inSpace(b, space)) continue;
-    if ((b.period ?? undefined) !== period) continue;
-    if (b.categoryId === goalId) {
-      savingsGoalAgorot = b.amountAgorot;
-      continue;
-    }
-    if (b.categoryId === overallId) {
-      overallAgorot = b.amountAgorot;
-    } else {
-      byCategory.set(b.categoryId, b.amountAgorot);
-      total += b.amountAgorot;
-    }
+  const collector = budgetCollector(scope, businessId);
+  const result = emptyBudgetSplit();
+  for (const budget of budgets) {
+    if (collector.includes(budget) && (budget.period ?? undefined) === period) collector.add(result, budget);
   }
-  return { overallAgorot, byCategory, categoriesTotalAgorot: total, savingsGoalAgorot };
+  return result;
 }
 
 export interface EffectiveBudgets extends SplitBudgets {
@@ -220,8 +226,15 @@ export function effectiveMonthly(
   businessId: string | undefined,
   yearMonth: string,
 ): EffectiveBudgets {
-  const general = splitBudgets(budgets, scope, businessId);
-  const month = splitBudgets(budgets, scope, businessId, yearMonth);
+  const collector = budgetCollector(scope, businessId);
+  const general = emptyBudgetSplit();
+  const month = emptyBudgetSplit();
+  for (const budget of budgets) {
+    if (!collector.includes(budget)) continue;
+    const period = budget.period ?? undefined;
+    if (period === undefined) collector.add(general, budget);
+    if (period === yearMonth) collector.add(month, budget);
+  }
   const byCategory = new Map(general.byCategory);
   for (const [id, amount] of month.byCategory) byCategory.set(id, amount);
   let total = 0;
