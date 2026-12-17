@@ -135,3 +135,9 @@ storage tests pass before and after: existing records are not overwritten,
 sample expense and receipt are present, retry adds nothing, and transactions
 keep their 25-item and 5-item limits as applicable. This does not establish
 atomicity across all chunks or installed-device encrypted restore.
+
+Eleventh slice: budgets and transactions now validate exchange rates through
+the same conversion path. Legacy records remain denominated in shekels.
+Missing, non-positive or non-finite rates still leave a foreign transaction
+in the list but out of totals, and omit an unconvertible foreign budget.
+The rounded converted value does not replace the original record.

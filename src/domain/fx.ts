@@ -1,4 +1,4 @@
-import { convertAgorot, currencyOf, getCurrency, type Rates } from './currency';
+import { convertAgorot, currencyOf, getCurrency, type CurrencyCode, type Rates } from './currency';
 import { formatDisplayDate, todayIso } from './dates';
 import type { Budget, TransactionRecord } from './types';
 
@@ -7,16 +7,26 @@ import type { Budget, TransactionRecord } from './types';
  * ההמרה נעשית בזמן הקריאה בלבד: בבסיס הנתונים נשמרים תמיד הסכום והמטבע המקוריים.
  */
 
+function convertKnownAmount(
+  amount: number,
+  from: CurrencyCode,
+  to: CurrencyCode,
+  rates: Partial<Rates> | undefined,
+): number | undefined {
+  if (from === to) return amount;
+  const fromRate = rates?.[from];
+  const toRate = rates?.[to];
+  if (typeof fromRate !== 'number' || !Number.isFinite(fromRate) || fromRate <= 0
+    || typeof toRate !== 'number' || !Number.isFinite(toRate) || toRate <= 0) return undefined;
+  return convertAgorot(amount, from, to, rates as Rates);
+}
+
 /** שווי הפעולה במטבע הראשי, או undefined אם הפעולה במטבע זר ועדיין אין שער ליום שלה. */
 export function mainAmountOf(
   t: { currency?: TransactionRecord['currency']; amountAgorot: number },
   rates: Partial<Rates> | undefined,
 ): number | undefined {
-  const from = currencyOf(t);
-  const main = getCurrency();
-  if (from === main) return t.amountAgorot;
-  if (!rates || !Number.isFinite(rates[from]) || !Number.isFinite(rates[main]) || !(rates[from]! > 0) || !(rates[main]! > 0)) return undefined;
-  return convertAgorot(t.amountAgorot, from, main, rates as Rates);
+  return convertKnownAmount(t.amountAgorot, currencyOf(t), getCurrency(), rates);
 }
 
 export interface Converted {
@@ -69,9 +79,10 @@ export function convertBudgets(budgets: readonly Budget[], rates: Partial<Rates>
     const from = currencyOf(b);
     if (from === main) {
       out.push(b);
-    } else if (rates && Number.isFinite(rates[from]) && Number.isFinite(rates[main]) && rates[from]! > 0 && rates[main]! > 0) {
-      out.push({ ...b, amountAgorot: convertAgorot(b.amountAgorot, from, main, rates as Rates), currency: main });
+      continue;
     }
+    const value = convertKnownAmount(b.amountAgorot, from, main, rates);
+    if (value !== undefined) out.push({ ...b, amountAgorot: value, currency: main });
   }
   return out;
 }
