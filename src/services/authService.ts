@@ -1,3 +1,4 @@
+import { awaitPendingWritesDeadline } from './pendingWritesDeadline';
 import { beginRecoverySession, clearRecoverySession } from '../domain/recoverySession';
 import { clearPrivateSession, isSharedDevice } from './devicePrivacy';
 import { waitForPendingWrites } from 'firebase/firestore';
@@ -43,24 +44,13 @@ export async function loginWithEmail(email: string, password: string): Promise<s
   return credential.user.uid;
 }
 
-async function awaitSharedDevicePendingWrites(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      waitForPendingWrites(db),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(Object.assign(new Error('Pending writes'), { code: 'app/backup-incomplete' }));
-        }, 8_000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function logout(): Promise<void> {
-  if (isSharedDevice()) await awaitSharedDevicePendingWrites();
+  if (isSharedDevice()) {
+    await awaitPendingWritesDeadline(
+      () => waitForPendingWrites(db),
+      () => Object.assign(new Error('Pending writes'), { code: 'app/backup-incomplete' }),
+    );
+  }
   clearRecoverySession();
   await signOut(auth);
   clearPrivateSession();

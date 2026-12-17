@@ -1,3 +1,4 @@
+import { awaitPendingWritesDeadline } from './pendingWritesDeadline';
 import { beginRecoverySession } from '../domain/recoverySession';
 import {
   EmailAuthProvider,
@@ -208,15 +209,10 @@ function activeBackupAccount(uid: string): boolean {
 
 async function waitForBackupSync(): Promise<void> {
   requireOnline();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      waitForPendingWrites(db),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(appError('app/backup-incomplete')), 8_000); }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  await awaitPendingWritesDeadline(
+    () => waitForPendingWrites(db),
+    () => appError('app/backup-incomplete'),
+  );
 }
 
 const BATCH_SIZE = 400;
