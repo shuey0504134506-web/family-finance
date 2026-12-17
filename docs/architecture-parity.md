@@ -195,3 +195,8 @@ Selected reminders share a single next-calendar-month deadline; expired values
 are pruned and unrelated active reminders are preserved. Tests cover shared
 device memory and clearing it, plus the prior calendar and account boundaries.
 No account synchronization or fallback retention policy changed.
+
+Twenty-first slice: period reporting groups selected business transactions
+by month in one pass before applying the existing monthly transfer rules.
+Tests keep profit and loss separate per business and month, verify both
+transfer modes and exclude out-of-period entries. No timing claim.

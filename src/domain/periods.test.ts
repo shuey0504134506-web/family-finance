@@ -93,3 +93,20 @@ describe('פירוט הוצאות לפי צורת תשלום ובית עסק', (
     expect(paymentBreakdown(items, ['2026-01'])).toEqual([]);
   });
 });
+
+it('keeps the positive-only rule separate for each business and month', () => {
+  const business = [
+    { ...tx('2026-01', 'income', 1234), businessId: 'a' },
+    { ...tx('2026-01', 'expense', 900), businessId: 'b' },
+    { ...tx('2026-02', 'expense', 235), businessId: 'a' },
+    { ...tx('2026-02', 'income', 666), businessId: 'b' },
+    { ...tx('2026-03', 'income', 10_000), businessId: 'a' },
+  ];
+  const home = [tx('2026-02', 'expense', 50), tx('2026-01', 'income', 20)];
+  const months = ['2026-02', '2026-01'];
+  expect(periodTotals('household', home, business, months, 'positive-only')).toEqual({
+    fromBusinessAgorot: 1900, incomeAgorot: 1920, expenseAgorot: 50, balanceAgorot: 1870,
+  });
+  expect(periodTotals('household', home, business, months, 'allow-negative').fromBusinessAgorot).toBe(765);
+  expect(periodTotals('household', home, business, [], 'positive-only').balanceAgorot).toBe(0);
+});
