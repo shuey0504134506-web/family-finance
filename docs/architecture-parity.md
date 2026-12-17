@@ -189,3 +189,9 @@ the React provider, and stored and new notices share the same retention window.
 Tests pin the newest-first limit and prior-day replacement for popups. A
 same-day legacy non-popup still suppresses an otherwise identical later popup;
 this remains a known behavior gap, not a fix.
+
+Twentieth slice: reminder updates separate deadline calculation from storage.
+Selected reminders share a single next-calendar-month deadline; expired values
+are pruned and unrelated active reminders are preserved. Tests cover shared
+device memory and clearing it, plus the prior calendar and account boundaries.
+No account synchronization or fallback retention policy changed.
