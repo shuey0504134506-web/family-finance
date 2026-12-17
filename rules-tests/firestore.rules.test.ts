@@ -713,4 +713,20 @@ describe('private records used by receipts and notifications', () => {
     await assertFails(getDoc(doc(bob(), path)));
     await assertFails(getDoc(doc(anonymous(), path)));
   });
+
+  it('keeps receipt replacement and removal scoped to the owning account', async () => {
+    const owner = doc(alice(), 'users/alice/attachments/synthetic-entry');
+    const other = doc(bob(), 'users/bob/attachments/synthetic-entry');
+    const first = { images: ['data:image/png;base64,YWxpY2U='], updatedAt: 1 };
+    const second = { images: ['data:image/png;base64,Ym9i'], updatedAt: 2 };
+    const replacement = { images: ['data:image/png;base64,cmVwbGFjZWQ='], updatedAt: 3 };
+
+    await assertSucceeds(setDoc(owner, first));
+    await assertSucceeds(setDoc(other, second));
+    await assertSucceeds(updateDoc(owner, replacement));
+    expect((await assertSucceeds(getDoc(owner))).data()).toEqual(replacement);
+    await assertSucceeds(deleteDoc(owner));
+    expect((await assertSucceeds(getDoc(owner))).exists()).toBe(false);
+    expect((await assertSucceeds(getDoc(other))).data()).toEqual(second);
+  });
 });

@@ -149,3 +149,13 @@ simulated read failure, explicitly removing it, a new standing order and its
 first entry, and custom payment selection. The test blocks all off-origin
 requests. This verifies the selected Hebrew browser workflows, not full
 visual parity, production behavior, or any installed-client scenario above.
+
+## Evening Firestore rules check
+
+The exact experiment parent `75a1ed1db9ef41d839509206ef81f5be340cc67a`
+passed 69 tests in the local `demo-family-finance` project. Adding a receipt
+lifecycle test brought this to 70 passing tests using Java 21 and Firestore
+emulator 1.22.0. Two synthetic accounts store receipts with the same entry ID;
+replacing and removing one account's receipt leaves the other's unchanged.
+The rules blob was unchanged and matched main `d5d4a2d57596c5845b2f1c883c567e510c58a943`.
+No rules were changed or deployed; this does not replace native restore tests.
