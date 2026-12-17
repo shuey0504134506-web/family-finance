@@ -123,6 +123,7 @@ export const EN: Record<string, string> = {
   "חיבור מספר טלפון": "Connect a phone number",
   "הפיקו קוד כאן והתקשרו לקו מהמספר החדש עם זיהוי מתקשר גלוי. הקשת הקוד תחבר את המספר לחשבון הזה ותשאיר את שאר המספרים מחוברים.": "Generate a code here and call from the new number with caller ID enabled. Enter the code to connect that number to this account. All other numbers stay connected.",
   "הפקת קוד חדש תבטל את הקוד הקודם.": "Generating a new code cancels the previous code.",
+  "מספר חדש יקבל גישה למשק הבית ולכל העסקים בחשבון, גם לעסקים שיתווספו בהמשך. כל מי שמתקשר ממנו יוכל להוסיף פעולות ולשמוע יתרות ותנועות ללא קוד נוסף. אפשר לבטל גישה לעסקים לכל מספר בנפרד.": "A new number gets access to the household and all current and future businesses. Anyone calling from it can add entries and hear balances and transactions without another PIN. You can turn off business access for each number separately.",
   "כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות ולשמוע את יתרת משק הבית והתנועות האחרונות ללא קוד נוסף.": "Anyone calling from a linked number can add actions and hear the household balance and recent transactions without another PIN.",
   "הפקת קוד למספר נוסף": "Get a code for another number",
   "ביטול הקוד": "Cancel code",

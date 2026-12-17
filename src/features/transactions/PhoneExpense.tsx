@@ -7,7 +7,7 @@ import type {Category} from '../../domain/types';
 import {isLocalAccount} from '../../services/localAccount';
 import {useReadyAuth} from '../auth/AuthContext';
 
-type Ticket={transcription?:boolean;pending?:boolean;lines?:{id:string;businessAccess?:boolean;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
+type Ticket={businessDefault?:boolean;transcription?:boolean;pending?:boolean;lines?:{id:string;businessAccess?:boolean;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
 const call=async (uid:string,data:unknown)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
   const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket',{timeout:15000})(data);
@@ -111,7 +111,7 @@ export function PhoneExpense({uid}:{uid:string}) {
       <p>הקוד תקף לחמש דקות ולשימוש אחד. אל תשתפו אותו.</p>
     </div>:ticket&&<>
       {ticket.pending&&<p>הפקת קוד חדש תבטל את הקוד הקודם.</p>}
-      <p>כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות ולשמוע את יתרת משק הבית והתנועות האחרונות ללא קוד נוסף.</p>
+      <p>{ticket.businessDefault?'מספר חדש יקבל גישה למשק הבית ולכל העסקים בחשבון, גם לעסקים שיתווספו בהמשך. כל מי שמתקשר ממנו יוכל להוסיף פעולות ולשמוע יתרות ותנועות ללא קוד נוסף. אפשר לבטל גישה לעסקים לכל מספר בנפרד.':'כל מי שמתקשר ממספר מחובר יוכל להוסיף פעולות ולשמוע את יתרת משק הבית והתנועות האחרונות ללא קוד נוסף.'}</p>
       <label className="check-row"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>approve(e.target.checked)}/>
         {ticket.transcription===false?'אני מסכים לשמירת ההקלטות בימות המשיח לצורך השמעה והשלמת הפעולה באפליקציה. עותקים עשויים להישמר גם לאחר ביטול.':ticket.guided?'אני מסכים לשמירת הקלטות בימות המשיח ולתמלול באמצעות Groq אחרי אישור בטלפון לצורך שמירה אוטומטית. עותקים עשויים להישמר גם לאחר ביטול.':'אני מסכים להקלטה בימות המשיח לתמלול באמצעות Groq ולניתוח התמלול ושמות הקטגוריות באמצעות ספקי ה־AI של המערכת. עותקים עשויים להישמר גם לאחר ביטול.'}</label>
       <button type="button" className="btn btn-primary" disabled={busy||!consent} onClick={()=>void request('issue')}>{ticket.linked?'הפקת קוד למספר נוסף':'הפקת קוד חד־פעמי'}</button>

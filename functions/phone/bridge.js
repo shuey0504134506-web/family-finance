@@ -8,6 +8,8 @@ const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
 const vaultEnabled=require('../ai/vault-mode');
 const {businesses,matchesCategory}=require('./spaces');
+// Legacy pairings have no flag. Preserve deliberate per-line revocations.
+const allowsBusinesses=line=>line.businessAccess===undefined||line.businessAccess===true;
 const guided=require('./guided');
 const {processJob}=require('./automatic');
 async function download(file,token,send=fetch){
@@ -155,8 +157,8 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if((old?.linked&&old.epoch===epoch)||old?.pending)t.set(owner,{...old,defaults});
       }
       const lines=old?.epoch===epoch?stored:[];
-      const info={linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
-        lines:lines.map(line=>({...display(line,uid,hash),businessAccess:line.businessAccess===true})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+      const info={businessDefault:c.guided!==false,linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
+        lines:lines.map(line=>({...display(line,uid,hash),businessAccess:allowsBusinesses(line)})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
       if(b.status)return info;
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
@@ -207,6 +209,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             }
             const owner=db.doc('phoneOwners/'+hash('uid:'+code.uid)),old=(await t.get(owner)).data();
             if(old?.pending!==key||code.epoch!==await access(t,db,code.uid))fail();
+            if(c.guided!==false)available=await businesses(t,db,code.uid);
             link={uid:code.uid,epoch:code.epoch,version:random()};
             const lines=linesOf(old);
             lines.push(seal(b.ApiPhone,number,code.uid,hash));
@@ -218,7 +221,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             const old=(await t.get(owner)).data(),lines=linesOf(old);
             const index=lines.findIndex(line=>line.number===number);
             if(index<0||old.epoch!==link.epoch)fail();
-            if(c.guided!==false&&link.businessAccess===true)available=await businesses(t,db,link.uid);
+            if(c.guided!==false&&allowsBusinesses(link))available=await businesses(t,db,link.uid);
             if(!lines[index].sealed){
               lines[index]={...lines[index],...seal(b.ApiPhone,number,link.uid,hash)};
               t.set(owner,{...old,lines});
@@ -349,7 +352,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(link?.uid!==job.uid||link.version!==job.version||link.epoch!==job.epoch)return false;
         try{
           if(await access(t,db,job.uid)!==job.epoch)return false;
-          return !job.draft.businessId||(link.businessAccess===true&&
+          return !job.draft.businessId||(allowsBusinesses(link)&&
             (await businesses(t,db,job.uid)).some(item=>item.id===job.draft.businessId));
         }
         catch(error){
