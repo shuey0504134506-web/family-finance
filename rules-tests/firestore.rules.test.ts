@@ -697,3 +697,20 @@ describe('Personal setup and money moves',()=>{
     expect((await getDocs(collection(db,'users/alice/categories'))).size).toBe(1);
   });
 });
+
+describe('private records used by receipts and notifications', () => {
+  it.each([
+    ['attachments/synthetic-entry', { images: ['data:image/png;base64,aGVsbG8='], updatedAt: 1 }],
+    ['notificationState/synthetic-notice', { read: true, shown: true }],
+    ['notificationEvents/synthetic-event', {
+      title: 'Synthetic event', body: 'Synthetic body', date: 1, to: '/household/edit/synthetic-entry',
+    }],
+  ] as const)('lets the owner manage %s without exposing the record to a different account', async (suffix, record) => {
+    const path = 'users/alice/' + suffix;
+    const owner = doc(alice(), path);
+    await assertSucceeds(setDoc(owner, record));
+    expect((await assertSucceeds(getDoc(owner))).data()).toEqual(record);
+    await assertFails(getDoc(doc(bob(), path)));
+    await assertFails(getDoc(doc(anonymous(), path)));
+  });
+});

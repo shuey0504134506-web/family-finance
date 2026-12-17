@@ -214,3 +214,17 @@ category order, annual exclusion and isolation between businesses.
 The [end-of-night verification record](architecture-parity-verification.md)
 pins the checks, fixture baseline, and remaining acceptance work. This is
 a milestone in the experiment, not completion of the whole repository.
+
+## Daytime verification
+
+The Firestore rule suite now covers owner access to synthetic receipt,
+notification-state, and notification-event records, and denies reads by a
+different account or an anonymous client. The pre-change suite had 66 passing
+tests; the expanded suite has 69. This used the local `demo-family-finance`
+emulator and the unchanged `firestore.rules`, not production. Run it with
+`npm run test:rules` (Java 21 for this emulator). In a managed environment,
+use a writable `XDG_CONFIG_HOME` and `CI=true` for the Firebase CLI; no
+administrator privileges or production credentials are needed.
+
+This covers named data paths, not complete authorization or account-deletion
+acceptance. Rules policy and deployment remain unchanged.
