@@ -545,10 +545,11 @@ async function businessCall(speech={},count=2){
   const {request,call,records}=setup(true,()=>{},speech,undefined,true);
   for(let i=0;i<count;i++)records['users/demo/businesses/'+(i?'b'+i:'main')]={name:i?'עסק '+i:'חנות',sortOrder:i};
   const {pin}=await request({consent:true});
-  assert.doesNotMatch(await call({pin}),/חנות|משולבת/);
+  const initial=await call({pin});
+  if(count)assert.match(initial,/חנות.*משולבת/);
+  else assert.doesNotMatch(initial,/משולבת/);
   const lineId=(await request({status:true})).lines[0].id;
   await assert.rejects(request({lineId:'unknown',businessAccess:true}));
-  await request({lineId,businessAccess:true});
   assert.equal((await request({status:true})).lines[0].businessAccess,true);
   const next=args=>call({ApiCallId:'business',...args});
   let prompt=await next({});
@@ -629,4 +630,23 @@ test('combined total omits excluded businesses but their own balances are availa
   assert.match(prompt,/פלוס 10 שקלים/);
   for(const key of ['0','3','2'])prompt=await choose(next,prompt,key);
   assert.match(prompt,/פלוס 20 שקלים/);
+});
+
+test('existing and new linked numbers default to business access, with independent opt-out',async()=>{
+  const {request,call,records}=guidedSetup();
+  const {pin}=await request({consent:true});
+  await call({pin});
+  records['users/demo/businesses/main']={name:'חנות'};
+  const status=await request({status:true});
+  assert.equal(status.businessDefault,true);
+  const lineId=status.lines[0].id;
+  assert.match(await call({ApiCallId:'legacy'}),/חנות/);
+  await request({lineId,businessAccess:false});
+  assert.doesNotMatch(await call({ApiCallId:'restricted'}),/חנות|משולבת/);
+  const second=await request({consent:true,additional:true});
+  assert.match(await call({ApiPhone:'0501111111',ApiCallId:'second',pin:second.pin}),/חנות/);
+  assert.deepEqual((await request({status:true})).lines.map(line=>line.businessAccess),[false,true]);
+  assert.doesNotMatch(await call({ApiCallId:'stillRestricted'}),/חנות|משולבת/);
+  await request({lineId,businessAccess:true});
+  assert.match(await call({ApiCallId:'restored'}),/חנות/);
 });
