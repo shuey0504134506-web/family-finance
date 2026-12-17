@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LocalDb } from '../db/localDb';
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, increment, limit, onSnapshot, orderBy, query, setDoc, updateDoc, where, writeBatch } from './firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, increment, limit, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from './firestore';
 import { setActiveDb } from './registry';
 
 const db = {} as never;
@@ -59,5 +59,60 @@ describe('firestore shim', () => {
     setActiveDb(other);
     off();
     expect(seen).toEqual([0, 1]);
+  });
+});
+
+describe('local transaction attempts', () => {
+  it('retries after a concurrent local update and applies only the latest staged write', async () => {
+    const entry = doc(db, 'users', 'synthetic', 'householdTransactions', 'entry');
+    await setDoc(entry, { amountAgorot: 1200 });
+    let attempts = 0;
+
+    const result = await runTransaction(db, async transaction => {
+      attempts += 1;
+      const existing = (await transaction.get(entry)).data()?.amountAgorot as number;
+      if (attempts === 1) await updateDoc(entry, { amountAgorot: 1500 });
+      transaction.set(entry, { amountAgorot: existing + 100 });
+      return existing;
+    });
+
+    expect(attempts).toBe(2);
+    expect(result).toBe(1500);
+    expect((await getDoc(entry)).data()).toEqual({ amountAgorot: 1600 });
+  });
+
+  it('does not apply staged changes after the active local account changes', async () => {
+    const original = new LocalDb();
+    const next = new LocalDb();
+    const entry = doc(db, 'users', 'synthetic', 'householdTransactions', 'entry');
+    original.set(entry.path, { amountAgorot: 1200 });
+    setActiveDb(original);
+
+    await expect(runTransaction(db, async transaction => {
+      expect((await transaction.get(entry)).exists()).toBe(true);
+      transaction.set(entry, { amountAgorot: 1700 });
+      setActiveDb(next);
+    })).rejects.toMatchObject({ code: 'auth/user-mismatch' });
+
+    expect(original.get(entry.path)?.data).toEqual({ amountAgorot: 1200 });
+    expect(next.get(entry.path)).toBeNull();
+  });
+
+  it('applies staged writes and deletions together to local observers', async () => {
+    const records = collection(db, 'users', 'synthetic', 'householdTransactions');
+    const prior = doc(records, 'prior');
+    const replacement = doc(records, 'replacement');
+    await setDoc(prior, { amountAgorot: 1200 });
+    const observed: string[][] = [];
+    const unsubscribe = onSnapshot(records, snapshot => observed.push(snapshot.docs.map(record => record.id)));
+    await Promise.resolve();
+
+    await runTransaction(db, async transaction => {
+      transaction.delete(prior);
+      transaction.set(replacement, { amountAgorot: 1800 });
+    });
+    unsubscribe();
+
+    expect(observed).toEqual([['prior'], ['replacement']]);
   });
 });

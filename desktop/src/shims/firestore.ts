@@ -3,7 +3,7 @@
  * תחליף מקומי ל-firebase/firestore. האפליקציה המקורית נטענת כמות שהיא (קריאה בלבד),
  * ו-Vite מפנה אליה את הייבוא של firebase/firestore לכאן. הכל נקרא ונכתב למסד המקומי.
  */
-import { IncrementValue, parentOf, idOf, type DocEntry, type QuerySpec, type Where } from '../db/localDb';
+import { IncrementValue, parentOf, idOf, type LocalDb, type DocEntry, type QuerySpec, type Where } from '../db/localDb';
 import { activeDb, onDbSwap } from './registry';
 
 export type Unsubscribe = () => void;
@@ -94,31 +94,44 @@ export async function waitForPendingWrites(_db: Firestore): Promise<void> {
   if (!db.hydrated || db.pendingPaths().length) throw Object.assign(new Error('Backup requires complete sync'), { code: 'app/backup-incomplete' });
 }
 
+interface LocalTransaction {
+  get(ref: DocumentReference): Promise<DocumentSnapshot>;
+  set(ref: DocumentReference, data: object): void;
+  delete(ref: DocumentReference): void;
+}
+
+function beginLocalAttempt(db: LocalDb) {
+  const reads = new Map<string, string | undefined>();
+  const writes: { ref: DocumentReference; data?: object }[] = [];
+  const transaction: LocalTransaction = {
+    get: async ref => {
+      const entry = db.get(ref.path);
+      reads.set(ref.path, JSON.stringify(entry?.data));
+      return new DocumentSnapshot(ref, entry);
+    },
+    delete: ref => { writes.push({ ref }); },
+    set: (ref, data) => { writes.push({ ref, data }); },
+  };
+  return {
+    transaction,
+    readsUnchanged: () => [...reads].every(([path, value]) => JSON.stringify(db.get(path)?.data) === value),
+    apply: () => db.batch(writes.map(({ ref, data }) => () =>
+      data ? db.set(ref.path, data as Record<string, unknown>) : db.delete(ref.path))),
+  };
+}
+
 export async function runTransaction<T>(
   _db: Firestore,
-  update: (transaction: {
-    get: (ref: DocumentReference) => Promise<DocumentSnapshot>;
-    set: (ref: DocumentReference, data: object) => void;
-    delete: (ref: DocumentReference) => void;
-  }) => Promise<T>,
+  update: (transaction: LocalTransaction) => Promise<T>,
 ): Promise<T> {
   const db = activeDb();
   for (let attempt = 0; attempt < 5; attempt++) {
-    const reads = new Map<string, string | undefined>();
-    const writes: { ref: DocumentReference; data?: object }[] = [];
-    const result = await update({
-      get: async ref => {
-        const entry = db.get(ref.path);
-        reads.set(ref.path, JSON.stringify(entry?.data));
-        return new DocumentSnapshot(ref, entry);
-      },
-      delete: ref => { writes.push({ref}); },
-      set: (ref, data) => { writes.push({ ref, data }); },
-    });
+    const staged = beginLocalAttempt(db);
+    const result = await update(staged.transaction);
     if (activeDb() !== db) throw Object.assign(new Error('Account changed'), { code: 'auth/user-mismatch' });
     // A separate local write may have won while the callback awaited reads.
-    if ([...reads].some(([path, value]) => JSON.stringify(db.get(path)?.data) !== value)) continue;
-    db.batch(writes.map(({ ref, data }) => () => data ? db.set(ref.path, data as Record<string, unknown>) : db.delete(ref.path)));
+    if (!staged.readsUnchanged()) continue;
+    staged.apply();
     return result;
   }
   throw new Error('Concurrent local restore');
