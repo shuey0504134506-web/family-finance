@@ -2,6 +2,7 @@
 
 const {end, payments, read, safe}=require('./core');
 
+const {belongs}=require('./spaces');
 const actions=['הוצאה','הכנסה','חוב כספי','חוב מצרכים','משימה','קניות'];
 const kinds=['expense','income','debt','goods','task','shopping'];
 const paymentFields={
@@ -15,7 +16,7 @@ const fields={
   task:['title'],
   shopping:['title'],
 };
-const keys=['אחת','שתיים','שלוש','ארבע','חמש','שש'];
+const keys=['אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע'];
 
 function amount(agorot){
   const value=Math.abs(agorot);
@@ -37,8 +38,28 @@ function options(s,prefix=''){
   // A single read keeps DTMF active throughout playback and avoids a
   // timeout and HTTP round trip between consecutive menu choices.
   const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
+  if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
+}
+
+function selectSpace(s,page=0,prefix=''){
+  delete s.draft;
+  delete s.business;
+  delete s.shekels;
+  s.page=page;
+  const start=page*5;
+  const labels=['למשק הבית',...s.businesses.slice(start,start+5).map((b,i)=>'לעסק '+(safe(b.name).replace(/ +/g,' ')||String(start+i+1))),
+    'לבירור יתרה משולבת'];
+  if(start+5<s.businesses.length)labels.push('לעסקים נוספים');
+  if(page>0)labels.push('לעמוד הקודם');
+  return play(s,'guidedSpaces',labels,prefix||'בחרו חשבון');
+}
+
+function begin(s,list){
+  if(!list.length)return main(s);
+  s.businesses=list;
+  return selectSpace(s,0,(s.dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים');
 }
 
 function main(s,prefix=''){
@@ -105,6 +126,7 @@ function guidedStep(s,b,random,date){
     }
     return advance(s,random);
   }
+  if(input==='0'&&s.businesses?.length)return selectSpace(s);
   if(input==='next'&&Object.hasOwn(s,'prefix')){
     delete s.prefix;
     // Calls started on the previous release may still send a timeout marker.
@@ -114,6 +136,20 @@ function guidedStep(s,b,random,date){
     return close(s,'לא נבחרה אפשרות');
   const choice=Number(input)-1;
   switch(s.phase){
+    case 'guidedSpaces':{
+      if(choice===0)return main(s,'משק הבית');
+      const offset=s.page*5;
+      const list=s.businesses.slice(offset,offset+5);
+      if(choice<=list.length){
+        s.business=list[choice-1];
+        return main(s,'עסק '+safe(s.business.name));
+      }
+      if(choice===list.length+1)return {account:4};
+      const forward=offset+5<s.businesses.length&&choice===list.length+2;
+      return selectSpace(s,s.page+(forward?1:-1));
+    }
+    case 'guidedCombined':
+      return choice===0?close(s,'תודה ולהתראות'):selectSpace(s);
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
       return {account:choice};
@@ -122,7 +158,7 @@ function guidedStep(s,b,random,date){
       return choice===1?actionMenu(s):main(s,'התפריט הראשי');
     case 'guidedAction':
       s.id='tel_'+random();
-      s.draft={kind:kinds[choice],date,text:actions[choice],amountText:'',counterparty:'',categoryId:'',
+      s.draft={...(s.business?{businessId:s.business.id,businessName:s.business.name}:{}),kind:kinds[choice],date,text:actions[choice],amountText:'',counterparty:'',categoryId:'',
         payment:'',title:'',direction:'',recordings:{}};
       s.field=0;
       return fieldPrompt(s,random);
@@ -139,23 +175,54 @@ function guidedStep(s,b,random,date){
   }
 }
 
-async function accountMessage(t,db,uid,option,date){
-  const rows=db.collection('users/'+uid+'/householdTransactions');
-  if(option===1){
-    const snap=await t.get(rows.where('yearMonth','==',date.slice(0,7)));
-    const balance=snap.docs.reduce((sum,doc)=>{
+function combinedPost(s,message){
+  return play(s,'guidedCombined',['לסיום','לבחירת חשבון'],message);
+}
+
+async function monthly(t,rows,date,include){
+  const snap=await t.get(rows.where('yearMonth','==',date.slice(0,7)));
+  return snap.docs.reduce((sum,doc)=>{
+    const row=doc.data();
+    if(!include(row)||!Number.isSafeInteger(row.amountAgorot))return sum;
+    return sum+(row.type==='income'?row.amountAgorot:row.type==='expense'?-row.amountAgorot:0);
+  },0);
+}
+
+async function recent(t,rows,type,id){
+  const query=rows.where('type','==',type).orderBy('date','desc');
+  const results=[];
+  const size=id?40:3;
+  let cursor;
+  do{
+    const page=await t.get((cursor?query.startAfter(cursor):query).limit(size));
+    for(const doc of page.docs){
       const row=doc.data();
-      if(!Number.isSafeInteger(row.amountAgorot))return sum;
-      return sum+(row.type==='income'?row.amountAgorot:row.type==='expense'?-row.amountAgorot:0);
-    },0);
-    return 'יתרת התנועות במשק הבית בחודש הנוכחי '+(balance<0?'מינוס ':balance>0?'פלוס ':'')+amount(balance);
+      if((!id||belongs(row,id))&&Number.isSafeInteger(row.amountAgorot))results.push(row);
+      if(results.length===3)return results;
+    }
+    cursor=page.docs.length===size&&id?page.docs.at(-1):null;
+  }while(cursor);
+  return results;
+}
+
+async function accountMessage(t,db,uid,option,date,s={}){
+  const base='users/'+uid+'/';
+  const id=s.business?.id;
+  const rows=db.collection(base+(id?'businessTransactions':'householdTransactions'));
+  if(option===1||option===4){
+    let balance=await monthly(t,rows,date,row=>!id||belongs(row,id));
+    let label=id?'בעסק '+safe(s.business.name):'במשק הבית';
+    if(option===4){
+      const included=new Set(s.businesses.filter(b=>b.include).map(b=>b.id));
+      if(included.size)balance+=await monthly(t,db.collection(base+'businessTransactions'),date,row=>included.has(row.businessId||'main'));
+      label='המשולבת במשק הבית ובעסקים הכלולים בסיכום';
+    }
+    return 'יתרת התנועות '+label+' בחודש הנוכחי '+(balance<0?'מינוס ':balance>0?'פלוס ':'')+amount(balance);
   }
   const type=option===2?'expense':'income';
   const label=option===2?'הוצאות':'הכנסות';
-  const snap=await t.get(rows.where('type','==',type).orderBy('date','desc').limit(3));
-  const entries=snap.docs.map(doc=>doc.data()).filter(row=>Number.isSafeInteger(row.amountAgorot))
-    .map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
+  const entries=(await recent(t,rows,type,id)).map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={main,post,guidedStep,accountMessage};
+module.exports={begin,main,post,combinedPost,guidedStep,accountMessage};
