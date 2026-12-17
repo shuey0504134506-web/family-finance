@@ -128,3 +128,10 @@ Ninth slice: share the eight-second pending-write deadline between sign-out
 and backup/restore. Both callers keep their own error text and existing rules
 for when to wait. The wait does not cancel writes. Verification uses mocked
 writes and clocks, including the original logout entry-point tests.
+
+Tenth slice: separate a single append-only restore transaction from ordered
+collection traversal and the explicitly requested settings update. Mocked
+storage tests pass before and after: existing records are not overwritten,
+sample expense and receipt are present, retry adds nothing, and transactions
+keep their 25-item and 5-item limits as applicable. This does not establish
+atomicity across all chunks or installed-device encrypted restore.

@@ -262,6 +262,21 @@ export async function planNewData(uid: string, plan: RestorePlan): Promise<NewDa
   return { plan: result, alreadyExisting };
 }
 
+type RestoreItem = RestorePlan['householdTransactions'][number];
+
+/** Restore only absent records, rechecking identity after the read phase. */
+function restoreMissingChunk(uid: string, name: string, items: readonly RestoreItem[]): Promise<number> {
+  const chunk = items.map(item => ({ ref: doc(db, 'users', uid, name, item.id), item }));
+  return runTransaction(db, async transaction => {
+    activeBackupAccount(uid);
+    const snapshots = await Promise.all(chunk.map(({ ref }) => transaction.get(ref)));
+    activeBackupAccount(uid);
+    const missing = chunk.filter((_, index) => !snapshots[index].exists());
+    for (const { ref, item } of missing) transaction.set(ref, item.data);
+    return missing.length;
+  });
+}
+
 export async function applyRestore(uid: string, plan: RestorePlan, replaceSettings: boolean): Promise<number> {
   if (!activeBackupAccount(uid)) await waitForBackupSync();
   let added = 0;
@@ -269,15 +284,7 @@ export async function applyRestore(uid: string, plan: RestorePlan, replaceSettin
     const items = plan[key];
     const chunkSize = name === 'attachments' || name === 'settings' ? 5 : 25;
     for (let i = 0; i < items.length; i += chunkSize) {
-      const chunk = items.slice(i, i + chunkSize).map(item => ({ ref: doc(db, 'users', uid, name, item.id), item }));
-      added += await runTransaction(db, async transaction => {
-        activeBackupAccount(uid);
-        const snapshots = await Promise.all(chunk.map(({ ref }) => transaction.get(ref)));
-        activeBackupAccount(uid);
-        const missing = chunk.filter((_, index) => !snapshots[index].exists());
-        for (const { ref, item } of missing) transaction.set(ref, item.data);
-        return missing.length;
-      });
+      added += await restoreMissingChunk(uid, name, items.slice(i, i + chunkSize));
     }
   }
   activeBackupAccount(uid);
