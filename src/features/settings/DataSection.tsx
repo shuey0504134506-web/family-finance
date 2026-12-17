@@ -3,7 +3,7 @@ import { Field } from '../../components/Field';
 import { auth } from '../../firebase/config';
 import { decryptBackup, encryptBackup, isEncryptedBackup, MAX_ENCRYPTED_BACKUP_BYTES, MIN_RECOVERY_PASSWORD_LENGTH } from '../../domain/backupEncryption';
 import { readRecovery } from '../../services/recoveryStore';
-import { withBackupLock } from './managedBackup';
+import { withBackupLock } from './backupLock';
 import { saveFile } from '../../native/saveFile';
 import { suppressLock } from '../../services/lockSuppress';
 import { useRef, useState } from 'react';
