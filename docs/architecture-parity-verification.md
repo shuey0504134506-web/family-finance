@@ -117,3 +117,35 @@ artifact publishing, Hosting, Functions and Rules have separate manual
 workflows. A successful local check or a downloadable workflow artifact does
 not approve release, and Hosting success does not verify a Functions or
 Rules deployment. No jobs were dispatched in this review.
+
+## Installed-app acceptance (not yet run)
+
+Use isolated Android and Windows test profiles, with fictitious records only.
+Do not point a trial client at the production ledger, provider services, or
+phone system. Before any installation, record platform and OS, artifact SHA,
+source revision, predecessor version and whether the test is a clean install
+or an in-place upgrade. Use the project's release safety checks before
+preparing an installer; nothing in this checklist authorizes publishing.
+
+| Scenario | Required evidence |
+| --- | --- |
+| In-place upgrade | Upgrade without uninstalling. Confirm local ledger, configured space, and attachments still exist; record version shown and artifact identity. |
+| Backup and restore | Save one ₪12.34 expense at `FF-RESTORE-R3-001` and attach a synthetic receipt marked `FF-RECEIPT-R3-001`. Download the encrypted backup via the installed app. Keep a copy outside app storage. Restore the actual downloaded file into a fresh profile; open the linked receipt. Repeat import and confirm one expense and one attachment. |
+| Interrupted backup | After a recovery-password change, interrupt the first replacement attempt. Verify the previous file remains usable with its original password; then retry, download the replacement and verify the new password with clean restore. Record scheduled and manual results separately. |
+| Local and shared sessions | Check offline edits and reopening on a trusted test profile. For shared browser mode, check sign-out with pending writes and verify that the next test account never sees the previous account's records. Record behavior without silently choosing a new data-loss policy. |
+| Keyboard, focus and Back | Test Hebrew RTL and English LTR at 240 px and a normal mobile width, using the on-device keyboard. Confirm Save stays reachable; cancel a receipt picker without dropping the current draft; Back dismisses dialogs before navigating. Record wide Windows layout and actual file-picker behavior separately. |
+
+Keep a separate record for a blocked or failed scenario. A mock storage,
+headless browser, or local renderer pass cannot substitute for these checks.
+
+## Evening comparison against main
+
+Exact runtime pins: main `d5d4a2d57596c5845b2f1c883c567e510c58a943` and
+experiment `adbb559517bd123f1407a029de037c74cb8370b2`. Both built with the same
+synthetic help fixture. The local Chromium 158.0.8127.0 run of
+`transaction_parity.py --receipts --standing --payments` passed at 240, 390
+and 1200 px. The checks covered add/edit/cancel, retaining a receipt after a
+simulated read failure, explicitly removing it, a new standing order and its
+first entry, and custom payment selection. The test blocks all off-origin
+requests. This verifies the selected Hebrew browser workflows, not full
+visual parity, production behavior, or any installed-client scenario above.
