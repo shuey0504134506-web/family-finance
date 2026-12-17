@@ -235,3 +235,9 @@ session and expense on a failed vault write, then retry and reopen it. A
 cloud sign-out failure still allows local state and the recovery session to
 clear. These are controller tests with fake storage and cloud boundaries,
 not verification of installed Windows or cloud-session revocation.
+
+Android's Back adapter handles dialog cancellation before choosing browser
+history or app exit. Synthetic Capacitor and document tests pin native-dialog
+priority, canceled close, Escape for custom modals, nested-screen history,
+and exit on a root or with no usable history. This does not replace hardware
+Back and keyboard checks in an installed Android build.
