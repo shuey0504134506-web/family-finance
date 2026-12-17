@@ -27,8 +27,9 @@ function recognize(input,date,categories){
   if(matches.length===1)d.categoryId=matches[0].id;
   return d;
 }
-function build(d,cat,id,time){
-  const common={id,scope:'household',createdAt:time,updatedAt:time};
+function build(d,cat,id,time,businessId){
+  const space=businessId?{scope:'business',businessId}:{scope:'household'};
+  const common={id,...space,createdAt:time,updatedAt:time};
   const kind=d.kind||'expense';
   if(!Object.hasOwn(titles,kind))fail();
   if(kind==='shopping'||kind==='task'){
@@ -48,16 +49,18 @@ function build(d,cat,id,time){
   }
   const type=kind==='income'?'income':'expense';
   if(!cat||cat.type!==type||cat.id!==d.categoryId)return null;
-  const tx=expense(d,cat,id,time);
+  const tx=expense(d,cat,id,time,businessId);
   if(kind!=='standing')return tx;
   const {counterparty,year,month,yearMonth,date,...rest}=tx;
-  return {...rest,scope:'household',name:counterparty,dayOfMonth:Number(date.slice(8)),nextDue:date,active:true};
+  return {...rest,...space,name:counterparty,dayOfMonth:Number(date.slice(8)),nextDue:date,active:true};
 }
 function notice(kind,row,now){
   const paths={goods:['debts','debts#debt-'],shopping:['shoppingItems','shopping#shopping-'],task:['tasks','tasks#task-'],debt:['debts','debts#debt-'],standing:['standingOrders','standing#'],expense:['householdTransactions','edit/'],income:['householdTransactions','edit/']};
-  const [collection,path]=paths[kind];
+  const [target,path]=paths[kind];
+  const collection=row.businessId&&target==='householdTransactions'?'businessTransactions':target;
+  const space=!row.businessId?'household':row.businessId==='main'?'business':'business.'+encodeURIComponent(row.businessId);
   const amount=kind==='goods'?0:row.amountAgorot;
   const body=[titles[kind],row.direction==='owe'?'אני חייב':row.direction==='owed'?'חייבים לי':'',amount?Math.floor(amount/100)+' שקלים'+(amount%100?' ועוד '+amount%100+' אגורות':''):'',row.counterparty||row.title||row.name,kind==='goods'?row.note:payments[row.paymentMethod],row.categoryName?'בקטגוריה '+row.categoryName:''].filter(Boolean).join(' ');
-  return {collection,event:{title:'פעולה נרשמה בטלפון',body,date:now,popup:false,to:'/household/'+path+row.id}};
+  return {collection,event:{title:'פעולה נרשמה בטלפון',body,date:now,popup:false,to:'/'+space+'/'+path+row.id}};
 }
 module.exports={recognize,build,notice};

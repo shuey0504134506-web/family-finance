@@ -540,3 +540,93 @@ test('a caller can hang up while transcription is still running',async()=>{
   assert.equal(saved(records,'shoppingItems').length,1);
   assert.equal(saved(records,'notificationEvents')[0].phoneDraft,undefined);
 });
+
+async function businessCall(speech={},count=2){
+  const {request,call,records}=setup(true,()=>{},speech,undefined,true);
+  for(let i=0;i<count;i++)records['users/demo/businesses/'+(i?'b'+i:'main')]={name:i?'עסק '+i:'חנות',sortOrder:i};
+  const {pin}=await request({consent:true});
+  assert.doesNotMatch(await call({pin}),/חנות|משולבת/);
+  const lineId=(await request({status:true})).lines[0].id;
+  await assert.rejects(request({lineId:'unknown',businessAccess:true}));
+  await request({lineId,businessAccess:true});
+  assert.equal((await request({status:true})).lines[0].businessAccess,true);
+  const next=args=>call({ApiCallId:'business',...args});
+  let prompt=await next({});
+  async function press(...inputs){
+    for(const input of inputs)prompt=await choose(next,prompt,input);
+    return prompt;
+  }
+  return {press,request,records,lineId};
+}
+
+test('two businesses, legacy main, filtered recent activity, exclusion, switching and revocation',async()=>{
+  const {press,records,request,lineId}=await businessCall();
+  assert.match(await press(),/למשק הבית הקישו אחת.*חנות הקישו שתיים.*עסק 1 הקישו שלוש.*משולבת הקישו ארבע/);
+  const yearMonth=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date()).slice(0,7);
+  for(let i=0;i<5;i++)records['users/demo/businessTransactions/'+i]={date:yearMonth+'-12',yearMonth,type:'expense',amountAgorot:100};
+  records['users/demo/businessTransactions/other']={date:yearMonth+'-01',yearMonth,type:'expense',businessId:'b1',amountAgorot:1250};
+  records['users/demo/householdTransactions/a']={yearMonth,type:'income',amountAgorot:5000};
+  assert.match(await press('3','3'),/12 שקלים ועוד 50/);
+  assert.match(await press('0','2','2'),/מינוס 5 שקלים/);
+  assert.match(await press('0','4'),/פלוס 32 שקלים ועוד 50/);
+  assert.match(await press('2','1','2'),/פלוס 50 שקלים/);
+  await request({lineId,businessAccess:false});
+  assert.match(await press('0'),/hangup/);
+});
+test('stored business wins over client input and rejects wrong category while resolving',async()=>{
+  const {press,records,request}=await businessCall();
+  await press('3','1','1','25','0','ok','ok','1','1');
+  const [event]=saved(records,'notificationEvents');
+  assert.equal(event.phoneDraft.businessId,'b1');
+  const resolve=Object.keys(records).find(k=>k.includes('notificationEvents/')).split('/').pop();
+  const body={resolve,kind:'expense',amountText:'25',counterparty:'בדיקה',payment:'cash',businessId:'main'};
+  await assert.rejects(request({...body,categoryId:'food'}));
+  records['users/demo/categories/shop']={type:'expense',active:true,scope:'business',businessId:'b1',name:'מזון'};
+  await request({...body,categoryId:'shop'});
+  assert.equal(saved(records,'businessTransactions')[0].businessId,'b1');
+  assert.equal(saved(records,'householdTransactions').length,0);
+  assert.match(saved(records,'notificationEvents')[0].to,/^\/business\.b1\/edit\//);
+});
+test('same category name in several spaces and automatic shopping respect selection',async()=>{
+  const {press,records}=await businessCall({title:'חלב',category:'מזון',counterparty:'חנות'});
+  for(const businessId of ['main','b1'])records['users/demo/categories/'+businessId]={scope:'business',businessId,active:true,type:'expense',name:'מזון'};
+  await press('3','1','1','10','0','ok','ok','1','1');
+  assert.equal(saved(records,'businessTransactions')[0].categoryId,'b1');
+  await press('2','6','ok','1');
+  assert.equal(saved(records,'shoppingItems')[0].businessId,'b1');
+  assert.equal(saved(records,'shoppingItems')[0].scope,'business');
+});
+test('paging and removal during call never fall back to the household',async()=>{
+  const {press,records}=await businessCall({},12);
+  assert.match(await press('8'),/עסק 5/);
+  assert.match(await press('8'),/עסק 10/);
+  await press('2','1','5','ok');
+  delete records['users/demo/businesses/b10'];
+  assert.match(await press('1'),/השתנתה/);
+  assert.equal(saved(records,'notificationEvents').length,0);
+});
+test('no businesses skips selector even with access',async()=>{
+  const {press}=await businessCall({},0);
+  assert.match(await press(),/להוספת פעולות/);
+  assert.doesNotMatch(await press(),/החלפת חשבון/);
+});
+
+test('combined total omits excluded businesses but their own balances are available',async()=>{
+  const {request,call,records}=guidedSetup();
+  records['users/demo']={businessName:'ראשי'};
+  records['users/demo/businesses/b2']={name:'נפרד',excludeFromHousehold:true};
+  const yearMonth=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date()).slice(0,7);
+  records['users/demo/businessTransactions/old']={type:'income',yearMonth,amountAgorot:1000};
+  records['users/demo/businessTransactions/new']={type:'income',businessId:'b2',yearMonth,amountAgorot:2000};
+  const {pin}=await request({consent:true});
+  await call({pin});
+  const lineId=(await request({status:true})).lines[0].id;
+  await request({lineId,businessAccess:true});
+  const next=args=>call({ApiCallId:'next',...args});
+  let prompt=await next({});
+  assert.match(prompt,/ראשי.*נפרד/);
+  prompt=await choose(next,prompt,'4');
+  assert.match(prompt,/פלוס 10 שקלים/);
+  for(const key of ['0','3','2'])prompt=await choose(next,prompt,key);
+  assert.match(prompt,/פלוס 20 שקלים/);
+});

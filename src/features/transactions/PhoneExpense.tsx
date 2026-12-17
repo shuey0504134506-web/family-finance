@@ -7,7 +7,7 @@ import type {Category} from '../../domain/types';
 import {isLocalAccount} from '../../services/localAccount';
 import {useReadyAuth} from '../auth/AuthContext';
 
-type Ticket={transcription?:boolean;pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
+type Ticket={transcription?:boolean;pending?:boolean;lines?:{id:string;businessAccess?:boolean;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
 const call=async (uid:string,data:unknown)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
   const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket',{timeout:15000})(data);
@@ -22,11 +22,11 @@ export function PhoneAccess(){
   const allowed=!isLocalAccount(user);
   return allowed?<PhoneSettings key={user.uid} uid={user.uid}/>:<p role="status">הקו זמין בחשבון מקוון בלבד.</p>;
 }
-function CategoryField({categories,value,change,income}:{income:boolean;categories:Category[];value:string;change:(v:string)=>void}){
+function CategoryField({categories,value,change,income,businessId}:{businessId?:string;income:boolean;categories:Category[];value:string;change:(v:string)=>void}){
   return <label>קטגוריה
     <select className="input" required value={value} onChange={e=>change(e.target.value)}>
       <option value="">בחירת קטגוריה</option>
-      {categories.filter(c=>c.type===(income?'income':'expense')&&c.active&&c.scope==='household').map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+      {categories.filter(c=>c.type===(income?'income':'expense')&&c.active&&(businessId?c.scope==='business'&&(c.businessId||'main')===businessId:c.scope==='household')).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
     </select>
   </label>;
 }
@@ -35,6 +35,7 @@ export function PhoneExpense({uid}:{uid:string}) {
   const [busy,setBusy]=useState(false);
   const [message,notify]=useState('');
   const [consent,approve]=useState(false);
+  const [allowLine,setAllowLine]=useState('');
   const [disconnect,setDisconnect]=useState('');
   useEffect(()=>{
     if(busy)return;
@@ -55,7 +56,7 @@ export function PhoneExpense({uid}:{uid:string}) {
     else if(ticket.pending)timer=window.setTimeout(refresh,Math.min(7000,Math.max(500,(ticket.until??Date.now()+7000)-Date.now())));
     return ()=>{active=false;window.clearTimeout(timer);};
   },[busy,ticket,uid]);
-  async function request(mode:'issue'|'cancelCode'|'disconnect'|'refresh'){
+  async function request(mode:'issue'|'cancelCode'|'disconnect'|'refresh'|'business',lineId?:string,businessAccess?:boolean){
     if(busy)return;
     setBusy(true);notify('');
     try{
@@ -63,13 +64,14 @@ export function PhoneExpense({uid}:{uid:string}) {
         const r=await call(uid,{consent,additional:true,defaults:phoneDefaults()});
         setTicket(r);approve(false);
       }else{
+        if(mode==='business')await call(uid,{lineId,businessAccess});
         if(mode==='disconnect')await call(uid,{cancel:true,lineId:disconnect});
         if(mode==='cancelCode')await call(uid,{cancelCode:true});
         const r=await call(uid,{status:true});
         setTicket(old=>r.pending&&old?.pin&&old.until===r.until?{...r,pin:old.pin}:r);
         if(mode==='disconnect')notify('המספר נותק והקוד בוטל.');
       }
-      setDisconnect('');
+      setAllowLine('');setDisconnect('');
     }catch{
       notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לבדוק את השיוך. בדקו את החיבור ואת הרשאת הפעולות בחשבון ונסו שוב.');
     }finally{setBusy(false);}
@@ -87,6 +89,13 @@ export function PhoneExpense({uid}:{uid:string}) {
           <strong dir="ltr" translate="no">{line.phone?.replace(/^(0[0-9]{1,2})([0-9]{3})([0-9]{4})$/,'$1-$2-$3')??'•••-•••-'+line.last}</strong>
         </div>
         {!line.phone&&<small>המספר המלא יוצג אחרי השיחה הבאה ממנו.</small>}
+        {ticket?.guided&&line.businessAccess!==undefined&&(line.businessAccess?
+          <button type="button" disabled={busy} className="btn btn-secondary" onClick={()=>void request('business',line.id,false)}>ביטול גישה לעסקים</button>:
+          allowLine===line.id?<div className="stack">
+            <p>מי שמתקשר מהמספר הזה יוכל לשמוע יתרות ותנועות ולהוסיף פעולות בכל העסקים בחשבון, כולל עסקים שיתווספו בעתיד.</p>
+            <button type="button" disabled={busy} className="btn btn-primary" onClick={()=>void request('business',line.id,true)}>אישור גישה לעסקים</button>
+            <button type="button" className="link-btn" onClick={()=>setAllowLine('')}>ביטול</button>
+          </div>:<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>setAllowLine(line.id)}>גישה לעסקים מהמספר הזה</button>)}
         {disconnect===line.id?<><button className="btn btn-secondary" type="button" disabled={busy} onClick={()=>void request('disconnect')}>אישור ניתוק המספר וביטול הקוד</button>
           <button className="link-btn" type="button" onClick={()=>setDisconnect('')}>ביטול</button></>:
           <button type="button" className="link-btn" disabled={busy} onClick={()=>setDisconnect(line.id)}>ניתוק המספר</button>}
@@ -113,7 +122,8 @@ export function PhoneExpense({uid}:{uid:string}) {
       <li>הפיקו קוד חד־פעמי וחייגו ממספר גלוי. בשיחות הבאות מהמספר המחובר אפשר לבחור פעולה מיד.</li>
       <li>הקישו 1 להוספת פעולה ובחרו את הסוג. הזינו סכום במקשים והקליטו את הפרטים לפי ההנחיות. סיימו כל הקלטה בסולמית.</li>
       <li>{ticket?.transcription===false?'הקישו 1 לאישור. פתחו את ההתראות באפליקציה כדי להאזין להקלטה ולהשלים פרטים חסרים.':'הקישו 1 לאישור. אפשר לנתק מיד. הפעולה תישמר אוטומטית אחרי התמלול. אם חסר פרט או שהזיהוי אינו ברור, תקבלו הודעה להשלמה עם ההקלטות.'}</li>
-      <li>הקישו 2 ליתרת תנועות משק הבית בחודש הנוכחי, 3 להוצאות אחרונות או 4 להכנסות אחרונות.</li>
+      {ticket?.lines?.some(line=>line.businessAccess)&&<li>בתפריט הבחירה הקישו 1 למשק הבית או בחרו עסק לפי שמו. בתפריטים הקישו 0 להחלפת חשבון. היתרה המשולבת כוללת את משק הבית ואת העסקים שנכללים בסיכום.</li>}
+      <li>הקישו 2 ליתרת החודש בחשבון שנבחר, 3 להוצאות אחרונות או 4 להכנסות אחרונות.</li>
     </ol>:<ol style={{paddingInlineStart:'1.3em'}}>
       <li>אשרו הקלטה והפיקו קוד. חייגו מהטלפון האישי עם מספר גלוי והקישו את הקוד פעם אחת.</li>
       <li>הקישו 1 להקלטה. אפשר לומר כמה פעולות בהקלטה אחת. למשל, הוצאתי 50 שקל במכולת במזומן בקטגוריה מזון ושילמתי 80 שקל בתחנת הדלק באשראי בקטגוריה תחבורה. בסיום הקישו סולמית (#).</li>
@@ -131,7 +141,7 @@ const recordingButtons={
   title:'טעינת הקלטה של תיאור הפעולה',
 } as const;
 type RecordingField=keyof typeof recordingLabels;
-export type PhoneDraft={recordings?:Partial<Record<RecordingField,string>>;kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
+export type PhoneDraft={businessId?:string;businessName?:string;recordings?:Partial<Record<RecordingField,string>>;kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
 export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:PhoneDraft}){
   const {categories}=useCategories(uid);
   const [data,set]=useState({kind:'expense',title:'',direction:'',...draft});
@@ -172,6 +182,7 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
     catch{report(true);wait(false);}
   }
   return <form className="stack" onSubmit={e=>{e.preventDefault();void resolve(false);}}>
+    {draft.businessName&&<strong translate="no" dir="auto">{draft.businessName}</strong>}
     <p>הפעולה עדיין לא נשמרה.</p><time>{draft.date}</time>
     {draft.recordings&&<div className="stack">
       {(Object.keys(recordingLabels) as RecordingField[]).filter(field=>draft.recordings?.[field]).map(field=>
@@ -190,7 +201,7 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
     <label>שם העסק או האדם<input className="input" required maxLength={goods||data.kind==='debt'?80:100} value={data.counterparty} onChange={e=>change('counterparty',e.target.value)}/></label>
     {goods||data.kind==='debt'?<label>כיוון החוב<select required className="input" value={data.direction} onChange={e=>change('direction',e.target.value)}>
       <option value="">בחירה</option><option value="owe">אני חייב</option><option value="owed">חייבים לי</option></select></label>:
-    <CategoryField income={data.kind==='income'} categories={categories} value={data.categoryId} change={v=>change('categoryId',v)}/>}
+    <CategoryField businessId={draft.businessId} income={data.kind==='income'} categories={categories} value={data.categoryId} change={v=>change('categoryId',v)}/>}
     {!goods&&<label>אמצעי תשלום<select required className="input" value={data.payment} onChange={e=>change('payment',e.target.value)}>
       <option value="">בחירת אמצעי תשלום</option><option value="cash">מזומן</option><option value="direct">דיירקט</option><option value="credit">אשראי</option><option value="transfer">העברה</option><option value="check">שיק</option>
     </select></label>}

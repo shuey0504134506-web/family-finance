@@ -7,6 +7,7 @@ const {extract,prepare,preview}=require('./batch');
 const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
 const vaultEnabled=require('../ai/vault-mode');
+const {businesses,matchesCategory}=require('./spaces');
 const guided=require('./guided');
 const {processJob}=require('./automatic');
 async function download(file,token,send=fetch){
@@ -58,10 +59,10 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
     }
     return grant.actionsAt||0;
   }
-  async function category(t,db,uid,id){
+  async function category(t,db,uid,id,businessId){
     if(typeof id!=='string'||!id||id.length>120||id.includes('/'))fail();
     const cat=(await t.get(db.doc('users/'+uid+'/categories/'+id))).data();
-    return catOK(cat)?{...cat,id}:null;
+    return matchesCategory(cat,businessId)&&cat.active===true&&['expense','income'].includes(cat.type)?{...cat,id}:null;
   }
   const phoneTicket=onCall(opts,async req=>{
     if(!req.auth)throw new HttpsError('unauthenticated','Sign in');
@@ -116,9 +117,11 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         const n=(await t.get(ref)).data();
         if(!n?.phoneDraft)fail();
         if(b.discard!==true){
+          const businessId=n.phoneDraft.businessId;
+          if(businessId&&!(await businesses(t,db,uid)).some(item=>item.id===businessId))fail();
           const d={...b,kind:b.kind||n.phoneDraft.kind||'expense',date:n.phoneDraft.date};
-          const cat=d.categoryId?await category(t,db,uid,d.categoryId):null;
-          const row=build(d,cat,b.resolve,Date.now());
+          const cat=d.categoryId?await category(t,db,uid,d.categoryId,businessId):null;
+          const row=build(d,cat,b.resolve,Date.now(),businessId);
           if(!row)fail();
           const {collection,event}=notice(d.kind,row,Date.now());
           t.create(db.doc(base+collection+'/'+b.resolve),row);
@@ -127,6 +130,18 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         return {resolved:true};
       }
       const epoch=await access(t,db,uid);
+      if(b.businessAccess!==undefined){
+        if(typeof b.businessAccess!=='boolean'||old?.epoch!==epoch||c.guided===false)fail();
+        const line=stored.find(item=>display(item,uid,hash).id===b.lineId);
+        if(!line)fail();
+        const ref=db.doc('phoneLinks/'+line.number);
+        const link=(await t.get(ref)).data();
+        if(link?.uid!==uid||link.epoch!==epoch)fail();
+        line.businessAccess=b.businessAccess;
+        t.set(ref,{...link,businessAccess:b.businessAccess,version:random()});
+        t.set(owner,{...old,lines:stored});
+        return {updated:true};
+      }
       const defaults=old?.defaults||{};
       if(b.defaults){
         for(const type of ['expense','income']){
@@ -141,7 +156,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       }
       const lines=old?.epoch===epoch?stored:[];
       const info={linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
-        lines:lines.map(line=>display(line,uid,hash)),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+        lines:lines.map(line=>({...display(line,uid,hash),businessAccess:line.businessAccess===true})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
       if(b.status)return info;
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
@@ -177,6 +192,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         const now=Date.now(),s=(await t.get(ref)).data();
         if(!s){
           let link=(await t.get(linkRef)).data();
+          let available=[];
           if(!link){
             if(!b.pin)return 'read=t-ברוכים הבאים לניהול כספים.t-כדי לחבר את מספר הטלפון לחשבון שלכם פתחו באפליקציה את מסך הוספת פעולות באמצעות בינה מלאכותית ובחרו ברישום פעולות בטלפון.t-הפיקו קוד חד פעמי והקישו אותו כעת.t-בשיחות הבאות מהמספר הזה לא תצטרכו להקיש קוד נוסף=pin,,10,10,18,No';
             const guard=db.doc('phoneAttempts/'+number),attempt=(await t.get(guard)).data();
@@ -202,8 +218,9 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             const old=(await t.get(owner)).data(),lines=linesOf(old);
             const index=lines.findIndex(line=>line.number===number);
             if(index<0||old.epoch!==link.epoch)fail();
+            if(c.guided!==false&&link.businessAccess===true)available=await businesses(t,db,link.uid);
             if(!lines[index].sealed){
-              lines[index]=seal(b.ApiPhone,number,link.uid,hash);
+              lines[index]={...lines[index],...seal(b.ApiPhone,number,link.uid,hash)};
               t.set(owner,{...old,lines});
             }
           }
@@ -211,7 +228,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             until:now+300000,expiresAt:new Date(now+300000)};
           if(c.guided!==false){
             session.sequence=0;
-            session.prompt=guided.main(session);
+            session.prompt=guided.begin(session,available);
           }
           t.create(ref,session);
           return session.prompt||read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
@@ -222,6 +239,16 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
           if(!Object.hasOwn(b,s.key))return s.prompt;
           let job;
           let prompt=guided.guidedStep(s,b,random,today());
+          if(s.businesses&&(prompt.save||prompt.account||s.phase==='guidedSpaces'||s.phase==='guidedMain')){
+            const current=await businesses(t,db,s.uid);
+            if(current.length!==s.businesses.length||current.some((item,i)=>{
+              const previous=s.businesses[i];
+              return item.id!==previous.id||item.name!==previous.name||item.include!==previous.include;
+            })){
+              t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
+              return end('רשימת העסקים השתנתה אנא חייגו מחדש');
+            }
+          }
           if(prompt.save){
             if(!dry){
               job={uid:s.uid,id:s.id,phone:s.phone,version:s.version,epoch:s.epoch,draft:s.draft};
@@ -234,8 +261,8 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה');
           }else if(prompt.account){
             const message=dry?'בירור יתרה ותנועות אינו זמין במצב בדיקה':
-              await guided.accountMessage(t,db,s.uid,prompt.account,today());
-            prompt=guided.post(s,message);
+              await guided.accountMessage(t,db,s.uid,prompt.account,today(),s);
+            prompt=prompt.account===4?guided.combinedPost(s,message):guided.post(s,message);
           }
           if(s.phase==='closed')t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
           else{
@@ -320,7 +347,11 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(c.live!==true)return false;
         const link=(await t.get(db.doc('phoneLinks/'+job.phone))).data();
         if(link?.uid!==job.uid||link.version!==job.version||link.epoch!==job.epoch)return false;
-        try{return await access(t,db,job.uid)===job.epoch;}
+        try{
+          if(await access(t,db,job.uid)!==job.epoch)return false;
+          return !job.draft.businessId||(link.businessAccess===true&&
+            (await businesses(t,db,job.uid)).some(item=>item.id===job.draft.businessId));
+        }
         catch(error){
           if(error.message==='invalid phone session')return false;
           throw error;

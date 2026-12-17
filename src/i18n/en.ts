@@ -2308,4 +2308,10 @@ export const EN: Record<string, string> = {
   "התמלול האוטומטי אינו זמין כרגע. פעולות שדורשות פענוח של הקלטה ימתינו להשלמה בהתראות.": "Automatic transcription is unavailable. Actions that need recorded details will wait for completion in Notifications.",
   "אני מסכים לשמירת ההקלטות בימות המשיח לצורך השמעה והשלמת הפעולה באפליקציה. עותקים עשויים להישמר גם לאחר ביטול.": "I agree to recordings being stored by Yemot HaMashiach for playback and completion in the app. Copies may remain after cancellation.",
   "הקישו 1 לאישור. פתחו את ההתראות באפליקציה כדי להאזין להקלטה ולהשלים פרטים חסרים.": "Press 1 to confirm. Open Notifications in the app to listen and complete missing details.",
+  "גישה לעסקים מהמספר הזה": "Business access for this number",
+  "מי שמתקשר מהמספר הזה יוכל לשמוע יתרות ותנועות ולהוסיף פעולות בכל העסקים בחשבון, כולל עסקים שיתווספו בעתיד.": "Callers from this number can hear balances and transactions and add entries for all current and future businesses on this account.",
+  "אישור גישה לעסקים": "Allow business access",
+  "ביטול גישה לעסקים": "Remove business access",
+  "בתפריט הבחירה הקישו 1 למשק הבית או בחרו עסק לפי שמו. בתפריטים הקישו 0 להחלפת חשבון. היתרה המשולבת כוללת את משק הבית ואת העסקים שנכללים בסיכום.": "Select 1 for the household or choose a business by name. Press 0 in menus to switch accounts. The combined balance includes the household and businesses included in the total.",
+  "הקישו 2 ליתרת החודש בחשבון שנבחר, 3 להוצאות אחרונות או 4 להכנסות אחרונות.": "Press 2 for the selected account’s monthly balance, 3 for recent expenses or 4 for recent income.",
 };
