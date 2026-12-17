@@ -43,6 +43,7 @@ import {
 } from "./homeText";
 import { TotalsTiles } from "./TotalsTiles";
 import { homeMonthLoading } from "./homeLoading";
+import { homeTransactionFeeds } from "./homeFeeds";
 
 /**
  * מסך הבית של מרחב אחד: עסק מסוים או משק הבית, לפי הנתיב.
@@ -82,20 +83,20 @@ export function HomeScreen() {
 
   const hasHousehold = spaces.some((s) => s.scope === "household");
   const isBusiness = scope === "business";
-  const needBusiness = isBusiness || countedIds.length > 0;
+  const feeds = homeTransactionFeeds(scope, countedIds.length, hasHousehold, month.status);
 
   // משק הבית זקוק גם לנתוני העסקים של החודש כדי לחשב את ההכנסה מהם.
   const business = useMonthTransactions(
     user.uid,
     "business",
     month.selected,
-    needBusiness,
+    feeds.monthBusiness,
   );
   const household = useMonthTransactions(
     user.uid,
     "household",
     month.selected,
-    !isBusiness,
+    feeds.monthHousehold,
   );
 
   // השוואה לחודש הקודם באותו שלב (רק בחודש הנוכחי)
@@ -105,13 +106,13 @@ export function HomeScreen() {
     user.uid,
     "business",
     prevMonth,
-    month.status !== "future" && needBusiness,
+    feeds.previousBusiness,
   );
   const prevHousehold = useMonthTransactions(
     user.uid,
     "household",
     prevMonth,
-    month.status !== "future" && !isBusiness,
+    feeds.previousHousehold,
   );
 
   const ownBusinessItems = useMemo(
@@ -206,13 +207,13 @@ export function HomeScreen() {
     user.uid,
     "business",
     "9999-12",
-    needBusiness,
+    feeds.historyBusiness,
   );
   const allHousehold = useTransactionsUpTo(
     user.uid,
     "household",
     "9999-12",
-    !isBusiness && hasHousehold,
+    feeds.historyHousehold,
   );
   const sinceStart = useMemo(() => {
     if (
