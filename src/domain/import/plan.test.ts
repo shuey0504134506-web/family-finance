@@ -102,3 +102,20 @@ it('requires a decision when a selected 42 ILS row moves from the 17th to the 3r
     expect(reviewChoice(p, { selected: false })).toMatchObject({ pending: false, choice: { selected: false } });
   }
 });
+
+it('keeps exact minor units and source order when invalid rows are interleaved', () => {
+  const source = [
+    row({ key: 'one', amountAgorot: 1, currency: 'USD' }),
+    row({ key: 'invalid', amountAgorot: 0 }),
+    row({ key: 'last', amountAgorot: 101 }),
+  ];
+  const planned = planRows(source, 'business.synthetic', [], cats);
+  const plannedWithChoices = planned.map(p => ({
+    planned: p, choice: { ...defaultChoice(p), categoryId: 'food', selected: true },
+  }));
+  const records = buildImportTransactions(plannedWithChoices, { categories: cats, businessId: 'synthetic', now: 77 });
+  expect(records.map(x => [x.id, x.amountAgorot, x.currency, x.businessId])).toEqual([
+    [planned[0]!.id, 1, 'USD', 'synthetic'],
+    [planned[2]!.id, 101, undefined, 'synthetic'],
+  ]);
+});

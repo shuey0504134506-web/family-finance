@@ -200,3 +200,8 @@ Twenty-first slice: period reporting groups selected business transactions
 by month in one pass before applying the existing monthly transfer rules.
 Tests keep profit and loss separate per business and month, verify both
 transfer modes and exclude out-of-period entries. No timing claim.
+
+Twenty-second slice: import approval and validation remain outside the
+function that builds one accepted transaction. Tests verify stable row IDs,
+input order, cent-level amounts and skipping invalid rows alongside the
+existing duplicate-review tests. No importer policy or write path changed.
