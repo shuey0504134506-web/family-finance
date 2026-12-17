@@ -12,7 +12,7 @@ Browser comparison baseline: `21a448f1a6275fa7892f4ecf86491d25aa0cca9e`, an earl
 
 Run the app checks with `npm run typecheck`, `npm run lint`, and `npm test`.
 Run Windows checks with `npm --prefix desktop run typecheck` and `npm --prefix desktop run test`.
-Run server checks with `node --test functions/security.test.cjs functions/ai/*.test.cjs functions/ai/*.test.mjs pilot/*.test.cjs`.
+Run server checks with `node --test functions/*.test.cjs functions/ai/*.test.cjs functions/ai/*.test.mjs pilot/*.test.cjs`.
 
 For the browser row, build each pinned revision with the same isolated
 `tools/helpcap/vite.config.ts` fixture and demo environment values, then run

@@ -2,7 +2,6 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {seal,open,savePersonal,personalConfig,changes}=require('./personal');
 const {recordProviderFailure,availableCandidate,candidatesFor}=require('./routing');
-const {validateFile,download}=require('../notice-files');
 process.env.AI_VAULT_KEY=require('node:crypto').randomBytes(32).toString('base64');
 const sample='synthetic-test-key-12345678';
 function store(){
@@ -40,16 +39,6 @@ test('one rejected key cannot disable the same provider for other accounts',()=>
   recordProviderFailure(c,401,100);
   assert.equal(availableCandidate(c,101),false);
   assert.equal(availableCandidate({...c,apiKey:sample+'B'},101),true);
-});
-test('only addressed recipients can download an attachment',async()=>{
-  const db=store(), id='A'.repeat(20);
-  const file={name:'guide.pdf',mime:'application/pdf',data:Buffer.from('%PDF-1.7\n%%EOF').toString('base64')};
-  db.docs.set('noticeFiles/'+id,file);
-  db.docs.set('approvals/one',{noticeHistory:[{file:{id}}]});
-  assert.deepEqual(await download(db,'one',id),file);
-  await assert.rejects(download(db,'two',id));
-  assert.throws(()=>validateFile({...file,mime:'image/png'}));
-  assert.throws(()=>validateFile({...file,data:'X'.repeat(960001)}));
 });
 test('session keys belong to one uid, never touch storage and never use the owner key',async()=>{
   const db=store();
