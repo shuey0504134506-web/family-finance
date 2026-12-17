@@ -2,7 +2,7 @@ import { privateStorage } from '../../services/devicePrivacy';
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
 import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
-import { findSimilarAfter } from '../../domain/standingOrder';
+import { findStandingOrderSuggestions } from '../../services/standingOrderSuggestions';
 import { useStandingOrders } from '../../hooks/useStandingOrders';
 import { linkTransactionsToOrder, loadTransactionsAfter, orderContinuingAfter } from '../../services/standingOrderService';
 import { useTransactionAttachments } from './useTransactionAttachments';
@@ -326,11 +326,8 @@ function TransactionForm({
     }
     // מחפשים פעולות דומות בחודשים שאחרי, כדי להציע לקטלג גם אותן. לא מעכבים את המשתמש יותר מרגע.
     setFinishing(true);
-    const timeout = new Promise<Transaction[]>((resolve) => window.setTimeout(() => resolve([]), 1500));
-    Promise.race([loadTransactionsAfter(user.uid, scope, transaction.date), timeout])
-      .catch(() => [] as Transaction[])
-      .then((later) => {
-        const candidates = findSimilarAfter(transaction, later);
+    void findStandingOrderSuggestions(transaction, () => loadTransactionsAfter(user.uid, scope, transaction.date))
+      .then((candidates) => {
         if (candidates.length === 0) leave(transaction.yearMonth);
         else setSuggest({ order: newOrder, candidates, targetMonth: transaction.yearMonth });
       });

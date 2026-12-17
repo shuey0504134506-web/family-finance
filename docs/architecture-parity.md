@@ -97,3 +97,8 @@ still succeed or fail separately; do not claim atomicity. Evaluate a Firestore
 batch only as a separate, explicitly tested behavior change on each platform.
 Browser comparison can opt into `--standing` to validate a single linked first
 entry and the next due date in the isolated fixture.
+
+Fifth slice: the optional standing-order suggestion lookup owns its 1.5-second
+deadline and clears the timer on success or failure. The form still shows the
+same matching suggestions or leaves when there are none. A late offline read
+cannot change the settled suggestion. The deadline does not cancel Firestore I/O.
