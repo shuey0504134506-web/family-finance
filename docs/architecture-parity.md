@@ -115,3 +115,11 @@ up to eight seconds; trusted devices skip that wait. A timeout or rejected
 write still stops logout before cleanup. This is a known policy gap, not a
 security fix: a forced exit that can discard unsynced edits needs a separately
 reviewed UX and policy.
+
+Eighth slice: ordinary recovery and password-change rotation share the same
+record-context encoder. Its persisted byte format, cryptography and key
+lifetime are unchanged. Synthetic Web Crypto tests check that rotation preserves
+the original box and timestamp, does not alter the live login, and cannot rewrap
+a box for the wrong record. A separate test verifies an account switch prevents
+an outstanding decrypt from returning the old account's recovery phrase.
+These are local tests, not verification of cloud restore or native upgrades.

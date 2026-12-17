@@ -16,9 +16,14 @@ function recoveryKey(uid: string, password: string) {
 }
 export function hasRecoverySession(uid: string) { return session?.uid === uid; }
 export type RecoveryBox = { iv: string; ciphertext: string; createdAt: number };
+// Persisted AES-GCM associated-data format used by both login and rotation.
+// Changing the tuple or its encoding would make older recovery boxes unreadable.
+function recoveryRecordContext(uid: string, id: string) {
+  return bytes.encode(JSON.stringify([uid, id]));
+}
 function context(uid: string, id: string) {
   if (!session || session.uid !== uid) throw Error('Sign in again');
-  return { key: session.key, data: bytes.encode(JSON.stringify([uid, id])) };
+  return { key: session.key, data: recoveryRecordContext(uid, id) };
 }
 export async function wrapRecovery(uid: string, id: string, password: string): Promise<RecoveryBox> {
   const { key, data } = context(uid, id);
@@ -48,7 +53,7 @@ export async function rewrapRecoveryBoxes(uid: string, currentPassword: string, 
   if (!rows.length) return [];
   const [oldKey, newKey] = await Promise.all([recoveryKey(uid, currentPassword), recoveryKey(uid, newPassword)]);
   return Promise.all(rows.map(async ({ id, box }) => {
-    const data = bytes.encode(JSON.stringify([uid, id]));
+    const data = recoveryRecordContext(uid, id);
     const password = await decryptRecovery(oldKey, data, box).catch(() => null);
     const replacement = password === null ? null : { ...await encryptRecovery(newKey, data, password), createdAt: box.createdAt };
     return { id, box, replacement };
