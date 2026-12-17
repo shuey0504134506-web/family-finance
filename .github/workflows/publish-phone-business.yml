@@ -1,0 +1,83 @@
+name: Publish scoped phone business update
+on:
+  push:
+    branches: [checks/phone-business-live-7bd8]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify candidate identity and run phone regression suite
+        run: |
+          test "$(git rev-parse HEAD^)" = "7bd8b731cae1f8e7e2277335739129f311aa83f6"
+          npm ci --prefix functions --omit=dev --ignore-scripts
+          node --test pilot/*.test.cjs
+          npm audit --prefix functions --omit=dev --audit-level=high
+      - name: התקנת חבילות
+        run: npm ci
+
+      - name: בדיקות (lint ובדיקות יחידה) לפני הפריסה
+        run: |
+          npm run lint
+          npm run test
+
+      - name: בניית האפליקציה
+        run: npm run build
+        env:
+          VITE_BASE_PATH: /
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+
+      - name: כתיבת מפתח השירות לקובץ זמני
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: Preserve active vault mode and deploy only the two phone functions
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$GOOGLE_APPLICATION_CREDENTIALS"
+          describe() {
+            gcloud functions describe "$1" --gen2 --project="$PROJECT_ID" --region=europe-west1 --format=json
+          }
+          describe phoneExpense | jq -e '.state=="ACTIVE" and (([.serviceConfig.secretEnvironmentVariables[]?.key]|index("AI_VAULT_KEY")!=null)==false)'
+          echo 'module.exports = false;' > functions/ai/vault-mode.js
+          before=$(date +%s)
+          if ! npx --yes firebase-tools@14 deploy --only functions:phoneExpense,functions:phoneTicket --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
+            grep -F 'Functions successfully deployed but could not set up cleanup policy' "$RUNNER_TEMP/deploy.log"
+          fi
+          for f in phoneExpense phoneTicket; do
+            state=$(describe "$f")
+            jq -e '.state=="ACTIVE"' <<< "$state"
+            test "$(date -d "$(jq -r .updateTime <<< "$state")" +%s)" -ge "$before"
+          done
+          host="https://europe-west1-$PROJECT_ID.cloudfunctions.net"
+          curl -fsS --max-time 35 -d '' "$host/phoneExpense" | grep -q 'go_to_folder=hangup'
+          test "$(curl -sS --max-time 35 -o "$RUNNER_TEMP/status.json" -w '%{http_code}' -H 'Content-Type: application/json' -d '{"data":{"status":true}}' "$host/phoneTicket")" = 401
+      - name: פריסה
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: npx --yes firebase-tools@14 deploy --only hosting --project "$PROJECT_ID" --non-interactive
+
+      - name: מחיקת המפתח הזמני
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
