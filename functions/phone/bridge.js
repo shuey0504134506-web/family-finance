@@ -88,12 +88,20 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
     return db.runTransaction(async t=>{
       const old=(await t.get(owner)).data();
       const stored=linesOf(old);
+      // A direct invitation is indexed by the caller hash. An expired slot
+      // may already belong to another user; never delete its replacement.
+      const pendingRef=old?.pending?db.doc('phoneCodes/'+old.pending):null;
+      let ownsPending=!!pendingRef;
+      if(pendingRef&&old.directId){
+        const invite=(await t.get(pendingRef)).data();
+        ownsPending=invite?.uid===uid&&invite.directId===old.directId;
+      }
       if(b.cancel===true){
         // Old clients can only see the primary number. Never remove hidden siblings.
         const target=b.lineId===undefined?stored[0]:stored.find(line=>display(line,uid,hash).id===b.lineId);
         if(b.lineId!==undefined&&!target)fail();
         if(target)t.delete(db.doc('phoneLinks/'+target.number));
-        if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
+        if(ownsPending)t.delete(pendingRef);
         const keep=stored.filter(line=>line!==target);
         if(keep.length)t.set(owner,linkedState(keep,old.epoch,old.defaults||{}));
         else{
@@ -106,7 +114,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       }
       if(b.cancelCode===true){
         if(old?.pending){
-          t.delete(db.doc('phoneCodes/'+old.pending));
+          if(ownsPending)t.delete(pendingRef);
           if(stored.length)t.set(owner,linkedState(stored,old.epoch,old.defaults||{}));
           else t.delete(owner);
         }
@@ -145,6 +153,19 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         return {updated:true};
       }
       const defaults=old?.defaults||{};
+      const direct=b.addNumber!==undefined;
+      let number,slot;
+      if(direct){
+        if(b.consent!==true||b.additional!==true||b.status||typeof b.addNumber!=='string'||
+           !/^0(?:[57]\d{8}|[23489]\d{7})$/.test(b.addNumber)||b.addNumber===c.did)fail();
+        number=hash('number:'+b.addNumber);
+        slot=hash('invite:'+number);
+        const link=(await t.get(db.doc('phoneLinks/'+number))).data();
+        const current=(await t.get(db.doc('phoneCodes/'+slot))).data();
+        if((link&&(link.uid!==uid||link.epoch===epoch))||
+           (current?.until>Date.now()&&current.uid!==uid))
+          throw new HttpsError('failed-precondition','Number unavailable');
+      }
       if(b.defaults){
         for(const type of ['expense','income']){
           if(!Object.hasOwn(b.defaults,type)||(b.seed===true&&Object.hasOwn(defaults,type)))continue;
@@ -154,22 +175,31 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             (type==='income'&&!['cash','transfer','check'].includes(value)))fail();
           defaults[type]=value;
         }
-        if((old?.linked&&old.epoch===epoch)||old?.pending)t.set(owner,{...old,defaults});
+        if(!direct&&((old?.linked&&old.epoch===epoch)||old?.pending))t.set(owner,{...old,defaults});
       }
       const lines=old?.epoch===epoch?stored:[];
-      const info={businessDefault:c.guided!==false,linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
-        lines:lines.map(line=>({...display(line,uid,hash),businessAccess:allowsBusinesses(line)})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+      const waiting=ownsPending&&old.epoch===epoch&&old.until>Date.now();
+      const info={directSupported:true,directLast:waiting&&old.directId?old.directLast:'',businessDefault:c.guided!==false,linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
+        lines:lines.map(line=>({...display(line,uid,hash),businessAccess:allowsBusinesses(line)})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:waiting,until:old?.until||0};
       if(b.status)return info;
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
       if(old?.epoch!==epoch)for(const line of stored)t.delete(db.doc('phoneLinks/'+line.number));
       if(old?.issued>Date.now()-10000)throw new HttpsError('resource-exhausted','Please wait');
-      const pin=String(randomInt(1000000000,10000000000)),until=Date.now()+300000;
+      const until=Date.now()+300000;
+      if(direct){
+        const directId=random(),directLast=b.addNumber.slice(-4);
+        if(ownsPending&&old.pending!==slot)t.delete(pendingRef);
+        t.set(db.doc('phoneCodes/'+slot),{uid,epoch,directId,until,expiresAt:new Date(until)});
+        t.set(owner,{...linkedState(lines,epoch,defaults),pending:slot,until,issued:Date.now(),directId,directLast});
+        return {...info,pending:true,directLast,until};
+      }
+      const pin=String(randomInt(1000000000,10000000000));
       const pending=hash('code:'+pin);
-      if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
+      if(ownsPending)t.delete(pendingRef);
       t.create(db.doc('phoneCodes/'+pending),{uid,epoch,until,expiresAt:new Date(until)});
       t.set(owner,{...linkedState(lines,epoch,defaults),pending,until,issued:Date.now()});
-      return {...info,pending:true,pin,until,dry:c.live!==true};
+      return {...info,directLast:'',pending:true,pin,until,dry:c.live!==true};
     });
   });
   const phoneExpense=onRequest({...opts,secrets},async(req,res)=>{
@@ -196,19 +226,36 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
           let link=(await t.get(linkRef)).data();
           let available=[];
           if(!link){
-            if(!b.pin)return 'read=t-ברוכים הבאים לניהול כספים.t-כדי לחבר את מספר הטלפון לחשבון שלכם פתחו באפליקציה את מסך הוספת פעולות באמצעות בינה מלאכותית ובחרו ברישום פעולות בטלפון.t-הפיקו קוד חד פעמי והקישו אותו כעת.t-בשיחות הבאות מהמספר הזה לא תצטרכו להקיש קוד נוסף=pin,,10,10,18,No';
-            const guard=db.doc('phoneAttempts/'+number),attempt=(await t.get(guard)).data();
-            const count=attempt?.until>now?attempt.count:0;
-            if(count>=5)return end('נסו שוב בעוד רבע שעה');
-            if(typeof b.pin!=='string'||!/^\d{10}$/.test(b.pin))fail();
-            const key=hash('code:'+b.pin),codeRef=db.doc('phoneCodes/'+key);
-            const code=(await t.get(codeRef)).data();
-            if(!code||code.until<=now){
-              t.set(guard,{count:count+1,until:now+900000,expiresAt:new Date(now+900000)});
-              return end('הקוד שגוי או פג תוקף');
+            const guard=db.doc('phoneAttempts/'+number);
+            let key,codeRef,code;
+            if(!b.pin){
+              key=hash('invite:'+number);
+              codeRef=db.doc('phoneCodes/'+key);
+              code=(await t.get(codeRef)).data();
+              if(code?.directId&&code.until>now){
+                const confirm='join'+hash(code.directId+':'+call).slice(0,12);
+                if(!Object.hasOwn(b,confirm))return read('אם ביקשתם באפליקציה לחבר את המספר הזה לחשבון שלכם בחמש הדקות האחרונות הקישו אחת לאישור.t-אם לא ביקשתם חיבור נתקו כעת.t-להקשת קוד הקישו שתיים',confirm);
+                if(b[confirm]==='1'){
+                  if(code.until<=Date.now())fail();
+                }else if(b[confirm]==='2')code=null;
+                else return end('המספר לא חובר');
+              }else code=null;
+              if(!code)return 'read=t-ברוכים הבאים לניהול כספים.t-כדי לחבר את מספר הטלפון לחשבון שלכם פתחו באפליקציה את מסך הוספת פעולות באמצעות בינה מלאכותית ובחרו ברישום פעולות בטלפון.t-הפיקו קוד חד פעמי והקישו אותו כעת.t-בשיחות הבאות מהמספר הזה לא תצטרכו להקיש קוד נוסף=pin,,10,10,18,No';
+            }else{
+              const attempt=(await t.get(guard)).data();
+              const count=attempt?.until>now?attempt.count:0;
+              if(count>=5)return end('נסו שוב בעוד רבע שעה');
+              if(typeof b.pin!=='string'||!/^\d{10}$/.test(b.pin))fail();
+              key=hash('code:'+b.pin);
+              codeRef=db.doc('phoneCodes/'+key);
+              code=(await t.get(codeRef)).data();
+              if(!code||code.until<=now){
+                t.set(guard,{count:count+1,until:now+900000,expiresAt:new Date(now+900000)});
+                return end('הקוד שגוי או פג תוקף');
+              }
             }
             const owner=db.doc('phoneOwners/'+hash('uid:'+code.uid)),old=(await t.get(owner)).data();
-            if(old?.pending!==key||code.epoch!==await access(t,db,code.uid))fail();
+            if(old?.pending!==key||old.directId!==code.directId||code.epoch!==await access(t,db,code.uid))fail();
             if(c.guided!==false)available=await businesses(t,db,code.uid);
             link={uid:code.uid,epoch:code.epoch,version:random()};
             const lines=linesOf(old);

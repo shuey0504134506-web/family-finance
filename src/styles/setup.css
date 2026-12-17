@@ -27,3 +27,8 @@
 .notice-file .link-btn{max-width:100%;overflow-wrap:anywhere}
 body .stack .btn.reply-submit,body .form-actions .btn.reply-submit{width:fit-content;max-width:100%;min-width:min(116px,100%);min-height:44px;height:auto;flex:0 0 auto;align-self:center;justify-self:center;margin-inline:auto;font-size:1rem;padding:8px 22px;line-height:1.4}
 @media(max-width:340px){.move-list label{grid-template-columns:auto 1fr}.move-list label>span:last-child{grid-column:2}.notice-file,.setup-tip,.engine-row{padding:9px}}
+.engines .engine-row { overflow-wrap:anywhere }
+.engine-row label,.engine-row small { display:block; margin-top:6px; min-width:0 }
+.engine-row .input { width:100%; min-width:0; max-width:100% }
+.engine-row .link-btn { white-space:normal; max-width:100%; min-height:40px }
+.engine-row [role="alert"] { color:var(--expense); margin-top:6px }

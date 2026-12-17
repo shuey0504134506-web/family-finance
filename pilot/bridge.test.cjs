@@ -650,3 +650,48 @@ test('existing and new linked numbers default to business access, with independe
   await request({lineId,businessAccess:true});
   assert.match(await call({ApiCallId:'restored'}),/חנות/);
 });
+
+test('typed number waits for matching caller confirmation; no PIN, no access before confirmation',async()=>{
+  const {request,call,records}=setup(true);
+  const data={consent:true,additional:true,addNumber:env.phone};
+  for(const addNumber of [env.did,'123','05abcdefghi',null])
+    await assert.rejects(request({...data,addNumber}));
+  await assert.rejects(request({...data,consent:false}));
+  const invite=await request(data);
+  assert.equal(invite.pin,undefined);
+  assert.equal(invite.directLast,'0000');
+  assert.equal((await request({status:true})).linked,false);
+  assert.match(await call({ApiPhone:'0501111111'}),/=pin/);
+  const key=(await call({})).match(/=(join[a-f0-9]+),/)[1];
+  assert.match(await call({[key]:'2'}),/=pin/);
+  assert.match(await call({ApiCallId:'b',[key]:'1'}),/=join/);
+  assert.equal((await request({status:true})).linked,false);
+  assert.match(await call({[key]:'1'}),/=agree/);
+  const state=await request({status:true});
+  assert.equal(state.lines[0].phone,env.phone);
+  assert.equal(state.pending,false);
+  assert.equal(Object.keys(records).filter(k=>k.startsWith('phoneCodes/')).length,0);
+  assert.match(await call({ApiCallId:'repeat'}),/=agree/);
+  records['approvals/other']=records['approvals/demo'];
+  records['aiAccess/other']=records['aiAccess/demo'];
+  await assert.rejects(request(data,'other'));
+  await assert.rejects(request(data));
+  await request({cancel:true,lineId:state.lines[0].id});
+  assert.match(await call({ApiCallId:'revoked'}),/=pin/);
+});
+test('direct invitations expire, can be cancelled and cannot replace another active invitation',async()=>{
+  for(const action of ['expire','cancel','revoke']){
+    const {request,call,records}=setup(true);
+    const data={consent:true,additional:true,addNumber:env.phone};
+    await request(data);
+    records['approvals/other']=records['approvals/demo'];
+    records['aiAccess/other']=records['aiAccess/demo'];
+    await assert.rejects(request(data,'other'));
+    const key=(await call({})).match(/=(join[a-f0-9]+),/)[1];
+    if(action==='expire')records[Object.keys(records).find(k=>k.startsWith('phoneCodes/'))].until=1;
+    if(action==='cancel')await request({cancelCode:true});
+    if(action==='revoke')records['aiAccess/demo'].actionsAt=100;
+    assert.doesNotMatch(await call({[key]:'1'}),/=agree/);
+    assert.equal((await request({status:true})).linked,false);
+  }
+});
