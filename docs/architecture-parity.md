@@ -51,6 +51,9 @@ adapters were refreshed without wiring the experiment to production.
 
 ## Whole-repository coverage
 
+See the [feature parity ledger](architecture-parity-entrypoints.md) for pinned,
+entry-point-level comparisons and open differences.
+
 The rewrite covers every first-party area below, not just the transaction
 screen. A row is complete only when reviewed and its acceptance checks pass.
 The table tracks coverage, not a mandate to replace good code: generated icons,
