@@ -10,23 +10,23 @@ export interface DeviceUser {
   firstName: string;
 }
 
+function isDeviceUser(value: unknown): value is DeviceUser {
+  return value !== null &&
+    typeof value === 'object' &&
+    'email' in value && typeof value.email === 'string' &&
+    'firstName' in value && typeof value.firstName === 'string';
+}
+
 export function readDeviceUser(): DeviceUser | null {
   try {
     const raw = privateStorage.getItem(KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      typeof (parsed as DeviceUser).email === 'string' &&
-      typeof (parsed as DeviceUser).firstName === 'string'
-    ) {
-      return parsed as DeviceUser;
-    }
+    return isDeviceUser(parsed) ? parsed : null;
   } catch {
     // אחסון חסום או נתון פגום: מתייחסים כמכשיר חדש.
+    return null;
   }
-  return null;
 }
 
 export function saveDeviceUser(user: DeviceUser): void {
