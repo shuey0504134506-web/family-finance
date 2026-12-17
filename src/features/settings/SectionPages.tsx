@@ -1,23 +1,16 @@
-import { sectionNavigation } from './sectionNavigation';
+import { SECTION_PARAM, sectionBackAction, sectionNavigation, sectionParams } from './sectionNavigation';
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft } from '../../components/icons';
 
-const PARAM = 's';
-
 /** המסך הפתוח כרגע בתוך רשימת מסכים (הגדרות, ניהול), מתוך הכתובת. null = הרשימה עצמה. */
 export function useOpenSection(): [string | null, (id: string | null) => void] {
   const [params, setParams] = useSearchParams();
-  const open = params.get(PARAM);
+  const open = params.get(SECTION_PARAM);
   const setOpen = useCallback(
     (id: string | null) => {
       setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (id) next.set(PARAM, id);
-          else next.delete(PARAM);
-          return next;
-        },
+        (prev) => sectionParams(prev, id),
         sectionNavigation(id),
       );
     },
@@ -53,7 +46,7 @@ export function useSectionHeader(listTitle: string): { title: string; onBack?: (
     title: title ?? listTitle,
     onBack: () => {
       // נפתח מהרשימה: צעד אחורה. נפתח מקישור ישיר: מחליפים את הכתובת ברשימה.
-      if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1);
+      if (sectionBackAction(location.state) === 'previous-entry') navigate(-1);
       else {
         setOpen(null);
       }

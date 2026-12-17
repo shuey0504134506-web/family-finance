@@ -177,3 +177,9 @@ Seventeenth slice: Hebrew and English document metadata share one locale
 table and stored-language validation. Tests pin document direction, localized
 title and manifest, invalid-choice recovery, and preserving a manual choice.
 No translations, storage keys or browser fallback policy changed.
+
+Eighteenth slice: settings section navigation shares query and Back
+decisions between the header, URL hook and router tests. A menu entry still
+goes back one history step; a direct link replaces itself with the list.
+Unrelated query values are preserved. No routes, screen titles, or layout
+changed; this is router-level evidence, not a native Back-button test.
