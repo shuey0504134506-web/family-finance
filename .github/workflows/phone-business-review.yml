@@ -1,0 +1,47 @@
+name: Verify business phone release
+on:
+  push:
+    branches: [checks/phone-business-review-8005]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify the exact source and both call paths
+        run: |
+          test "$(git rev-parse HEAD^)" = "7bd8b731cae1f8e7e2277335739129f311aa83f6"
+          npm ci --prefix functions --omit=dev --ignore-scripts
+          node --test pilot/*.test.cjs
+          npm ci
+          npm run build
+          npm audit --omit=dev --audit-level=high
+      - name: Scan application files
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -e /var/lib/clamav/daily.cvd
+          clamscan -r --infected functions/phone functions/ai functions/index.js dist
+      - name: Check deployed function status and transcription mode only
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          umask 077
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          printf '%s' "$KEY" > "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
+          unset KEY
+          for f in phoneExpense phoneTicket; do
+            gcloud functions describe "$f" --gen2 --project="$PROJECT_ID" --region=europe-west1 --format=json | jq -e '{state,updateTime,vault:([.serviceConfig.secretEnvironmentVariables[]?.key]|index("AI_VAULT_KEY")!=null)}'
+          done
