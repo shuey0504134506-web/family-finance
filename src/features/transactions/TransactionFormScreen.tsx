@@ -7,7 +7,7 @@ import { useStandingOrders } from '../../hooks/useStandingOrders';
 import { linkTransactionsToOrder, loadTransactionsAfter, orderContinuingAfter } from '../../services/standingOrderService';
 import { useTransactionAttachments } from './useTransactionAttachments';
 import { useCustomMethods } from '../../hooks/useCustomMethods';
-import { choiceKey, choiceText, choicesFor, validateCustomMethod, type PaymentChoice } from '../../domain/payment';
+import { choiceKey, choiceText, choicesFor, planCustomPaymentAdd, planCustomPaymentRemoval, type PaymentChoice } from '../../domain/payment';
 import { saveCustomMethods } from '../../services/paymentMethodsService';
 import { defaultsKey, readFormDefaults } from '../../services/formDefaults';
 import { CURRENCY_CODES, CURRENCY_SYMBOLS, currencySymbol, getCurrency } from '../../domain/currency';
@@ -212,13 +212,12 @@ function TransactionForm({
   const selectPayment = (choice: PaymentChoice) =>
     setDraft((d) => ({ ...d, paymentMethod: choice.method, paymentLabel: choice.label ?? '' }));
   const onAddPayment = () => {
-    const problem = validateCustomMethod(newPayment, custom[draft.type], draft.type);
-    if (problem) return setPaymentError(problem);
-    const name = newPayment.trim();
-    saveCustomMethods(user.uid, { ...custom, [draft.type]: [...custom[draft.type], name] }).catch(() =>
+    const plan = planCustomPaymentAdd(newPayment, custom, draft.type);
+    if (plan.kind === 'invalid') return setPaymentError(plan.error);
+    saveCustomMethods(user.uid, plan.methods).catch(() =>
       reportFailure('לא הצלחנו לשמור את האמצעי החדש. יש לנסות שוב.'),
     );
-    selectPayment({ method: 'other', label: name });
+    selectPayment(plan.selection);
     setNewPayment('');
     setPaymentError('');
     setAddingPayment(false);
@@ -486,10 +485,13 @@ function TransactionForm({
                 onClose={() => setManagingMethod(null)}
                 deleteText="למחוק את האמצעי מהרשימה? פעולות שכבר נרשמו איתו נשארות עם שמו."
                 onDelete={() => {
-                  saveCustomMethods(user.uid, { ...custom, [draft.type]: custom[draft.type].filter((x) => x !== managingMethod) }).catch(() =>
+                  const plan = planCustomPaymentRemoval(managingMethod, custom, draft.type, {
+                    method: draft.paymentMethod, label: draft.paymentLabel,
+                  });
+                  saveCustomMethods(user.uid, plan.methods).catch(() =>
                     reportFailure('לא הצלחנו לשמור את השינוי. יש לנסות שוב.'),
                   );
-                  if (draft.paymentMethod === 'other' && draft.paymentLabel === managingMethod) selectPayment({ method: 'cash' });
+                  if (plan.replacement) selectPayment(plan.replacement);
                 }}
               />
             )}

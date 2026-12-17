@@ -12,6 +12,8 @@ export const BUILTIN_METHODS: Record<TransactionType, readonly PaymentMethod[]> 
 export const MAX_PAYMENT_LABEL = 30;
 export const MAX_CUSTOM_METHODS = 12;
 
+export type CustomMethods = Record<TransactionType, string[]>;
+
 export interface PaymentChoice {
   method: PaymentMethod;
   /** רק כש-method הוא 'other' */
@@ -53,4 +55,31 @@ export function validateCustomMethod(name: string, existing: readonly string[], 
   const builtin = BUILTIN_METHODS[type].map((m) => PAYMENT_METHOD_LABELS[m].toLowerCase());
   if (builtin.includes(lower) || existing.some((e) => e.trim().toLowerCase() === lower)) return 'כבר קיים אמצעי בשם הזה.';
   return null;
+}
+
+export function planCustomPaymentAdd(
+  input: string,
+  methods: CustomMethods,
+  type: TransactionType,
+): { kind: 'invalid'; error: string } | { kind: 'add'; methods: CustomMethods; selection: PaymentChoice } {
+  const error = validateCustomMethod(input, methods[type], type);
+  if (error) return { kind: 'invalid', error };
+  const label = input.trim();
+  return {
+    kind: 'add',
+    methods: { ...methods, [type]: [...methods[type], label] },
+    selection: { method: 'other', label },
+  };
+}
+
+export function planCustomPaymentRemoval(
+  label: string,
+  methods: CustomMethods,
+  type: TransactionType,
+  selected: PaymentChoice,
+): { methods: CustomMethods; replacement?: PaymentChoice } {
+  const next = { ...methods, [type]: methods[type].filter((method) => method !== label) };
+  return selected.method === 'other' && selected.label === label
+    ? { methods: next, replacement: { method: 'cash' } }
+    : { methods: next };
 }

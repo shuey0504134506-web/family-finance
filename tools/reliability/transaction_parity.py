@@ -31,7 +31,7 @@ class QuietServerHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def exercise(browser, origin, width, receipts, standing):
+def exercise(browser, origin, width, receipts, standing, payments):
     context = browser.new_context(
         viewport={"width": width, "height": 800},
         locale="he-IL",
@@ -136,6 +136,27 @@ def exercise(browser, origin, width, receipts, standing):
             page.get_by_text("החיוב הבא: 17/01/2027", exact=False).wait_for()
             page.get_by_text("1 פעולות נרשמו עד היום תחת ההוראה הזו", exact=True).wait_for()
 
+        if payments:
+            page.evaluate("location.hash='#/household'")
+            button("הוספת הוצאה").click()
+            button("אמצעי חדש").click()
+            payment_input = page.get_by_label("שם האמצעי החדש")
+            payment_input.fill("  PARITY-VOUCHER  ")
+            payment_input.press("Enter")
+            selected = page.get_by_role("radio", name="PARITY-VOUCHER", exact=True)
+            selected.wait_for()
+            assert selected.get_attribute("aria-checked") == "true"
+            button("אמצעי חדש").click()
+            payment_input.fill("parity-voucher")
+            payment_input.press("Enter")
+            page.get_by_text("כבר קיים אמצעי בשם הזה.", exact=True).wait_for()
+            button("ביטול").click()
+            button("מחיקת אמצעי התשלום").click()
+            button("מחיקה").click()
+            button("כן, למחוק").click()
+            selected.wait_for(state="detached")
+            assert page.get_by_role("radio", name="מזומן", exact=True).get_attribute("aria-checked") == "true"
+
         assert not errors, errors
         return result
     finally:
@@ -149,6 +170,7 @@ def main():
     parser.add_argument("--chromium", help="Use this executable instead of Playwright's bundled Chromium")
     parser.add_argument("--receipts", action="store_true", help="Check receipt retention, fault, cancellation and removal")
     parser.add_argument("--standing", action="store_true", help="Verify the first entry and next due date of a new standing order")
+    parser.add_argument("--payments", action="store_true", help="Check the custom payment picker")
     args = parser.parse_args()
 
     servers = []
@@ -163,11 +185,13 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=args.chromium)
             for width in (240, 390, 1200):
-                old, new = (exercise(browser, f"http://127.0.0.1:{s.server_port}", width, args.receipts, args.standing) for s in servers)
+                old, new = (exercise(browser, f"http://127.0.0.1:{s.server_port}", width, args.receipts, args.standing, args.payments) for s in servers)
                 assert old == new, (width, old, new)
                 flow = "add, edit, cancel, receipt retention and removal" if args.receipts else "add, edit, and cancel"
                 if args.standing:
                     flow += ", standing order"
+                if args.payments:
+                    flow += ", custom payment method"
                 print(f"{width}px: {flow} match the baseline", flush=True)
             browser.close()
     finally:

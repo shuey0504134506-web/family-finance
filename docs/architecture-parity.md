@@ -102,3 +102,8 @@ Fifth slice: the optional standing-order suggestion lookup owns its 1.5-second
 deadline and clears the timer on success or failure. The form still shows the
 same matching suggestions or leaves when there are none. A late offline read
 cannot change the settled suggestion. The deadline does not cancel Firestore I/O.
+
+Sixth slice: the payment picker now calls pure plans for adding and removing
+custom options. The plans preserve income/expense separation, validation and
+the cash fallback when deleting the currently selected option. Persisted past
+labels, rendered controls and write timing are unchanged.
