@@ -97,3 +97,23 @@ python tools/reliability/home_readiness.py MAIN_BUILD TRIAL_BUILD \
 
 The JSON includes every timing and the range per mode. The pass adds a
 reusable measurement with no change to app runtime or published versions.
+
+## Local checks and release boundaries
+
+Use `npm run verify:all -- --tests-only` after installing locked dependencies
+for the app, Windows and Functions. This mode runs type checks, lint and local
+tests, including announcement attachments and mocked phone flows. It does not
+build an app, run a dependency audit, launch the Firestore emulator, dispatch
+an Actions workflow, or publish anything. Run the Firestore emulator as a
+separate gate with the synthetic project if rules evidence is needed.
+
+A source review at experiment `d401f49be6cf8decef22ad85b661f1e89c1fe933` and
+main `d5d4a2d57596c5845b2f1c883c567e510c58a943` found identical definitions
+for all ten GitHub workflows. None of their push filters matches
+`experiment/architecture-parity`. GitHub Pages pushes are limited to main;
+the other push workflows target named development branches. Android and Windows
+build workflows produce workflow artifacts on manual runs. Installation
+artifact publishing, Hosting, Functions and Rules have separate manual
+workflows. A successful local check or a downloadable workflow artifact does
+not approve release, and Hosting success does not verify a Functions or
+Rules deployment. No jobs were dispatched in this review.
