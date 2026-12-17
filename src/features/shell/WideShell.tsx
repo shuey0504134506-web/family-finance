@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { WideLayoutContext } from './WideLayoutContext';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { isEnglish } from '../../i18n/lang';
 import { Icon } from '../../components/Icon';
 import { SpaceLabel } from '../../components/SpaceLabel';
 import { isAdminEmail } from '../../config/admin';
@@ -89,12 +90,14 @@ export function WideShell({
 
   return (
     <div className={`desktop-shell scope-${current.scope}`}>
-      <aside className="side" aria-label="תפריט ראשי">
-        <div className="side-brand">
-          <img src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={36} height={36} draggable={false} />
+      <div className="side-brand">
+        <img src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={36} height={36} draggable={false} />
+        <div className="brand-copy">
           <span>ניהול כספים</span>
+          <span className="brand-tagline">{isEnglish() ? 'Your money, your control' : 'הכסף שלכם השליטה שלכם'}</span>
         </div>
-
+      </div>
+      <aside className="side" aria-label="תפריט ראשי">
         <div className="side-spaces" role="tablist" aria-label="מעבר בין העסקים למשק הבית">
           {spaces.map((s) => (
             <NavLink key={s.key} role="tab" to={`/${s.key}`} className={`side-space scope-tab-${s.scope}${s.key === key ? ' is-active' : ''}`} aria-selected={s.key === key}>
