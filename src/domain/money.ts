@@ -16,13 +16,16 @@ export function assertAgorot(value: number, label = 'amount'): void {
   }
 }
 
+export function addAgorot(total: Agorot, value: Agorot): Agorot {
+  assertAgorot(value);
+  const sum = total + value;
+  assertAgorot(sum, 'sum');
+  return sum;
+}
+
 export function sumAgorot(values: readonly Agorot[]): Agorot {
   let total = 0;
-  for (const value of values) {
-    assertAgorot(value);
-    total += value;
-    assertAgorot(total, 'sum');
-  }
+  for (const value of values) total = addAgorot(total, value);
   return total;
 }
 

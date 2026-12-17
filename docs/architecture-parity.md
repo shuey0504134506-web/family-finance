@@ -141,3 +141,9 @@ the same conversion path. Legacy records remain denominated in shekels.
 Missing, non-positive or non-finite rates still leave a foreign transaction
 in the list but out of totals, and omit an unconvertible foreign budget.
 The rounded converted value does not replace the original record.
+
+Twelfth slice: ledger totals add matching amounts directly with the same
+checked integer addition as other sums, without copying arrays. Income and expense keep
+their own source order, validation order and intermediate overflow checks.
+The tests run the original and refactored entry point against signed minor
+units and overflow boundaries. No speedup is claimed without measurement.

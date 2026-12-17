@@ -1,4 +1,4 @@
-import { sumAgorot, type Agorot } from './money';
+import { addAgorot, type Agorot } from './money';
 import { businessIdOf } from './spaces';
 import type { BusinessTransferMode, Transaction } from './types';
 
@@ -11,14 +11,19 @@ export interface Totals {
   balanceAgorot: Agorot;
 }
 
+function subtotalOf(transactions: readonly AmountOnly[], type: Transaction['type']): Agorot {
+  let total = 0;
+  for (const entry of transactions) {
+    if (entry.type === type) total = addAgorot(total, entry.amountAgorot);
+  }
+  return total;
+}
+
 /** סיכום הכנסות והוצאות של רשימת פעולות. משמש גם לעסק וגם למשק בית. */
 export function totalsOf(transactions: readonly AmountOnly[]): Totals {
-  const incomeAgorot = sumAgorot(
-    transactions.filter((t) => t.type === 'income').map((t) => t.amountAgorot),
-  );
-  const expenseAgorot = sumAgorot(
-    transactions.filter((t) => t.type === 'expense').map((t) => t.amountAgorot),
-  );
+  // Preserve each subtotal's accumulation and validation order without copying lists.
+  const incomeAgorot = subtotalOf(transactions, 'income');
+  const expenseAgorot = subtotalOf(transactions, 'expense');
   return { incomeAgorot, expenseAgorot, balanceAgorot: incomeAgorot - expenseAgorot };
 }
 
