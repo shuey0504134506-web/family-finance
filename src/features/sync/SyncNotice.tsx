@@ -1,14 +1,9 @@
 import { privateStorage } from '../../services/devicePrivacy';
-import { todayIso } from '../../domain/dates';
+import { NOTICE_RETENTION_MS, recordNotice, type Kind, type SystemNotice } from './noticeHistory';
 import { createContext, useCallback, useContext, useMemo, useState, useEffect, type ReactNode } from 'react';
 
-type Kind = 'system' | 'backup' | 'standing' | 'install' | 'inbox';
-export type SystemNotice = { popup?: boolean; kind: Kind; id: string; body: string; date: number };
-export function recordNotice(list: SystemNotice[], body: string, date: number, kind: Kind = 'system', popup = false): SystemNotice[] {
-  const recent = list.filter(n => date - n.date < 60 * 86400000);
-  if (recent.some(n => n.kind === kind && n.body === body && todayIso(new Date(n.date)) === todayIso(new Date(date)))) return recent;
-  return [{ id: 'system-' + crypto.randomUUID(), body, date, kind, popup }, ...recent.filter(n => !popup || n.kind !== kind || n.body !== body)].slice(0, 100);
-}
+export { recordNotice } from './noticeHistory';
+
 interface SyncNoticeValue {
   notices: SystemNotice[];
   record: (body: string, kind?: Kind) => void;
@@ -27,7 +22,7 @@ export function SyncNoticeProvider({ uid, children }: { uid: string; children: R
   const [notices, setNotices] = useState<SystemNotice[]>(() => {
     try {
       const saved = JSON.parse(privateStorage.getItem(key) ?? '[]');
-      return saved.filter((n: SystemNotice) => typeof n.body === 'string' && n.id.startsWith('system-') && Number.isFinite(n.date) && Date.now() - n.date < 60 * 86400000);
+      return saved.filter((n: SystemNotice) => typeof n.body === 'string' && n.id.startsWith('system-') && Number.isFinite(n.date) && Date.now() - n.date < NOTICE_RETENTION_MS);
     } catch { return []; }
   });
   useEffect(() => {

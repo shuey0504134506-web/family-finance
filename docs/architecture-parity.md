@@ -183,3 +183,9 @@ decisions between the header, URL hook and router tests. A menu entry still
 goes back one history step; a direct link replaces itself with the list.
 Unrelated query values are preserved. No routes, screen titles, or layout
 changed; this is router-level evidence, not a native Back-button test.
+
+Nineteenth slice: sync notice retention and deduplication are independent of
+the React provider, and stored and new notices share the same retention window.
+Tests pin the newest-first limit and prior-day replacement for popups. A
+same-day legacy non-popup still suppresses an otherwise identical later popup;
+this remains a known behavior gap, not a fix.
