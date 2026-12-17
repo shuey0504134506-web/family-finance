@@ -147,3 +147,9 @@ checked integer addition as other sums, without copying arrays. Income and expen
 their own source order, validation order and intermediate overflow checks.
 The tests run the original and refactored entry point against signed minor
 units and overflow boundaries. No speedup is claimed without measurement.
+
+Thirteenth slice: native text exports and receipt images share their cache,
+share-sheet and Documents fallback. Text still prefers Android Downloads first
+and writes UTF-8; images still go straight to the share sheet with base64
+bytes. A dismissed sheet does not trigger a fallback write. Tests mock the
+Capacitor plugins; Android storage and iOS share UI remain device checks.
