@@ -166,3 +166,9 @@ classification from field projection. Synthetic fixtures pin exactly what
 daily, budget, general-help and mixed questions pass forward. Mixed questions
 still retain their prior broad evidence (except internal space); this is not a
 change to consent or minimization policy. No provider was contacted.
+
+Sixteenth slice: parsing the optional AI response title is separate from
+stream state and emission. Tests split the header at every character through
+the closing marker and verify unchanged handling of partial, unfinished and
+oversized headers. Response text, title bounds, prompt and provider settings
+are unchanged. All responses in the tests are synthetic.
