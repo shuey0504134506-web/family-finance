@@ -1,9 +1,10 @@
 import {auth} from '../firebase/config';
-import {businessIdOf,inSpace,type Space} from '../domain/spaces';
+import {DEFAULT_BUSINESS_ID,businessIdOf,inSpace,type Space} from '../domain/spaces';
 import {debtCategories,type Debt} from '../domain/debt';
 import {budgetDocId} from '../domain/budget';
 import {catalog,editDebts,mergedBudgets,validCatalog,validChange,type Change} from '../domain/categoryManagement';
 import type {Budget,Category,StandingOrder,Transaction} from '../domain/types';
+import {newId} from './ids';
 import {moveStore} from './moveStore';
 
 // Discover references without a month filter, then re-read before writing. A failed
@@ -46,6 +47,27 @@ export async function applyCategoryChange(uid:string,local:boolean,space:Space,c
   const table=space.scope==='business'?'businessTransactions':'householdTransactions';
   const [cats,history,orders,budgets]=await Promise.all([list('categories'),relevant(table),relevant('standingOrders'),
     items.length===2&&kind==='expense'?relevant('budgets'):[]]);
+  if(!items.length){
+    const id=newId();
+    return sdk.runTransaction(db,async tx=>{
+      check();
+      const target=ref('categories',id);
+      if((await tx.get(target)).exists())throw Error('collision');
+      const existing=await Promise.all(cats.map(async key=>
+        (await tx.get(ref('categories',key))).data() as Category));
+      const options=existing.filter(c=>c&&inSpace(c,space)&&c.type===kind);
+      if(!validChange(change,options))throw Error('stale');
+      const now=Date.now();
+      const category:Category={
+        id,name,type:kind,scope:space.scope,active:true,isDefault:false,
+        sortOrder:options.reduce((last,c)=>Math.max(last,c.sortOrder),-1)+1,
+        createdAt:now,updatedAt:now,
+        ...(space.scope==='business'&&space.businessId!==DEFAULT_BUSINESS_ID?{businessId:space.businessId}:{}),
+      };
+      check();
+      tx.set(target,category);
+    });
+  }
   const keep=items.find(i=>i.name===name)?.id??ids[0];
   const remove=ids.find(id=>id!==keep);
   return sdk.runTransaction(db,async tx=>{

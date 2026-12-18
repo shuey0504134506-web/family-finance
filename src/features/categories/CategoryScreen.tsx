@@ -58,6 +58,8 @@ function Manager(){
       {tabs.map(([value,title])=><button type="button" key={value} aria-pressed={kind===value}
         onClick={()=>{reset();select(value);}}>{title}</button>)}
     </div>
+    {!first&&<button type="button" className="btn btn-primary" disabled={loading||failed}
+      onClick={()=>{reset();open([]);}}><span aria-hidden="true">＋</span> קטגוריה חדשה</button>}
     <div className="setup-tip">
       <p><strong>שינוי שם</strong> מעדכן את כל הפעולות בקטגוריה, גם משנים קודמות.</p>
       <p><strong>לאיחוד</strong> גררו את הידית של קטגוריה אל קטגוריה אחרת, או לחצו על ״איחוד״ בשתי השורות. בחרו שם ואשרו.</p>
@@ -91,16 +93,17 @@ function Manager(){
     {edit&&<Editor kind={kind} items={edit} all={items} close={()=>open(undefined)}
       save={async name=>{
         await applyCategoryChange(user.uid,isLocalAccount(user),space,{kind,items:edit,name});
-        open(undefined);report('השינוי נשמר בכל התקופות.');
+        open(undefined);report(edit.length?'השינוי נשמר בכל התקופות.':'הקטגוריה נוספה בהצלחה.');
       }}/>}
   </div>;
 }
 
 function Editor({kind,items,all,close,save}:{kind:Kind;items:Item[];all:Item[];close:()=>void;save:(name:string)=>Promise<void>}){
   const dialog=useRef<HTMLDialogElement>(null);
+  const creating=items.length===0;
   const merge=items.length===2;
   const [choice,choose]=useState(merge?0:-1);
-  const [draft,set]=useState(merge?'':items[0].name);
+  const [draft,set]=useState(items.length===1?items[0].name:'');
   const [error,fail]=useState('');
   const [busy,wait]=useState(false);
   const lock=useRef(false);
@@ -112,7 +115,8 @@ function Editor({kind,items,all,close,save}:{kind:Kind;items:Item[];all:Item[];c
   const name=choice<0?draft.trim():items[choice].name;
   async function submit(){
     if(lock.current)return;
-    if(!validChange({kind,items,name},all))return fail('בדקו שהשם תקין ופנוי ושהקטגוריות עדיין קיימות.');
+    if(creating&&all.some(x=>x.name.trim().toLowerCase()===name.toLowerCase()))return fail('כבר קיימת קטגוריה בשם הזה.');
+    if(!validChange({kind,items,name},all))return fail(creating?'שם לא תקין.':'בדקו שהשם תקין ופנוי ושהקטגוריות עדיין קיימות.');
     lock.current=true;wait(true);fail('');
     try{await save(name);}
     catch(e){fail(e instanceof Error&&e.message==='budget-conflict'
@@ -123,7 +127,7 @@ function Editor({kind,items,all,close,save}:{kind:Kind;items:Item[];all:Item[];c
   return <dialog ref={dialog} className="setup-dialog category-editor" aria-labelledby="category-title"
     onCancel={e=>{e.preventDefault();if(!busy)close();}}>
     <form className="stack" onSubmit={e=>{e.preventDefault();void submit();}}>
-      <h2 id="category-title">{merge?'בחרו את שם הקטגוריה המאוחדת':'שינוי שם'}</h2>
+      <h2 id="category-title">{creating?'קטגוריה חדשה':merge?'בחרו את שם הקטגוריה המאוחדת':'שינוי שם'}</h2>
       {merge&&[...items,{id:'',name:'שם חדש'}].map((item,i)=>{
         const index=i===2?-1:i;
         return <label className="check-row" key={item.id}>
@@ -133,10 +137,10 @@ function Editor({kind,items,all,close,save}:{kind:Kind;items:Item[];all:Item[];c
       })}
       {choice<0&&<label>שם הקטגוריה<input className="input" required disabled={busy}
         value={draft} maxLength={kind==='debt'?40:60} onChange={e=>{set(e.target.value);fail('');}}/></label>}
-      <p>{merge?'כל הפעולות בשתי הקטגוריות יעברו לשם הנבחר. אי אפשר לבטל את האיחוד.':'השם החדש יופיע בכל הפעולות הקודמות.'}</p>
+      {!creating&&<p>{merge?'כל הפעולות בשתי הקטגוריות יעברו לשם הנבחר. אי אפשר לבטל את האיחוד.':'השם החדש יופיע בכל הפעולות הקודמות.'}</p>}
       {kind==='expense'&&merge&&<p>התקציבים של שתי הקטגוריות יחוברו בכל תקופה.</p>}
       {error&&<p className="form-error" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={busy||!name||(!merge&&name===items[0].name)}>{busy?'שומר…':merge?'אישור האיחוד':'שמירה'}</button>
+      <button className="btn btn-primary" disabled={busy||!name||(items.length===1&&name===items[0].name)}>{busy?'שומר…':creating?'הוספה':merge?'אישור האיחוד':'שמירה'}</button>
       <button type="button" className="link-btn" disabled={busy} onClick={close}>ביטול</button>
     </form>
   </dialog>;
