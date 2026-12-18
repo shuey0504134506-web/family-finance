@@ -45,3 +45,20 @@ record these as additions or changes to the reference, not trial regressions.
 At the main pin, the category service and menu-row suites passed 9 focused
 local tests. That is reference evidence only, not trial parity or a published
 release. No runtime was changed in this ledger update.
+
+### Follow-up reference: category creation, action method and monthly savings
+
+Pinned main `8bf13d64c41d7c3dd632a0e2bced552a1ec984fd` and trial
+`2e7b308777584e8ebf559394f05d27119262fa6a`. The source changes below landed
+after the comparison above. Treat them as work to reconcile, not regressions.
+
+| Feature | Difference at these pins | Acceptance still needed |
+| --- | --- | --- |
+| Create a category from the active space | Main adds creation for incomes, expenses and debts from its new manager and uses shared selection styling. The existing trial transaction category controls are not equivalent to that screen. | Create one of each in a synthetic business, verify the household stays unchanged, and verify keyboard focus and scrolling in the category dialog at 240 px. |
+| Switch between in-app and phone entry | Both have a method switch. Main uses a separate selector above the form with instructions for the chosen method; trial uses inline controls. | With both methods enabled in mock state, compare placement, accessible selected state, relevant instructions and draft preservation. |
+| Budget and monthly savings | Main adds a monthly savings indicator and revises budget navigation; the trial has no equivalent savings component. | Use synthetic signed amounts across two months and two spaces. Confirm displayed totals and navigation use the selected context. |
+| Business permissions for linked lines | Main #78 now requires explicit permission per line. This supersedes the earlier main default, not evidence of a live rollout. | Keep per-line access and private financial readbacks in separate acceptance checks. Use simulated state only; do not enable or call a real line. |
+
+On main at this pin, the reference suites for shared selectors, entry method,
+monthly savings and category management passed 17 local tests. This does not
+establish trial parity or Android/Windows installation behavior.
