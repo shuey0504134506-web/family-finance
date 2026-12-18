@@ -13,6 +13,21 @@
 .category-list li div{margin-inline-start:auto;gap:14px}
 .category-list .link-btn{min-height:44px}
 .category-grip{touch-action:none;user-select:none;cursor:grab;font-size:1.5rem;color:var(--business);width:34px;text-align:center;line-height:44px}
-.category-editor{width:440px}
+.setup-dialog.category-editor{
+  width:440px;
+  padding:12px;
+  overflow:hidden;
+}
+.category-editor[open]{
+  display:flex;
+  flex-direction:column;
+}
+.category-editor > form{
+  min-height:0;
+  padding:clamp(6px,4vw - 12px,20px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+.category-editor > form > *{flex-shrink:0}
 .category-editor .check-row{border:1px solid var(--border);border-radius:14px;padding:12px;cursor:pointer}
 .category-editor .check-row:has(:checked){border-color:var(--business);background:#eff7f3}
