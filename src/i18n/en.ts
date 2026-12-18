@@ -1,5 +1,14 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "בפעם הראשונה": "First time?",
+  "חברו את מספר הטלפון שלכם לקו לפי ההנחיות למטה.": "Follow the steps below to link your phone number.",
+  "לרישום פעולה": "To record a transaction",
+  "חייגו מהמספר המחובר, הקישו 1 ופעלו לפי ההנחיות. בסיום הקישו 1 לאישור.": "Call from the linked number, press 1 and follow the prompts. Press 1 to confirm when finished.",
+  "הזנת פעולות": "Enter transactions",
+  "הקלידו או הכתיבו כל פעולה בשורה נפרדת. ציינו סכום, שם ואמצעי תשלום.": "Type or dictate one transaction per line. Include the amount, name and payment method.",
+  "הקלידו כל פעולה בשורה נפרדת. ציינו סכום, שם ואמצעי תשלום.": "Type one transaction per line. Include the amount, name and payment method.",
+  "לפני השמירה": "Before saving",
+  "לחצו על ״זיהוי פעולות״, בדקו את הפרטים ואשרו.": "Select “Identify actions”, review the details and confirm.",
   "ניהול קטגוריות · {0}": "Manage categories · {0}",
   "מעדכן את כל הפעולות בקטגוריה, גם משנים קודמות.": "updates every transaction in this category, including those from previous years.",
   "לאיחוד": "To merge",

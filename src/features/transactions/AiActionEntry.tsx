@@ -1,3 +1,4 @@
+import {ActionMethod} from './ActionMethod';
 import {sessionPayload,useSessionProviders} from '../../services/sessionAi';
 import {useEngines} from '../settings/AiEngines';
 import {PhoneExpense} from './PhoneExpense';
@@ -323,11 +324,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
     <ScreenHeader titleId="ai-action-title" titleRef={stageTitle} onBack={close} backDisabled={busy||saving||listening}
       title={phoneMode ? 'רישום פעולות בטלפון' : showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <ScrollArea ref={scroll} className={inline?'content ai-action-page-content':'ai-action-scroll'}>
+    {!reviewing&&<ActionMethod phone={phoneMode} voice={!!voice} disabled={busy||saving||listening} onChange={setPhoneMode}/>}
     <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'}>
-    {!reviewing&&<div role="group" aria-label="הוספת פעולות באמצעות AI" className="segmented choice-grid">
-      <button type="button" aria-pressed={!phoneMode} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
-      <button type="button" aria-pressed={phoneMode} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
-    </div>}
     {phoneMode?<PhoneExpense key={uid} uid={uid}/>:<>
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
