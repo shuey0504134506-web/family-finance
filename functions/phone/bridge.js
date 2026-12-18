@@ -8,8 +8,8 @@ const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
 const vaultEnabled=require('../ai/vault-mode');
 const {businesses,matchesCategory}=require('./spaces');
-// Legacy pairings have no flag. Preserve deliberate per-line revocations.
-const allowsBusinesses=line=>line.businessAccess===undefined||line.businessAccess===true;
+// Household access is the default; access to businesses requires per-line approval.
+const allowsBusinesses=line=>line.businessAccess===true;
 const guided=require('./guided');
 const {processJob}=require('./automatic');
 async function download(file,token,send=fetch){
@@ -179,7 +179,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       }
       const lines=old?.epoch===epoch?stored:[];
       const waiting=ownsPending&&old.epoch===epoch&&old.until>Date.now();
-      const info={directSupported:true,directLast:waiting&&old.directId?old.directLast:'',businessDefault:c.guided!==false,linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
+      const info={directSupported:true,directLast:waiting&&old.directId?old.directLast:'',businessDefault:false,linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
         lines:lines.map(line=>({...display(line,uid,hash),businessAccess:allowsBusinesses(line)})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:waiting,until:old?.until||0};
       if(b.status)return info;
       if(b.consent!==true)fail();
@@ -256,7 +256,6 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             }
             const owner=db.doc('phoneOwners/'+hash('uid:'+code.uid)),old=(await t.get(owner)).data();
             if(old?.pending!==key||old.directId!==code.directId||code.epoch!==await access(t,db,code.uid))fail();
-            if(c.guided!==false)available=await businesses(t,db,code.uid);
             link={uid:code.uid,epoch:code.epoch,version:random()};
             const lines=linesOf(old);
             lines.push(seal(b.ApiPhone,number,code.uid,hash));
