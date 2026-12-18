@@ -293,7 +293,7 @@
 .ai-action-screen::backdrop { background: var(--surface, white); }
 .ai-action-screen > .screen-header { position: static; }
 .ai-action-screen .screen-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding-block: 6px; }
-.ai-action-screen :is(.ai-action-entry, .ai-action-footer-content) {
+.ai-action-screen :is(.ai-action-method, .ai-action-entry, .ai-action-footer-content) {
   width: min(100%, 760px);
   margin-inline: auto;
   padding-inline: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
@@ -304,6 +304,8 @@
   gap: 8px;
   align-items: center;
 }
+.ai-action-screen .ai-action-method { padding-block-start:16px; }
+.ai-action-method .setup-tip p:first-child { margin-block-start:0; }
 .ai-action-scroll { overflow-y: auto; overscroll-behavior: contain; }
 .ai-action-entry { padding-block: 16px max(16px, env(safe-area-inset-bottom)); }
 .ai-action-entry fieldset { min-width: 0; max-width: 100%; }
