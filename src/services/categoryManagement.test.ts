@@ -36,7 +36,7 @@ function rows<T>(table:string){
 beforeEach(()=>{
   state.docs.clear();state.abort=false;
   for(const item of [a,b]){
-    state.docs.set('categories/'+item.id,{...item,type:'expense',scope:'household',active:true});
+    state.docs.set('categories/'+item.id,{...item,type:'expense',scope:'household',active:true,sortOrder:4});
     for(const year of [2001,2026]){
       const id=item.id+year;
       state.docs.set('householdTransactions/'+id,{id,type:'expense',categoryId:item.id,categoryName:item.name,amountAgorot:500,year});
@@ -94,4 +94,26 @@ it('rejects collisions, incompatible budgets and interrupted commits',async()=>{
   state.docs.get('budgets/a')!.currency='USD';
   await expect(apply('Both')).rejects.toThrow('budget-conflict');
   expect(rows('categories')).toHaveLength(2);
+});
+it('adds a zero-usage expense row to the budget and rejects duplicates',async()=>{
+  const add={kind:'expense' as const,items:[],name:'Food'};
+  await applyCategoryChange('sample',false,HOUSEHOLD_SPACE,add);
+  const categories=rows<Category>('categories');
+  expect(categories.at(-1)).toMatchObject({name:'Food',active:true,sortOrder:5,scope:'household'});
+  expect(buildBudgetRowsFromMap(categories,new Map(),new Map())).toContainEqual(
+    expect.objectContaining({categoryName:'Food',usedAgorot:0,usage:null}));
+  await expect(applyCategoryChange('sample',false,HOUSEHOLD_SPACE,{...add,name:'food'})).rejects.toThrow();
+  expect(rows('categories')).toHaveLength(3);
+  expect(rows('householdTransactions')).toHaveLength(4);
+});
+it('creates income within the chosen business and keeps debt choices without a debt',async()=>{
+  const space=businessSpace('second');
+  await applyCategoryChange('sample',true,space,{kind:'income',items:[],name:'A'});
+  expect(rows<Category>('categories').at(-1)).toMatchObject({type:'income',scope:'business',businessId:'second',name:'A'});
+  await applyCategoryChange('sample',true,space,{kind:'debt',items:[],name:'Loan'});
+  const entries=state.docs.get('settings/debtCategories')?.hidden as [];
+  expect(catalog(entries,space.key).added).toEqual(['Loan']);
+  expect(catalog(entries,'household').added).toEqual([]);
+  expect(rows('debts')).toHaveLength(0);
+  await expect(applyCategoryChange('sample',true,space,{kind:'debt',items:[],name:GOODS_CATEGORY})).rejects.toThrow();
 });

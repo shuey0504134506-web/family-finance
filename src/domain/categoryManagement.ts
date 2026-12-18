@@ -5,10 +5,11 @@ import type {Budget,TransactionType} from './types';
 
 export type Kind=TransactionType|'debt';
 export type Item={id:string;name:string};
+// No source means create, one means rename, two means merge.
 export type Change={kind:Kind;items:Item[];name:string};
 export function validChange({items,kind,name}:Change,all:Item[]){
   return !!name.trim() && name===name.trim() && name.length<=(kind==='debt'?40:60)
-    && (items.length===1||items.length===2) && new Set(items.map(x=>x.id)).size===items.length
+    && items.length<=2 && new Set(items.map(x=>x.id)).size===items.length
     && (kind!=='debt'||(name!==GOODS_CATEGORY&&items.every(x=>x.id===x.name&&x.name!==GOODS_CATEGORY)))
     && items.every(x=>all.some(y=>x.id===y.id&&x.name===y.name))
     && !all.some(x=>!items.some(y=>y.id===x.id)&&x.name.trim().toLowerCase()===name.toLowerCase());

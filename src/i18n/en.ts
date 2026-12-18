@@ -1183,6 +1183,7 @@ export const EN: Record<string, string> = {
   "מרחב": "Space",
   "הוצאות": "Expenses",
   "הכנסות": "Income",
+  "הקטגוריה נוספה בהצלחה.": "Category added.",
   "קטגוריה חדשה": "New category",
   "הוספה": "Add",
   "טוען…": "Loading…",
