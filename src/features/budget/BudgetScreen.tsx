@@ -15,7 +15,8 @@ import {
 } from '../../domain/budget';
 import { formatDisplayDate, formatMonthYear } from '../../domain/dates';
 import { MAX_TRANSACTION_AGOROT, parseShekelsToAgorot } from '../../domain/money';
-import { totalsByCategory } from '../../domain/summary';
+import { householdTotals, totalsByCategory, totalsOf, transferFromBusinesses } from '../../domain/summary';
+import { SavingsBar } from './SavingsBar';
 import { businessIdOf, inSpace, type Space } from '../../domain/spaces';
 import type { Budget, Category, TransactionRecord } from '../../domain/types';
 import { useBudgets } from '../../hooks/useBudgets';
@@ -45,7 +46,7 @@ type Target = 'general' | 'period';
 
 function BudgetContent({ space }: { space: Space }) {
   const scope = space.scope;
-  const { nameOf } = useSpaces();
+  const { nameOf, countedIds } = useSpaces();
   const { user } = useReadyAuth();
   const month = useMonth();
   const { reportFailure } = useSyncNotice();
@@ -169,6 +170,21 @@ function BudgetContent({ space }: { space: Space }) {
   };
 
   const monthly = mode === 'monthly';
+  const goal = view.own.savingsGoalAgorot ?? view.general.savingsGoalAgorot;
+  const needsTransfer = monthly && scope === 'household' && countedIds.length > 0 && goal !== null;
+  const { items: businessItems, error: businessError, loading: businessLoading } =
+    useMonthTransactions(user.uid, 'business', month.selected, needsTransfer);
+  const savingsBalance = useMemo(() => {
+    if (!monthly || goal === null) return 0;
+    if (!needsTransfer) return totalsOf(periodItems).balanceAgorot;
+    if (businessError) return 'error';
+    if (businessLoading) return 'loading';
+    const included = new Set(countedIds);
+    const net = transferFromBusinesses(
+      businessItems.filter(t => included.has(businessIdOf(t))), settings.businessTransferMode,
+    );
+    return householdTotals(periodItems, net).balanceAgorot;
+  }, [monthly, goal, needsTransfer, periodItems, countedIds, businessItems, businessError, businessLoading, settings.businessTransferMode]);
   const periodLabel = monthly ? formatMonthYear(month.selected) : annual.label;
   const generalOf = (baseId: string, isOverall: boolean): number | null =>
     isOverall ? view.general.overallAgorot : (view.general.byCategory.get(baseId) ?? null);
@@ -278,6 +294,7 @@ function BudgetContent({ space }: { space: Space }) {
             {monthly && (
               <SavingsGoalLine
                 key={`goal-${period}`}
+                balance={savingsBalance}
                 generalAmount={view.general.savingsGoalAgorot}
                 periodAmount={view.own.savingsGoalAgorot}
                 periodLabel={periodLabel}
@@ -333,6 +350,7 @@ function BudgetContent({ space }: { space: Space }) {
  * אפשר יעד קבוע לכל החודשים, ויעד מיוחד לחודש שנבחר.
  */
 function SavingsGoalLine({
+  balance,
   generalAmount,
   periodAmount,
   periodLabel,
@@ -342,6 +360,7 @@ function SavingsGoalLine({
   onSave,
   onRemove,
 }: {
+  balance: number | 'loading' | 'error';
   generalAmount: number | null;
   periodAmount: number | null;
   periodLabel: string;
@@ -382,13 +401,16 @@ function SavingsGoalLine({
         <strong>יעד חיסכון חודשי</strong>
         {effective !== null && <Amount agorot={effective} />}
       </div>
+      {effective !== null && (balance === 'loading' ? <div role="status">טוען נתונים…</div>
+        : balance === 'error' ? <p role="alert">לא ניתן לחשב את החיסכון ללא נתוני העסקים.</p>
+        : <SavingsBar goal={effective} balance={balance} />)}
       {periodAmount !== null && <div className="small tone-gold">יעד מיוחד לחודש זה</div>}
       {periodAmount !== null && generalAmount !== null && (
         <div className="muted small">
           היעד הקבוע לכל החודשים: <Amount agorot={generalAmount} />
         </div>
       )}
-      {effective === null && <div className="muted small">לא הוגדר יעד. ההתקדמות אליו תוצג במסך הבית.</div>}
+      {effective === null && <div className="muted small">הגדירו יעד כדי לעקוב אחר החיסכון כאן ובמסך הבית.</div>}
       {editing ? (
         <form className="budget-edit" onSubmit={submit} noValidate>
           <div className="segmented" role="group" aria-label="תחולת היעד">

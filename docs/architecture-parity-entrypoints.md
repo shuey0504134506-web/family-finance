@@ -62,3 +62,22 @@ after the comparison above. Treat them as work to reconcile, not regressions.
 On main at this pin, the reference suites for shared selectors, entry method,
 monthly savings and category management passed 17 local tests. This does not
 establish trial parity or Android/Windows installation behavior.
+
+### Monthly savings progress: trial reconciliation
+
+Reconciled the progress display in the trial against main
+`8bf13d64c41d7c3dd632a0e2bced552a1ec984fd`. The same monthly goal documents,
+period overrides and per-business transfer policy are used; no migration or
+write change. A household with an active goal waits for included-business
+data; a separate business view shows only that business's balance.
+
+`BudgetScreen.savings.test.tsx` renders the actual screen with synthetic
+feeds. It passed on pinned main, found four differences on the unmodified
+trial, and passed after the targeted port. December shows 50% (₪250 against
+₪500) and November shows 30% (₪300 against the ₪1,000 override), without
+counting the excluded business. The suite checks loading and read failure
+instead of showing a partial amount, business scope, and no extra household
+subscription without a goal. This covers month and scope at the screen
+boundary, not the onboarding writes, end-to-end subscriptions, actual
+keyboard/viewport rendering or installed Android/Windows. The new main
+budget layout and category-management link remain separate parity items.
