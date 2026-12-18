@@ -71,6 +71,32 @@ describe('logout at the shared-device boundary', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('cleans up only after an explicit retry finishes following a write timeout', async () => {
+    let finishTimedOutWrite!: () => void;
+    let finishRetryWrite!: () => void;
+    mock.waitForPendingWrites
+      .mockImplementationOnce(() => new Promise(resolve => { finishTimedOutWrite = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishRetryWrite = resolve; }));
+
+    const timedOut = expect(logout()).rejects.toMatchObject({ code: 'app/backup-incomplete' });
+    await vi.advanceTimersByTimeAsync(8000);
+    await timedOut;
+
+    const retry = logout();
+    finishTimedOutWrite();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mock.signOut).not.toHaveBeenCalled();
+    expect(mock.clearPrivateSession).not.toHaveBeenCalled();
+
+    finishRetryWrite();
+    await retry;
+    expect(mock.waitForPendingWrites).toHaveBeenCalledTimes(2);
+    expect(mock.clearRecoverySession).toHaveBeenCalledOnce();
+    expect(mock.signOut).toHaveBeenCalledOnce();
+    expect(mock.clearPrivateSession).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('preserves the write failure, clears the timer, and does not sign out', async () => {
     const failure = new Error('synthetic pending write failure');
     mock.waitForPendingWrites.mockRejectedValue(failure);
