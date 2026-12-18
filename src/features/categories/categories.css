@@ -1,4 +1,4 @@
-.category-manager{max-width:760px;margin-inline:auto;overflow-wrap:anywhere}
+.category-manager{width:100%;min-width:0;overflow-wrap:anywhere}
 .category-tabs,.category-choice,.category-list li,.category-list li div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .category-tabs{border-radius:18px;padding:5px;background:#e4efec}
 .category-tabs button{flex:1 1 60px;background:transparent;border:0;border-radius:14px;min-height:44px;font:inherit;color:var(--navy);cursor:pointer}
