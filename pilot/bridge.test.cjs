@@ -546,10 +546,11 @@ async function businessCall(speech={},count=2){
   for(let i=0;i<count;i++)records['users/demo/businesses/'+(i?'b'+i:'main')]={name:i?'עסק '+i:'חנות',sortOrder:i};
   const {pin}=await request({consent:true});
   const initial=await call({pin});
-  if(count)assert.match(initial,/חנות.*משולבת/);
-  else assert.doesNotMatch(initial,/משולבת/);
+  assert.doesNotMatch(initial,/חנות|משולבת/);
   const lineId=(await request({status:true})).lines[0].id;
   await assert.rejects(request({lineId:'unknown',businessAccess:true}));
+  assert.equal((await request({status:true})).lines[0].businessAccess,false);
+  await request({lineId,businessAccess:true});
   assert.equal((await request({status:true})).lines[0].businessAccess,true);
   const next=args=>call({ApiCallId:'business',...args});
   let prompt=await next({});
@@ -632,20 +633,20 @@ test('combined total omits excluded businesses but their own balances are availa
   assert.match(prompt,/פלוס 20 שקלים/);
 });
 
-test('existing and new linked numbers default to business access, with independent opt-out',async()=>{
+test('existing and new linked numbers require independent business opt-in',async()=>{
   const {request,call,records}=guidedSetup();
   const {pin}=await request({consent:true});
   await call({pin});
   records['users/demo/businesses/main']={name:'חנות'};
   const status=await request({status:true});
-  assert.equal(status.businessDefault,true);
+  assert.equal(status.businessDefault,false);
   const lineId=status.lines[0].id;
-  assert.match(await call({ApiCallId:'legacy'}),/חנות/);
+  assert.doesNotMatch(await call({ApiCallId:'legacy'}),/חנות|משולבת/);
   await request({lineId,businessAccess:false});
   assert.doesNotMatch(await call({ApiCallId:'restricted'}),/חנות|משולבת/);
   const second=await request({consent:true,additional:true});
-  assert.match(await call({ApiPhone:'0501111111',ApiCallId:'second',pin:second.pin}),/חנות/);
-  assert.deepEqual((await request({status:true})).lines.map(line=>line.businessAccess),[false,true]);
+  assert.doesNotMatch(await call({ApiPhone:'0501111111',ApiCallId:'second',pin:second.pin}),/חנות|משולבת/);
+  assert.deepEqual((await request({status:true})).lines.map(line=>line.businessAccess),[false,false]);
   assert.doesNotMatch(await call({ApiCallId:'stillRestricted'}),/חנות|משולבת/);
   await request({lineId,businessAccess:true});
   assert.match(await call({ApiCallId:'restored'}),/חנות/);
@@ -731,11 +732,15 @@ test('list playback respects space changes, legacy main, empty lists and dry mod
   records['users/demo/tasks/main']={...task,title:'משימת חנות'};
   records['users/demo/tasks/shop']={...task,businessId:'shop',title:'משימת מחסן'};
   const {pin}=await request({consent:true});
-  let prompt=await call({pin});
+  await call({pin});
+  const {lines:[{id:lineId}]}=await request({status:true});
+  await request({lineId,businessAccess:true});
+  const next=args=>call({ApiCallId:'authorized-list',...args});
+  let prompt=await next({});
   for(const [space,title,other] of [['2','משימת חנות','משימת מחסן'],['3','משימת מחסן','משימת חנות'],['1','אין משימות פתוחות','משימת']]){
-    const list=await choose(call,await choose(call,prompt,space),'6');
+    const list=await choose(next,await choose(next,prompt,space),'6');
     assert.ok(list.includes(title)&&!list.includes(other),list);
-    prompt=await choose(call,list,'0');
+    prompt=await choose(next,list,'0');
   }
   const dry=guidedSetup(false);
   dry.records['users/demo/shoppingItems/x']={scope:'household',bought:false,name:'סודי'};
