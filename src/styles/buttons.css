@@ -132,12 +132,6 @@
   font-weight: 500;
 }
 
-.segmented button.is-active {
-  font-weight: 600;
-  background: var(--navy);
-  color: #fff;
-  box-shadow: none;
-}
 
 .share-bar {
   height: 8px;

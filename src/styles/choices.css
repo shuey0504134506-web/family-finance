@@ -1,0 +1,98 @@
+/* Shared appearance, independent of the number and direction of the choices. */
+:root {
+  --choice-track: #e4efec;
+  --choice-selected: #fff;
+  --choice-shadow: 0 2px 6px #1630401a;
+}
+:is(.segmented,.scope-tabs,.side-spaces,.spend-tabs,.imp-tabs,.choice-rows,
+    .landing-lang-options,.background-choices,.chip-group,.radio-group,.seg) {
+  min-width: 0;
+  padding: 5px;
+  gap: 8px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--choice-track);
+  color: var(--navy);
+}
+.segmented[hidden] { display:none; }
+.segmented.category-tabs,.segmented.choice-grid { margin:0; }
+.segmented.choice-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%, 8.5rem),1fr));
+}
+.segmented,.spend-tabs,.imp-tabs,.seg { flex-wrap:wrap; }
+.choice-rows { display:grid; }
+:is(.segmented,.spend-tabs,.imp-tabs,.seg) > button {
+  flex:1 1 60px;
+  min-width:0;
+  min-height:44px;
+  padding:6px 8px;
+  font:inherit;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.segmented.segmented-spaces { flex-wrap:nowrap; }
+.segmented.segmented-spaces > button { flex:1 1 0; }
+.segmented.segmented-stack > button { flex:none; }
+:is(.segmented,.scope-tabs,.side-spaces,.spend-tabs,.imp-tabs,.landing-lang-options,.background-choices,.seg)
+  > :is(button,.side-space),
+.chip-group > .chip-option,
+:is(.radio-group,.choice-rows) > .check-row {
+  border:0;
+  border-radius:14px;
+  background:transparent;
+  color:var(--navy);
+  box-shadow:none;
+  font-weight:400;
+  cursor:pointer;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  text-decoration:none;
+}
+:is(.radio-group,.choice-rows) > .check-row { padding:10px; min-width:0; }
+:is(.radio-group,.choice-rows) > .check-row input { flex:none; accent-color:var(--navy); }
+.radio-group legend { padding:0 5px; }
+.chip-group .chip-main { min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.chip-group .chip-x { flex:none; }
+.scope-tabs .scope-tab .icon,.side-spaces .side-space .icon { color:inherit; }
+.landing-lang-options > .landing-lang { padding-inline:7px; }
+:is(.segmented,.scope-tabs,.side-spaces,.spend-tabs,.imp-tabs,.landing-lang-options,.background-choices,.seg)
+  > :is(button,.side-space):is(.is-active,.active,.chip-active,[aria-pressed=true],[aria-selected=true]),
+.chip-group > .chip-option.is-active,
+:is(.radio-group,.choice-rows) > .check-row:has(input:checked) {
+  background:var(--choice-selected);
+  color:var(--navy);
+  font-weight:700;
+  box-shadow:var(--choice-shadow);
+  text-decoration:none;
+}
+:is(.segmented,.scope-tabs,.side-spaces,.spend-tabs,.imp-tabs,.landing-lang-options,.background-choices,.chip-group,.seg)
+  :is(button,a):focus-visible,
+:is(.choice-rows,.radio-group) .check-row:focus-within {
+  outline:2px solid var(--navy);
+  outline-offset:-2px;
+}
+.segmented-spaces:has(> button:nth-child(4)) { flex-wrap:wrap; }
+.segmented-spaces:has(> button:nth-child(4)) > button { flex:1 1 min(100%,7rem); }
+:is(.segmented,.seg,.chip-group) button:disabled { cursor:default; }
+:is(.imp-col-field,.imp-selects,.imp-tools) select:not(.imp-needs):not(:focus),
+select.input:not(.input-error):not(:focus) {
+  border:1px solid var(--choice-track);
+  border-radius:14px;
+  background-color:white;
+  box-shadow:inset 0 0 0 4px var(--choice-track);
+  color:var(--navy);
+}
+@media(max-width:380px) {
+  .segmented,.imp-tabs,.spend-tabs,.landing-lang-options,.chip-group {gap:4px}
+  .segmented:not(.segmented-stack) > button {padding-inline:4px}
+  .landing-lang-options > .landing-lang {padding-inline:4px}
+  .segmented.choice-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%, 7rem),1fr))}
+  .segmented.category-tabs > button {flex-basis:0}
+  .segmented.segmented-spaces {flex-wrap:wrap}
+  .segmented.segmented-spaces > button {flex:1 1 74px}
+}
+@media(forced-colors:active) {
+  :is(.segmented,.side-spaces,.scope-tabs,.spend-tabs,.imp-tabs,.landing-lang-options,.background-choices,.seg,.chip-group)
+    :is(.is-active,.chip-active,[aria-pressed=true],[aria-selected=true]) {outline:2px solid Highlight;outline-offset:-3px}
+}

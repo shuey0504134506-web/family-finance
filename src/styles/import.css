@@ -77,11 +77,6 @@
   font-size: 0.9rem;
 }
 
-.imp-tab.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
 
 .imp-bulk {
   display: flex;

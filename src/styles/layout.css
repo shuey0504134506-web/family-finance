@@ -188,17 +188,7 @@
   vertical-align: bottom;
 }
 
-.scope-tab-business.is-active {
-  background: var(--business-soft);
-  border-color: var(--business);
-  color: var(--business);
-}
 
-.scope-tab-household.is-active {
-  background: var(--household-soft);
-  border-color: var(--household);
-  color: var(--household);
-}
 
 .skeleton {
   color: var(--text-muted);
@@ -300,40 +290,6 @@
 
 .scope-tabs::-webkit-scrollbar {
   display: none;
-}
-
-.scope-tab-business.is-active,
-.scope-tab-household.is-active {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(23, 33, 31, 0.14);
-}
-
-.scope-tab.is-active .icon {
-  color: var(--accent);
-}
-
-.scope-tab-business.is-active .icon {
-  color: var(--business);
-}
-
-.scope-tab-household.is-active .icon {
-  color: var(--household);
-}
-
-.scope-tab-business.is-active,
-.scope-tab-household.is-active,
-.scope-tab.is-active {
-  background: var(--navy);
-  color: #fff;
-  box-shadow: none;
-}
-
-.scope-tab-business.is-active .icon,
-.scope-tab-household.is-active .icon,
-.scope-tab.is-active .icon {
-  color: #fff;
 }
 
 .has-hero .content {

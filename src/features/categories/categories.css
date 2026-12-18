@@ -1,8 +1,5 @@
 .category-manager{width:100%;min-width:0;overflow-wrap:anywhere}
-.category-tabs,.category-choice,.category-list li,.category-list li div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.category-tabs{border-radius:18px;padding:5px;background:#e4efec}
-.category-tabs button{flex:1 1 60px;background:transparent;border:0;border-radius:14px;min-height:44px;font:inherit;color:var(--navy);cursor:pointer}
-.category-tabs button[aria-pressed=true]{background:white;font-weight:700;box-shadow:0 2px 6px #1630401a}
+.category-choice,.category-list li,.category-list li div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .category-manager .setup-tip p+p{margin-top:6px}
 .category-choice{justify-content:space-between}
 .category-manager .category-list{list-style:none;padding:0;margin:0;overflow:hidden}
@@ -29,5 +26,3 @@
   overscroll-behavior:contain;
 }
 .category-editor > form > *{flex-shrink:0}
-.category-editor .check-row{border:1px solid var(--border);border-radius:14px;padding:12px;cursor:pointer}
-.category-editor .check-row:has(:checked){border-color:var(--business);background:#eff7f3}
