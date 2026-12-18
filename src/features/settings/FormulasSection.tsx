@@ -1,3 +1,4 @@
+import {ChoiceSelector} from '../../components/ChoiceSelector';
 import { useState } from 'react';
 import { Field } from '../../components/Field';
 import { formatBpsAsPercent, parsePercentToBps } from '../../domain/settingsInput';
@@ -62,16 +63,10 @@ export function FormulasSection() {
       </label>
 
       <div className="field">
-        <label htmlFor="transfer-mode">חודש הפסדי בעסק</label>
-        <select
-          id="transfer-mode"
-          className="input"
-          value={settings.businessTransferMode}
-          onChange={(e) => persist({ businessTransferMode: e.target.value as BusinessTransferMode })}
-        >
-          <option value="allow-negative">ההפסד עובר למשק הבית ומקטין את ההכנסות שלו</option>
-          <option value="positive-only">רק רווח עובר למשק הבית (הפסד לא עובר)</option>
-        </select>
+        <ChoiceSelector<BusinessTransferMode> stacked label="חודש הפסדי בעסק"
+          value={settings.businessTransferMode} options={['allow-negative','positive-only']}
+          render={mode=>mode==='allow-negative'?'ההפסד עובר למשק הבית ומקטין את ההכנסות שלו':'רק רווח עובר למשק הבית (הפסד לא עובר)'}
+          onChange={businessTransferMode=>persist({businessTransferMode})}/>
         <div className="field-hint">משפיע על מסך הבית, הסיכומים והמעשרות.</div>
       </div>
 

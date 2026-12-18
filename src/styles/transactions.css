@@ -119,12 +119,6 @@
   box-shadow: none;
 }
 
-.chip-option.is-active {
-  background: var(--navy);
-  border-color: var(--navy);
-  color: #fff;
-  font-weight: 600;
-}
 
 
 @media (max-width: 380px), (max-height: 700px) {

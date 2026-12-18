@@ -745,9 +745,9 @@ function AdminContent() {
               <SectionItem id="accounts" title={`חשבונות (${data.users.length})`}>
                 <div className="stack">
                   <SearchBox value={accountSearch} onChange={setAccountSearch} label="חיפוש חשבון לפי אימייל או סטטוס" />
-                  <div className="form-actions" role="group" aria-label="סינון">
+                  <div className="segmented choice-grid" role="group" aria-label="סינון">
                     {(Object.keys(FILTER_LABEL) as AccountFilter[]).map((f) => (
-                      <button key={f} type="button" className={`btn btn-small ${filter === f ? 'btn-primary' : 'btn-outline'}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                      <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
                         {FILTER_LABEL[f]}
                       </button>
                     ))}

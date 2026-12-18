@@ -324,9 +324,9 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       title={phoneMode ? 'רישום פעולות בטלפון' : showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <ScrollArea ref={scroll} className={inline?'content ai-action-page-content':'ai-action-scroll'}>
     <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'}>
-    {!reviewing&&<div role="group" aria-label="הוספת פעולות באמצעות AI" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 8rem),1fr))',gap:'0.5rem'}}>
-      <button type="button" aria-pressed={!phoneMode} className={phoneMode?'btn btn-secondary':'btn btn-primary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
-      <button type="button" aria-pressed={phoneMode} className={phoneMode?'btn btn-primary':'btn btn-secondary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
+    {!reviewing&&<div role="group" aria-label="הוספת פעולות באמצעות AI" className="segmented choice-grid">
+      <button type="button" aria-pressed={!phoneMode} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
+      <button type="button" aria-pressed={phoneMode} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
     </div>}
     {phoneMode?<PhoneExpense key={uid} uid={uid}/>:<>
     {showPermissions ? <div className="stack">

@@ -1,3 +1,4 @@
+import {ChoiceSelector} from '../../components/ChoiceSelector';
 import {googleOnly} from '../../firebase/config';
 import { useState } from 'react';
 import {useReadyAuth} from '../auth/AuthContext';
@@ -82,19 +83,9 @@ export function LockSection() {
       )}
 
       <div className="field">
-        <label htmlFor="lock-timing">מתי נדרש קוד</label>
-        <select
-          id="lock-timing"
-          className="input"
-          value={lock.config.timing}
-          onChange={(e) => lock.setTiming(e.target.value as LockTiming)}
-        >
-          {(Object.keys(TIMING_LABELS) as LockTiming[]).map((t) => (
-            <option key={t} value={t}>
-              {TIMING_LABELS[t]}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelector stacked label="מתי נדרש קוד" value={lock.config.timing}
+          options={Object.keys(TIMING_LABELS) as LockTiming[]} render={t=>TIMING_LABELS[t]}
+          onChange={t=>lock.setTiming(t)}/>
         <div className="field-hint">
           {lock.config.timing === 'never'
             ? 'ללא נעילה: מי שמחזיק במכשיר פתוח רואה את הנתונים.'

@@ -1,3 +1,4 @@
+import {ChoiceSelector} from '../../components/ChoiceSelector';
 import { useState } from 'react';
 import { CURRENCY_CODES, CURRENCY_NAMES, CURRENCY_SYMBOLS, getCurrency, type CurrencyCode } from '../../domain/currency';
 import { choiceKey, choiceText, choicesFor, parseChoiceKey } from '../../domain/payment';
@@ -43,34 +44,14 @@ export function FormDefaultsSection() {
           <div key={k} className="defaults-block">
             <h3 className="subhead">{title}</h3>
             <div className="field">
-              <label htmlFor={`def-pay-${k}`}>{type === 'income' ? 'צורת הכנסה' : 'צורת תשלום'}</label>
-              <select
-                id={`def-pay-${k}`}
-                className="input"
-                value={paymentKey}
-                onChange={(e) => change({ ...defaults, [k]: { ...entry, payment: parseChoiceKey(e.target.value) } })}
-              >
-                {options.map((o) => (
-                  <option key={choiceKey(o)} value={choiceKey(o)}>
-                    {choiceText(o)}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelector label={type==='income'?'צורת הכנסה':'צורת תשלום'} value={paymentKey}
+                options={options.map(o=>choiceKey(o))} render={key=>choiceText(parseChoiceKey(key))}
+                onChange={key=>change({...defaults,[k]:{...entry,payment:parseChoiceKey(key)}})}/>
             </div>
             <div className="field">
-              <label htmlFor={`def-cur-${k}`}>מטבע</label>
-              <select
-                id={`def-cur-${k}`}
-                className="input"
-                value={entry.currency ?? getCurrency()}
-                onChange={(e) => change({ ...defaults, [k]: { ...entry, currency: e.target.value as CurrencyCode } })}
-              >
-                {CURRENCY_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {`${CURRENCY_SYMBOLS[code]} ${CURRENCY_NAMES[code]} (${code})`}
-                  </option>
-                ))}
-              </select>
+              <ChoiceSelector<CurrencyCode> label="מטבע" value={entry.currency??getCurrency()} options={CURRENCY_CODES}
+                render={code=><>{CURRENCY_SYMBOLS[code]} {CURRENCY_NAMES[code]} ({code})</>}
+                onChange={currency=>change({...defaults,[k]:{...entry,currency}})}/>
             </div>
           </div>
         );

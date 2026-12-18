@@ -54,7 +54,7 @@ function Manager(){
     return id===undefined?undefined:items[Number(id)];
   }
   return <div className="stack category-manager">
-    <div className="category-tabs">
+    <div className="segmented category-tabs">
       {tabs.map(([value,title])=><button type="button" key={value} aria-pressed={kind===value}
         onClick={()=>{reset();select(value);}}>{title}</button>)}
     </div>
@@ -128,13 +128,13 @@ function Editor({kind,items,all,close,save}:{kind:Kind;items:Item[];all:Item[];c
     onCancel={e=>{e.preventDefault();if(!busy)close();}}>
     <form className="stack" onSubmit={e=>{e.preventDefault();void submit();}}>
       <h2 id="category-title">{creating?'קטגוריה חדשה':merge?'בחרו את שם הקטגוריה המאוחדת':'שינוי שם'}</h2>
-      {merge&&[...items,{id:'',name:'שם חדש'}].map((item,i)=>{
+      {merge&&<div className="choice-rows">{[...items,{id:'',name:'שם חדש'}].map((item,i)=>{
         const index=i===2?-1:i;
         return <label className="check-row" key={item.id}>
           <input type="radio" name="category" disabled={busy} checked={choice===index} onChange={()=>{choose(index);fail('');}}/>
           <bdi>{item.name}</bdi>
         </label>;
-      })}
+      })}</div>}
       {choice<0&&<label>שם הקטגוריה<input className="input" required disabled={busy}
         value={draft} maxLength={kind==='debt'?40:60} onChange={e=>{set(e.target.value);fail('');}}/></label>}
       {!creating&&<p>{merge?'כל הפעולות בשתי הקטגוריות יעברו לשם הנבחר. אי אפשר לבטל את האיחוד.':'השם החדש יופיע בכל הפעולות הקודמות.'}</p>}
