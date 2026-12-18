@@ -6,7 +6,7 @@ describe('shared platform menu', () => {
   it('preserves order and links in online household with AI access', () => {
     expect(menuRows(HOUSEHOLD_SPACE, { allowAi: true }).map(row => row.to)).toEqual([
       '/search', '/household/list/income', '/household/list/expense', '/household/ai',
-      '/household/budget', '/summary', '/household/debts', '/household/standing',
+      '/household/budget', '/household/categories', '/summary', '/household/debts', '/household/standing',
       '/household/import', '/tithes', '/household/tasks', '/household/shopping', '/help', '/notifications',
     ]);
   });

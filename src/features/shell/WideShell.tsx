@@ -71,6 +71,7 @@ export function WideShell({
     ...(AI_SUPPORTED && aiAllowed ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
     ...(AI_SUPPORTED && actionsAllowed ? [{ to: `/${key}/ai-actions`, label: 'הוספת פעולות באמצעות AI' }] : []),
     { to: `/${key}/budget`, label: 'תקציב' },
+    { to: `/${key}/categories`, label: 'ניהול קטגוריות' },
     { to: '/summary', label: 'סיכומים והשוואות' },
     { to: `/${key}/debts`, label: 'חובות' },
     { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },

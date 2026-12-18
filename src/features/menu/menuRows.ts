@@ -9,6 +9,7 @@ export function menuRows(space: Space, { allowAi = false, allowAiActions = false
     ...(allowAi ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
     ...(allowAiActions ? [{ to: `/${key}/ai-actions`, label: 'הוספת פעולות באמצעות AI', state: { fromAiActionMenu: true as const } }] : []),
     { to: `/${key}/budget`, label: 'תקציב' },
+    { to: `/${key}/categories`, label: 'ניהול קטגוריות' },
     { to: '/summary', label: 'סיכומים והשוואות', state: { spaceKey: key } },
     { to: `/${key}/debts`, label: 'חובות' },
     { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },
