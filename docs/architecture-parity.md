@@ -244,3 +244,14 @@ history or app exit. Synthetic Capacitor and document tests pin native-dialog
 priority, canceled close, Escape for custom modals, nested-screen history,
 and exit on a root or with no usable history. This does not replace hardware
 Back and keyboard checks in an installed Android build.
+
+## Browser managed-backup persistence
+
+`managedBackupDb.ts` owns the IndexedDB schema, metadata lookup and append with
+retention; `managedBackup.ts` still owns scheduling, complete export, encryption
+and account/recipient guards. The schema, storage keys, ordering and retention
+are unchanged. In Chromium, the local fixture `tools/reliability/managed_backup_db.py`
+checks legacy salt lookup, the newest three copies per account, rollback on an
+aborted duplicate-key append, availability after reload and account-scoped reads.
+The fixture stores opaque synthetic envelopes; it does not test cryptography.
+Filesystem downloads and clean installed-device restore remain separate checks.
