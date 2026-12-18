@@ -1,3 +1,4 @@
+import {Link} from 'react-router-dom';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { currencySymbol } from '../../domain/currency';
 import { Amount } from '../../components/Amount';
@@ -295,7 +296,10 @@ function BudgetContent({ space }: { space: Space }) {
               />
             )}
 
-            <h2 className="section-title">תקציב לפי קטגוריה</h2>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8}}>
+              <h2 className="section-title">תקציב לפי קטגוריה</h2>
+              <Link className="link-btn" to={`/${space.key}/categories`}>ניהול קטגוריות</Link>
+            </div>
 
             <ul className="budget-list">
               {rows.map((row) => (

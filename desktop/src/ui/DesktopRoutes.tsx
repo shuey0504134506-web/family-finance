@@ -20,6 +20,7 @@ import { ApprovalGate } from '../../../src/features/auth/ApprovalGate';
 import { useAuth } from '../../../src/features/auth/AuthContext';
 import { CompleteSetupScreen } from '../../../src/features/auth/CompleteSetupScreen';
 import { BudgetScreen } from '../../../src/features/budget/BudgetScreen';
+import { CategoryScreen } from '../../../src/features/categories/CategoryScreen';
 import { DebtsScreen } from '../../../src/features/debts/DebtsScreen';
 import { DesktopHelp } from './desktopHelp';
 import { HelpScreen } from '../../../src/features/help/HelpScreen';
@@ -142,6 +143,7 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           <Route path="/:scope/add/:type" element={<TransactionFormScreen mode="add" />} />
           <Route path="/:scope/edit/:id" element={<TransactionFormScreen mode="edit" />} />
           <Route path="/:scope/budget" element={<BudgetScreen />} />
+          <Route path="/:scope/categories" element={<CategoryScreen />} />
           <Route path="/:scope/menu" element={phone ? <PhoneMenu /> : <MenuToHome />} />
           <Route path="/:scope/import" element={<ImportScreen />} />
           <Route path="/:scope/debts" element={<DebtsScreen />} />

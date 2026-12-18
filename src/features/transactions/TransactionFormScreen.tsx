@@ -1,3 +1,5 @@
+import {applyCategoryChange} from '../../services/categoryManagement';
+import {isLocalAccount} from '../../services/localAccount';
 import { privateStorage } from '../../services/devicePrivacy';
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
@@ -464,8 +466,9 @@ function TransactionForm({
                   return taken ? 'כבר קיימת קטגוריה בשם הזה.' : null;
                 }}
                 onRename={(n) => {
-                  updateCategory(user.uid, managed, { name: n }).catch(failCategory);
-                  setAdded((previous) => previous.map((x) => (x.id === managed.id ? { ...x, name: n } : x)));
+                  void applyCategoryChange(user.uid,isLocalAccount(user),space,{kind:managed.type,items:[managed],name:n})
+                    .then(()=>setAdded(previous=>previous.map(x=>x.id===managed.id?{...x,name:n}:x)))
+                    .catch(failCategory);
                 }}
                 onDelete={() => {
                   if (draft.categoryId === managed.id) update('categoryId', '');

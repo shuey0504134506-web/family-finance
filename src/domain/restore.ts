@@ -1,3 +1,4 @@
+import {validCatalog} from './categoryManagement';
 import { isAnnualMode } from './annual';
 import { cleanAttachments } from './attachment';
 import { isCurrencyCode } from './currency';
@@ -301,8 +302,8 @@ function cleanExtraSetting(raw: unknown): RestoreDoc | null {
   }
   if (raw.id === 'debtCategories') {
     const hidden = raw.hidden;
-    return Array.isArray(hidden) && hidden.length <= 40 && hidden.every((x) => isNonEmpty(x, 60))
-      ? { id: raw.id, data: { hidden: hidden as string[], updatedAt } }
+    return validCatalog(hidden)
+      ? { id: raw.id, data: { hidden, updatedAt } }
       : null;
   }
   if (LOGO_ID.test(raw.id)) return isLogoData(raw.data) ? { id: raw.id, data: { data: raw.data, updatedAt } } : null;

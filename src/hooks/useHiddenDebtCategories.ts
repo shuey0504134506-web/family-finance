@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { subscribeHiddenDebtCategories } from '../services/debtCategoriesService';
+import {useEffect,useMemo,useState} from 'react';
+import {catalog,type DebtEntry} from '../domain/categoryManagement';
+import {subscribeHiddenDebtCategories} from '../services/debtCategoriesService';
 
-/** קטגוריות החובות שהוסרו מהרשימה, בזמן אמת. עד שנטענו: רשימה ריקה. */
-export function useHiddenDebtCategories(uid: string): string[] {
-  const [hidden, setHidden] = useState<string[]>([]);
-  useEffect(() => subscribeHiddenDebtCategories(uid, setHidden, () => setHidden([])), [uid]);
-  return hidden;
+export function useHiddenDebtCategories(uid:string,space:string){
+  const [entries,set]=useState<DebtEntry[]>();
+  const [error,fail]=useState(false);
+  useEffect(()=>subscribeHiddenDebtCategories(uid,v=>{set(v);fail(false);},()=>fail(true)),[uid]);
+  return useMemo(()=>({...catalog(entries??[],space),loading:!entries,error}),[entries,space,error]);
 }

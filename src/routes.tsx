@@ -81,6 +81,7 @@ const PrivacyScreen = lazyScreen(() => import('./features/privacy/PrivacyScreen'
 const AccessibilityScreen = lazyScreen(() => import('./features/privacy/AccessibilityScreen'), 'AccessibilityScreen');
 const SettingsScreen = lazyScreen(() => import('./features/settings/SettingsScreen'), 'SettingsScreen');
 const BudgetScreen = lazyScreen(() => import('./features/budget/BudgetScreen'), 'BudgetScreen');
+const CategoryScreen = lazyScreen(() => import('./features/categories/CategoryScreen'), 'CategoryScreen');
 const SearchScreen = lazyScreen(() => import('./features/search/SearchScreen'), 'SearchScreen');
 const SummaryScreen = lazyScreen(() => import('./features/summary/SummaryScreen'), 'SummaryScreen');
 const DebtsScreen = lazyScreen(() => import('./features/debts/DebtsScreen'), 'DebtsScreen');
@@ -206,6 +207,7 @@ export function AppRoutes() {
           <Route path="/:scope/add/:type" element={<TransactionFormScreen mode="add" />} />
           <Route path="/:scope/edit/:id" element={<TransactionFormScreen mode="edit" />} />
           <Route path="/:scope/budget" element={<BudgetScreen />} />
+          <Route path="/:scope/categories" element={<CategoryScreen />} />
           <Route path="/:scope/menu" element={<MenuScreen />} />
           <Route path="/:scope/import" element={<ImportScreen />} />
           <Route path="/:scope/debts" element={<DebtsScreen />} />
