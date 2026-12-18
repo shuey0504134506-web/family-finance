@@ -15,6 +15,12 @@
   gap: 8px;
 }
 
+.budget-row .savings-details {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
 .budget-bar {
   height: 12px;
   background: var(--border);
@@ -62,6 +68,27 @@
 
 .budget-status.budget-over {
   color: var(--expense);
+}
+
+.budget-content > .segmented,
+.budget-edit > .segmented {
+  margin-bottom: 0;
+}
+
+.budget-tip p:first-child {
+  margin-block-start: 0;
+}
+
+.budget-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.budget-section-heading .section-title {
+  margin: 0;
 }
 
 .budget-edit {

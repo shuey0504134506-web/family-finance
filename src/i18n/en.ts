@@ -1,5 +1,14 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "יתרת החודש": "Monthly balance",
+  "לא ניתן לחשב את החיסכון ללא נתוני העסקים.": "Business data is required to calculate savings.",
+  "הגדירו יעד כדי לעקוב אחר החיסכון כאן ובמסך הבית.": "Set a goal to track savings here and on the home screen.",
+  "תקציב לחודש אחד": "Budget for one month",
+  "בחרו חודש למעלה ובעריכת התקציב בחרו ״לחודש זה בלבד״. התקציב הקבוע יישאר בשאר החודשים.": "Select a month above, then choose “For this month only” when editing the budget. Your regular budget still applies to other months.",
+  "תקציב שנתי": "Annual budget",
+  "הניצול כולל את כל הוצאות השנה שנבחרה. בשנה הנוכחית מוצג גם מספר החודשים שנותרו.": "Usage includes all expenses for the selected year. For the current year, you can also see how many months remain.",
+  "פעולות במטבע אחר": "Transactions in another currency",
+  "נכללות בתקציב לאחר המרה למטבע הראשי לפי שער יום הפעולה.": "are included in the budget at the exchange rate for the transaction date, in your main currency.",
   "בפעם הראשונה": "First time?",
   "חברו את מספר הטלפון שלכם לקו לפי ההנחיות למטה.": "Follow the steps below to link your phone number.",
   "לרישום פעולה": "To record a transaction",
@@ -2080,8 +2089,6 @@ export const EN: Record<string, string> = {
   "אירו": "Euro",
   "לירה שטרלינג": "Pound sterling",
   "סוג תקציב": "Budget type",
-  "תקציב קבוע תקף לכל החודשים. אפשר לקבוע לחודש שנבחר תקציב מיוחד שדורס את הקבוע באותו חודש בלבד.": "A fixed budget applies to every month. You can set a special budget for the selected month that overrides the fixed one for that month only.",
-  "תקציב לשנה שנבחרה. הניצול מחושב מכל הוצאות השנה, ומעקב החודשים שנותרו מופיע בשנה הנוכחית.": "A budget for the selected year. Usage is calculated from all the year's expenses, and the remaining-months tracking appears for the current year.",
   "תקציב שנתי כללי": "Overall yearly budget",
   "לא הוגדר תקציב כללי. אפשר להגדיר אותו גם בלי תקציבים לפי קטגוריה.": "No overall budget set. You can set one even without category budgets.",
   "מתוכם נוצל": "of which used",
