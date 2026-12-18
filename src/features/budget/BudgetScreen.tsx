@@ -16,7 +16,8 @@ import {
 } from '../../domain/budget';
 import { formatDisplayDate, formatMonthYear } from '../../domain/dates';
 import { MAX_TRANSACTION_AGOROT, parseShekelsToAgorot } from '../../domain/money';
-import { totalsByCategory } from '../../domain/summary';
+import {SavingsBar} from './SavingsBar';
+import { householdTotals, totalsOf, totalsByCategory, transferFromBusinesses } from '../../domain/summary';
 import { businessIdOf, inSpace, type Space } from '../../domain/spaces';
 import type { Budget, Category, TransactionRecord } from '../../domain/types';
 import { useBudgets } from '../../hooks/useBudgets';
@@ -46,7 +47,7 @@ type Target = 'general' | 'period';
 
 function BudgetContent({ space }: { space: Space }) {
   const scope = space.scope;
-  const { nameOf } = useSpaces();
+  const { nameOf, countedIds } = useSpaces();
   const { user } = useReadyAuth();
   const month = useMonth();
   const { reportFailure } = useSyncNotice();
@@ -170,6 +171,19 @@ function BudgetContent({ space }: { space: Space }) {
   };
 
   const monthly = mode === 'monthly';
+  // Match HomeScreen: transfer only the net of businesses included in this household.
+  const needsTransfer = monthly && scope === 'household' && countedIds.length > 0
+    && (view.own.savingsGoalAgorot ?? view.general.savingsGoalAgorot) != null;
+  const businesses = useMonthTransactions(user.uid, 'business', month.selected, needsTransfer);
+  const balance = useMemo(() => {
+    if (!monthly) return 0;
+    if (!needsTransfer) return totalsOf(periodItems).balanceAgorot;
+    const included = new Set(countedIds);
+    const net = transferFromBusinesses(
+      businesses.items.filter(t => included.has(businessIdOf(t))), settings.businessTransferMode,
+    );
+    return householdTotals(periodItems, net).balanceAgorot;
+  }, [monthly, needsTransfer, periodItems, countedIds, businesses.items, settings.businessTransferMode]);
   const periodLabel = monthly ? formatMonthYear(month.selected) : annual.label;
   const generalOf = (baseId: string, isOverall: boolean): number | null =>
     isOverall ? view.general.overallAgorot : (view.general.byCategory.get(baseId) ?? null);
@@ -206,8 +220,8 @@ function BudgetContent({ space }: { space: Space }) {
   return (
     <div className={`app-shell scope-${scope}`}>
       <ScreenHeader title={`תקציב · ${nameOf(space)}`} />
-      <main className="content" aria-busy={loading}>
-        <p className="muted small">פעולות במטבע אחר נכללות אחרי המרה למטבע הראשי, לפי שער יום הפעולה.</p>
+      <main className="content budget-content" aria-busy={loading}>
+        <MonthSwitcher label={periodLabel} stepMonths={monthly ? 1 : 12} unit={monthly ? 'חודש' : 'שנה'} />
         <div className="segmented" role="group" aria-label="סוג תקציב">
           {(
             [
@@ -230,12 +244,14 @@ function BudgetContent({ space }: { space: Space }) {
           ))}
         </div>
 
-        <MonthSwitcher label={periodLabel} stepMonths={monthly ? 1 : 12} unit={monthly ? 'חודש' : 'שנה'} />
-        <p className="muted small">
-          {monthly
-            ? 'תקציב קבוע תקף לכל החודשים. אפשר לקבוע לחודש שנבחר תקציב מיוחד שדורס את הקבוע באותו חודש בלבד.'
-            : 'תקציב לשנה שנבחרה. הניצול מחושב מכל הוצאות השנה, ומעקב החודשים שנותרו מופיע בשנה הנוכחית.'}
-        </p>
+        <div className="setup-tip budget-tip">
+          {monthly ? (
+            <p><strong>תקציב לחודש אחד</strong> בחרו חודש למעלה ובעריכת התקציב בחרו ״לחודש זה בלבד״. התקציב הקבוע יישאר בשאר החודשים.</p>
+          ) : (
+            <p><strong>תקציב שנתי</strong> הניצול כולל את כל הוצאות השנה שנבחרה. בשנה הנוכחית מוצג גם מספר החודשים שנותרו.</p>
+          )}
+          <p><strong>פעולות במטבע אחר</strong> נכללות בתקציב לאחר המרה למטבע הראשי לפי שער יום הפעולה.</p>
+        </div>
 
         {budgetsError || transactions.error ? (
           <div className="card error-card" role="alert">
@@ -279,6 +295,7 @@ function BudgetContent({ space }: { space: Space }) {
             {monthly && (
               <SavingsGoalLine
                 key={`goal-${period}`}
+                balance={businesses.error ? 'error' : businesses.loading ? 'loading' : balance}
                 generalAmount={view.general.savingsGoalAgorot}
                 periodAmount={view.own.savingsGoalAgorot}
                 periodLabel={periodLabel}
@@ -296,7 +313,7 @@ function BudgetContent({ space }: { space: Space }) {
               />
             )}
 
-            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8}}>
+            <div className="budget-section-heading">
               <h2 className="section-title">תקציב לפי קטגוריה</h2>
               <Link className="link-btn" to={`/${space.key}/categories`}>ניהול קטגוריות</Link>
             </div>
@@ -337,6 +354,7 @@ function BudgetContent({ space }: { space: Space }) {
  * אפשר יעד קבוע לכל החודשים, ויעד מיוחד לחודש שנבחר.
  */
 function SavingsGoalLine({
+  balance,
   generalAmount,
   periodAmount,
   periodLabel,
@@ -346,6 +364,7 @@ function SavingsGoalLine({
   onSave,
   onRemove,
 }: {
+  balance: number | 'loading' | 'error';
   generalAmount: number | null;
   periodAmount: number | null;
   periodLabel: string;
@@ -386,13 +405,16 @@ function SavingsGoalLine({
         <strong>יעד חיסכון חודשי</strong>
         {effective !== null && <Amount agorot={effective} />}
       </div>
+      {effective !== null && (balance === 'loading' ? <div role="status">טוען נתונים…</div>
+        : balance === 'error' ? <p role="alert">לא ניתן לחשב את החיסכון ללא נתוני העסקים.</p>
+        : <SavingsBar goal={effective} balance={balance}/>)}
       {periodAmount !== null && <div className="small tone-gold">יעד מיוחד לחודש זה</div>}
       {periodAmount !== null && generalAmount !== null && (
         <div className="muted small">
           היעד הקבוע לכל החודשים: <Amount agorot={generalAmount} />
         </div>
       )}
-      {effective === null && <div className="muted small">לא הוגדר יעד. ההתקדמות אליו תוצג במסך הבית.</div>}
+      {effective === null && <div className="muted small">הגדירו יעד כדי לעקוב אחר החיסכון כאן ובמסך הבית.</div>}
       {editing ? (
         <form className="budget-edit" onSubmit={submit} noValidate>
           <div className="segmented" role="group" aria-label="תחולת היעד">
