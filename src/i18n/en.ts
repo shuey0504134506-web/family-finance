@@ -58,6 +58,7 @@ export const EN: Record<string, string> = {
   "לדוגמה, אם נכנסו לעסק 8,000 ₪ ויצאו 3,000 ₪, הבית יראה הכנסה של 5,000 ₪. להפרדה מלאה אפשר לבטל את הכללת הנטו בהגדרות תחת ״ייעוד האפליקציה״. שם אפשר גם להעביר פעולות שכבר נרשמו בבית.": "If the business received ₪8,000 and spent ₪3,000, the household shows ₪5,000 in income. To keep them separate, turn off net income inclusion under App purpose in Settings. You can also move transactions already entered at home.",
   "עסק קיים ·": "Existing business ·",
   "שם העסק החדש (לא חובה)": "New business name (optional)",
+  "לנהל בנפרד ולהשאיר את נטו העסק מחוץ להכנסות הבית": "Keep business net income separate from household income",
   "כמה נרצה להוציא בכל חודש? קובעים מסגרת נפרדת לכל מסך. הסכומים חוזרים מדי חודש ואפשר לשנות אותם או לחלק לקטגוריות במסך התקציב. שדה ריק משאיר את המצב הקיים.": "How much do you want to spend each month? Set a limit for each space. Monthly budgets repeat and can be edited or split into categories under Budget. Leave blank to keep current settings.",
   "סכום חודשי": "Monthly amount",
   "לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.": "Confirm your keys before continuing to save them.",

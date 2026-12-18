@@ -96,3 +96,18 @@ background presence, step focus, Escape, Back, Skip All, and completion
 written only after explicit confirmation. This does not reconcile the
 business-exclusion controls or newer in-setup phone pairing, and does not
 verify the signed-out registration screen, device keyboard or installed apps.
+
+### First-run business setup: selective reconciliation
+
+Reconciled the option to leave a new business's net out of household summaries
+with pinned main `8bf13d64c41d7c3dd632a0e2bced552a1ec984fd`. When selected,
+the existing business-creation batch saves the already-supported exclusion flag
+alongside the default categories. The unchecked and other existing creation
+paths retain their behavior. No migration or Firestore rule change.
+
+The main and revised trial loopback fixtures passed at 240/390/1200 px in
+Hebrew and English: skip discards the draft, an explicitly separated business
+stores the flag, another business defaults to inclusion, and the existing
+business stays unchanged. The old trial lacked the option. This checks the
+settings write, not actual summaries after synchronization or installed-app
+behavior. First-run phone setup remains a separate item.

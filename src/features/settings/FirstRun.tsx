@@ -39,6 +39,7 @@ function Setup({finish}:{finish:()=>void}){
   const engines=useEngines();
   const [step,go]=useState(0);
   const [name,rename]=useState('');
+  const [separate,setSeparate]=useState(false);
   const [draft,update]=useState<Record<string,string>>({});
   const [budgets,load]=useState<Budget[]>();
   const [busy,wait]=useState(false);
@@ -62,6 +63,7 @@ function Setup({finish}:{finish:()=>void}){
     return {...s,key,scope,old:budgets?.find(b=>b.id===key)};
   });
   function change(next:number){fail('');go(next);}
+  function clearBusinessDraft(){rename('');setSeparate(false);}
   async function next(){
     if(busy)return;
     fail('');
@@ -71,8 +73,8 @@ function Setup({finish}:{finish:()=>void}){
         if(issue)return fail(issue);
         if(businesses.some(b=>b.name===name.trim()))return fail('כבר קיים עסק בשם הזה.');
         wait(true);
-        await addBusiness(user.uid,name,Math.max(0,...businesses.map(b=>b.sortOrder))+1).saved;
-        rename('');
+        await addBusiness(user.uid,name,Math.max(0,...businesses.map(b=>b.sortOrder))+1,separate).saved;
+        clearBusinessDraft();
       }
       if(step===2){
         const amounts=spaces.filter(s=>draft[s.key]?.trim()).map(s=>({...s,amount:parseShekelsToAgorot(draft[s.key]!)}));
@@ -95,6 +97,10 @@ function Setup({finish}:{finish:()=>void}){
       <div className="setup-tip">לדוגמה, אם נכנסו לעסק 8,000 ₪ ויצאו 3,000 ₪, הבית יראה הכנסה של 5,000 ₪. להפרדה מלאה אפשר לבטל את הכללת הנטו בהגדרות תחת ״ייעוד האפליקציה״. שם אפשר גם להעביר פעולות שכבר נרשמו בבית.</div>
       {businesses.map(b=><strong key={b.id}>עסק קיים · {b.name}</strong>)}
       <label>שם העסק החדש (לא חובה)<input className="input" value={name} maxLength={60} disabled={busy} onChange={e=>rename(e.target.value)}/></label>
+      {name.trim()&&<label className="check-row">
+        <input type="checkbox" disabled={busy} checked={separate} onChange={e=>setSeparate(e.target.checked)}/>
+        לנהל בנפרד ולהשאיר את נטו העסק מחוץ להכנסות הבית
+      </label>}
     </>}
     {step===2&&<>
       <p>כמה נרצה להוציא בכל חודש? קובעים מסגרת נפרדת לכל מסך. הסכומים חוזרים מדי חודש ואפשר לשנות אותם או לחלק לקטגוריות במסך התקציב. שדה ריק משאיר את המצב הקיים.</p>
@@ -109,7 +115,7 @@ function Setup({finish}:{finish:()=>void}){
     {error&&<p role="alert" className="form-error">{error}</p>}
     <div className="setup-nav">
       <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>step===7?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=6?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
-      {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1)rename('');if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
+      {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1)clearBusinessDraft();if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
       {step>0&&step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
     </div>
   </section></dialog>;
