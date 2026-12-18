@@ -1,4 +1,4 @@
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../../src/firebase/config';
 import { failNextAttachmentRead } from './fake-firestore';
 
@@ -45,7 +45,12 @@ async function seed() {
     businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh, privacyAccepted: true,
   });
   const jobs: Array<Promise<void>> = [];
-  await setDoc(doc(db, 'users', uid, 'settings', 'firstRun'), { completed: true });
+  const firstRun = doc(db, 'users', uid, 'settings', 'firstRun');
+  const testFirstRun = new URLSearchParams(location.search).has('first-run-test');
+  await setDoc(firstRun, { completed: !testFirstRun });
+  if (testFirstRun) onSnapshot(firstRun, snapshot => {
+    document.documentElement.dataset.firstRunDone = String(snapshot.data()?.completed === true);
+  });
   const d = Math.min(now.getDate(), 28);
   // משק הבית, החודש
   jobs.push(tx('household', 'income', 0, 1, 12000, en ? 'Salary' : 'משכורת', 'salary', 'משכורת', 'transfer'));

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {doc,setDoc} from 'firebase/firestore';
 import {db} from '../../firebase/config';
 import {onSnapshot} from '../../firebase/cacheFirst';
@@ -27,11 +27,10 @@ export function FirstRun({children,disabled}:{children:ReactNode;disabled:boolea
   useEffect(()=>onSnapshot(doc(db,'users',uid,'settings','firstRun'),snap=>{
     set(snap.data()?.completed===false);
   },()=>set(false)),[uid]);
-  if(!show||disabled)return <>{children}</>;
-  return <Setup key={uid} finish={()=>{
+  return <>{children}{show&&!disabled&&<Setup key={uid} finish={()=>{
     set(false);
     void setDoc(doc(db,'users',uid,'settings','firstRun'),{completed:true}).catch(()=>reportFailure('לא הצלחנו לשמור את סיום ההדרכה.'));
-  }}/>;
+  }}/>}</>;
 }
 
 function Setup({finish}:{finish:()=>void}){
@@ -46,7 +45,17 @@ function Setup({finish}:{finish:()=>void}){
   const [error,fail]=useState('');
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>subscribeBudgets(user.uid,load,()=>fail('לא ניתן לקרוא את התקציבים. אפשר לדלג.')),[user.uid]);
-  useEffect(()=>{heading.current?.focus();window.scrollTo(0,0);},[step]);
+  const dialog=useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const modal=dialog.current;
+    if(!modal)return;
+    modal.showModal();
+    return ()=>modal.close();
+  },[]);
+  useLayoutEffect(()=>{
+    dialog.current?.scrollTo(0,0);
+    heading.current?.focus({preventScroll:true});
+  },[step]);
   const spaces=[{id:'',name:householdName},...businesses].map(s=>{
     const scope=s.id?'business' as const:'household' as const;
     const key=overallBudgetId(scope,s.id);
@@ -76,9 +85,9 @@ function Setup({finish}:{finish:()=>void}){
     }catch{fail('לא ניתן לסיים את השמירה. בדקו את החיבור ואת הנתונים לפני ניסיון נוסף.');}
     finally{wait(false);}
   }
-  return <main className="first-run"><section className="stack">
+  return <dialog ref={dialog} className="first-run" aria-labelledby="setup-step" onCancel={event=>event.preventDefault()}><section className="stack">
     {step>0&&step<7&&<><small>הגדרת החשבון · {step} מתוך 6</small><progress value={step} max={6}/></>}
-    <h1 tabIndex={-1} ref={heading}>{steps[step]}</h1>
+    <h1 id="setup-step" tabIndex={-1} ref={heading}>{steps[step]}</h1>
     {step===0&&<><p>נשמח לעבור איתך על כמה הגדרות שיעזרו לך להתחיל. אפשר לדלג על כל שלב ולחזור אליו אחר כך דרך ההגדרות או מסך התקציב.</p>
     <div className="setup-tip">נתחיל בבית ובעסק, נגדיר תקציב ונכיר את מנועי ה־AI ואת הקו הטלפוני. בסוף נבחר רקע ואופן נעילה.</div></>}
     {step===1&&<>
@@ -103,5 +112,5 @@ function Setup({finish}:{finish:()=>void}){
       {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1)rename('');if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
       {step>0&&step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
     </div>
-  </section></main>;
+  </section></dialog>;
 }

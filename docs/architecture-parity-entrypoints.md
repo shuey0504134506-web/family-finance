@@ -81,3 +81,18 @@ subscription without a goal. This covers month and scope at the screen
 boundary, not the onboarding writes, end-to-end subscriptions, actual
 keyboard/viewport rendering or installed Android/Windows. The new main
 budget layout and category-management link remain separate parity items.
+
+### First-run overlay: trial reconciliation
+
+Aligned the first-run shell with main `8bf13d64c41d7c3dd632a0e2bced552a1ec984fd`:
+the app stays mounted behind a native dialog, the step heading receives
+focus, and Escape does not implicitly dismiss the first-run workflow.
+Completion keeps the existing account-scoped document and write path.
+
+The loopback-only synthetic help fixture checks both languages at 240, 390,
+and 1200 px using `tools/reliability/first_run_parity.py`. The old trial
+failed the modal check. Pinned main and the reconciled trial passed
+background presence, step focus, Escape, Back, Skip All, and completion
+written only after explicit confirmation. This does not reconcile the
+business-exclusion controls or newer in-setup phone pairing, and does not
+verify the signed-out registration screen, device keyboard or installed apps.
