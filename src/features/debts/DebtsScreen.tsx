@@ -29,7 +29,7 @@ import { useCustomMethods } from '../../hooks/useCustomMethods';
 import { useDebts } from '../../hooks/useDebts';
 import { useHiddenDebtCategories } from '../../hooks/useHiddenDebtCategories';
 import { saveCustomMethods } from '../../services/paymentMethodsService';
-import { saveHiddenDebtCategories } from '../../services/debtCategoriesService';
+import { setDebtHidden } from '../../services/debtCategoriesService';
 import { deleteDebt, saveDebt } from '../../services/debtService';
 import { newId } from '../../services/ids';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -402,12 +402,13 @@ function DebtForm({
   const [errors, setErrors] = useState<ReturnType<typeof validateDebt>>({});
 
   const { reportFailure } = useSyncNotice();
-  const hiddenCategories = useHiddenDebtCategories(user.uid);
+  const { key: spaceKey } = useSpace();
+  const { hidden: hiddenCategories, added } = useHiddenDebtCategories(user.uid, spaceKey);
   const [managing, setManaging] = useState<string | null>(null);
   const categories = useMemo(() => {
-    const base = debtCategories(debts, hiddenCategories, initial?.category);
+    const base = debtCategories([...debts, ...added.map((category) => ({ category }))], hiddenCategories, initial?.category);
     return [...base, ...extraCategories.filter((c) => !base.includes(c))];
-  }, [debts, hiddenCategories, initial?.category, extraCategories]);
+  }, [debts, hiddenCategories, added, initial?.category, extraCategories]);
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
   const choice = parseChoiceKey(payment);
   const methods = useMemo(() => choicesFor('expense', custom.expense, choice), [custom.expense, choice]);
@@ -476,7 +477,7 @@ function DebtForm({
     }
     // קטגוריה שהוסרה והוזנה שוב בשמה: חוזרת לרשימה
     if (hiddenCategories.includes(chosenCategory)) {
-      saveHiddenDebtCategories(user.uid, hiddenCategories.filter((h) => h !== chosenCategory)).catch(failCategory);
+      setDebtHidden(user.uid, spaceKey, chosenCategory, false).catch(failCategory);
     }
     const now = Date.now();
     // שדות חדשים מושמטים כשהם ברירת מחדל, כדי שכללי Firestore ישנים לא ידחו את השמירה.
@@ -573,7 +574,7 @@ function DebtForm({
             deleteText="להסיר את הקטגוריה מהרשימה? חובות שכבר נרשמו בה נשארים איתה. כדי להחזיר אותה, מוסיפים קטגוריה באותו שם."
             onDelete={() => {
               if (category === managing) setCategory('');
-              saveHiddenDebtCategories(user.uid, [...hiddenCategories.filter((h) => h !== managing), managing]).catch(failCategory);
+              setDebtHidden(user.uid, spaceKey, managing, true).catch(failCategory);
             }}
           />
         )}

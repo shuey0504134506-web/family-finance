@@ -1,31 +1,26 @@
-import { doc, setDoc, type Unsubscribe } from 'firebase/firestore';
+import { doc, runTransaction, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
-import { MAX_HIDDEN_DEBT_CATEGORIES } from '../domain/debt';
-
-/** קטגוריות חובות שהמשתמש הסיר מהרשימה. חובות קיימים נשארים עם הקטגוריה שלהם. מסמך אחד לכל המכשירים. */
-const clean = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value
-        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0 && x.length <= 60)
-        .slice(0, MAX_HIDDEN_DEBT_CATEGORIES)
-    : [];
+import { isDebtCatalog, updateDebtCategoryVisibility, type DebtCatalogEntry } from '../domain/debtCategoryCatalog';
 
 export function subscribeHiddenDebtCategories(
   uid: string,
-  onChange: (hidden: string[]) => void,
+  onChange: (entries: DebtCatalogEntry[]) => void,
   onError: (error: Error) => void,
 ): Unsubscribe {
-  return onSnapshot(
-    doc(db, 'users', uid, 'settings', 'debtCategories'),
-    (snapshot) => onChange(clean((snapshot.data() as { hidden?: unknown } | undefined)?.hidden)),
-    onError,
-  );
+  return onSnapshot(doc(db, 'users', uid, 'settings', 'debtCategories'), (snapshot) => {
+    const entries = snapshot.data()?.hidden ?? [];
+    if (isDebtCatalog(entries)) onChange(entries);
+    else onError(Error('Invalid debt category catalog'));
+  }, onError);
 }
 
-export function saveHiddenDebtCategories(uid: string, hidden: readonly string[]): Promise<void> {
-  return setDoc(doc(db, 'users', uid, 'settings', 'debtCategories'), {
-    hidden: hidden.slice(0, MAX_HIDDEN_DEBT_CATEGORIES),
-    updatedAt: Date.now(),
+export function setDebtHidden(uid: string, space: string, name: string, hide: boolean): Promise<void> {
+  const ref = doc(db, 'users', uid, 'settings', 'debtCategories');
+  // Read the latest catalog before replacing it; a cached whole-document write can erase other spaces.
+  return runTransaction(db, async (transaction) => {
+    const entries = (await transaction.get(ref)).data()?.hidden ?? [];
+    if (!isDebtCatalog(entries)) throw Error('Invalid debt category catalog');
+    transaction.set(ref, { hidden: updateDebtCategoryVisibility(entries, space, name, hide), updatedAt: Date.now() });
   });
 }

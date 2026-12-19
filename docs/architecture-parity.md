@@ -316,3 +316,15 @@ direction and history behavior. The isolated stylesheet test
 `tools/reliability/ai_scrollbar_parity.py` uses a synthetic conversation, wide
 table and visible scrollbar in Chromium at 390, 699, 700 and 1200px in both
 directions. It does not test sending a message or an installed Windows app.
+
+## Scoped debt category preferences
+
+The debt form and backup restore now share a single legacy/scoped catalog
+validator. A scoped edit reads the latest catalog in a transaction; another
+space's preferences and the fallback for spaces without a scoped entry are
+retained. Mock-store regressions exercise actual export, preview, restore,
+and later edit entry points. They also verify invalid settings are not written
+and an unavailable transaction does not fall back to a stale full write.
+As on main, cloud preference edits require an online transaction; cached reads
+remain separate. The Windows source adapter runs local transactions, but
+installed Windows/Android and real backup-file restore are not covered here.
