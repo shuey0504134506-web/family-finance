@@ -5,16 +5,43 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
 import { installerMetadata, updateRequest } from './updateIntegrity';
 
 /**
  * תהליך ראשי: חלון אחד, וקבצי נתונים בתיקיית המשתמש בלבד.
- * הרנדרר מבודד (contextIsolation, sandbox) ומקבל גישה רק ל-4 פעולות קבצים בשמות בטוחים.
+ * הרנדרר מבודד ורק המסמך הראשי של האפליקציה יכול לבקש פעולות מקומיות.
  */
 // Follow the system language until the user explicitly selects an interface language.
 
 const dataDir = (): string => path.join(app.getPath('userData'), 'data');
 const SAFE = /^[A-Za-z0-9_.-]{1,120}$/;
+
+const appDocument = path.join(__dirname, '..', 'dist', 'index.html');
+let appContents: Electron.WebContents | undefined;
+
+function isAppFrame(event: Pick<Electron.IpcMainInvokeEvent, 'sender' | 'senderFrame'>): boolean {
+  const { sender, senderFrame } = event;
+  if (!appContents || sender !== appContents || !senderFrame || senderFrame.detached ||
+      senderFrame.frameTreeNodeId !== sender.mainFrame.frameTreeNodeId) return false;
+  try {
+    const url = new URL(senderFrame.url);
+    // HashRouter can change the fragment without changing the local document.
+    return !url.search && fileURLToPath(url) === appDocument;
+  } catch {
+    return false;
+  }
+}
+
+function handleAppRequest(
+  channel: string,
+  handle: (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    if (!isAppFrame(event)) throw new Error('untrusted-app-frame');
+    return handle(event, ...args);
+  });
+}
 
 function resolveSafe(name: unknown): string {
   if (typeof name !== 'string' || !SAFE.test(name) || name.startsWith('.')) throw new Error('bad-name');
@@ -35,7 +62,7 @@ export async function atomicWrite(file: string, text: string): Promise<void> {
   await fs.rename(tmp, file);
 }
 
-ipcMain.handle('store:read', async (_e, name: unknown) => {
+handleAppRequest('store:read', async (_e, name: unknown) => {
   try {
     return await fs.readFile(resolveSafe(name), 'utf8');
   } catch (e) {
@@ -43,14 +70,14 @@ ipcMain.handle('store:read', async (_e, name: unknown) => {
     throw e;
   }
 });
-ipcMain.handle('store:write', (_e, name: unknown, text: unknown) => {
+handleAppRequest('store:write', (_e, name: unknown, text: unknown) => {
   if (typeof text !== 'string' || text.length > 200_000_000) throw new Error('bad-data');
   return atomicWrite(resolveSafe(name), text);
 });
-ipcMain.handle('store:remove', async (_e, name: unknown) => {
+handleAppRequest('store:remove', async (_e, name: unknown) => {
   await fs.rm(resolveSafe(name), { force: true });
 });
-ipcMain.handle('store:where', () => dataDir());
+handleAppRequest('store:where', () => dataDir());
 
 const MIME_EXT: Record<string, string[]> = {
   'image/*': ['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'],
@@ -61,7 +88,7 @@ const MIME_EXT: Record<string, string[]> = {
 const MAX_PICK = 60 * 1024 * 1024;
 
 /** בחירת קבצים בחלון מובנה של המערכת. מחליף את חלון הבחירה של הדפדפן, שבחלק מהמחשבים לא נפתח. */
-ipcMain.handle('files:pick', async (e, accept: unknown, multiple: unknown, language: unknown) => {
+handleAppRequest('files:pick', async (e, accept: unknown, multiple: unknown, language: unknown) => {
   const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
   const tokens = typeof accept === 'string' ? accept.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean) : [];
   const exts = [...new Set(tokens.flatMap((t) => (t.startsWith('.') ? [t.slice(1)] : MIME_EXT[t] ?? [])))].filter((x) => /^[a-z0-9]{1,8}$/.test(x));
@@ -87,9 +114,9 @@ ipcMain.handle('files:pick', async (e, accept: unknown, multiple: unknown, langu
  * עדכון התוכנה מתוך התוכנה: מוריד את קובץ ההתקנה מגרסאות המאגר (כתובת מאושרת בלבד), פותח אותו ונסגר,
  * כדי שההתקנה תוכל להחליף את הקבצים. הנתונים נשמרים בתיקיית המשתמש ולא נפגעים.
  */
-ipcMain.handle('update:version', () => app.getVersion());
+handleAppRequest('update:version', () => app.getVersion());
 let updateInProgress = false;
-ipcMain.handle('update:install', async (_e, url: unknown) => {
+handleAppRequest('update:install', async (_e, url: unknown) => {
   if (updateInProgress) throw new Error('update-in-progress');
   const request = updateRequest(url, app.getVersion());
   updateInProgress = true;
@@ -154,18 +181,24 @@ function createWindow(): void {
       spellcheck: false,
     },
   });
+  const contents = win.webContents;
+  appContents = contents;
   let closeApproved = false;
   let closePending = false;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let closeRequest = 0;
   const closeResponse = (event: Electron.IpcMainEvent, request: unknown, saved: unknown) => {
-    if (event.sender !== win.webContents || !closePending || request !== closeRequest) return;
+    if (!closePending || request !== closeRequest || event.sender !== contents || !isAppFrame(event)) return;
     clearTimeout(closeTimer);
     closePending = false;
     if (saved === true) { closeApproved = true; win.close(); }
   };
   ipcMain.on('store:close-response', closeResponse);
-  win.on('closed', () => { clearTimeout(closeTimer); ipcMain.removeListener('store:close-response', closeResponse); });
+  win.on('closed', () => {
+    if (appContents === contents) appContents = undefined;
+    clearTimeout(closeTimer);
+    ipcMain.removeListener('store:close-response', closeResponse);
+  });
   win.on('close', (event) => {
     if (closeApproved) return;
     event.preventDefault();
@@ -186,7 +219,7 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('file://')) e.preventDefault();
   });
-  void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  void win.loadFile(appDocument);
 }
 
 if (!app.requestSingleInstanceLock()) {

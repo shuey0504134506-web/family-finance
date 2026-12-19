@@ -255,3 +255,29 @@ checks legacy salt lookup, the newest three copies per account, rollback on an
 aborted duplicate-key append, availability after reload and account-scoped reads.
 The fixture stores opaque synthetic envelopes; it does not test cryptography.
 Filesystem downloads and clean installed-device restore remain separate checks.
+
+## Windows local-process boundary
+
+The experiment checks the sender once at the Windows IPC entry point for file
+storage, the file picker, and updates. These calls and close-with-save
+acknowledgements require the active window, its top frame and the packaged
+app document. A route fragment still belongs to the app document. The existing
+preload API, file names and contents, installer verification and navigation
+rules did not change.
+
+The regular route/storage/picker/close flow passed before and after against a
+mocked Electron host with temporary synthetic files. It also covers the
+existing updater entry point using a failed mock metadata response, with no
+installation. The new boundary test checks that unrelated frame metadata
+does not pass the guard. Installed and portable Windows startup, close,
+offline reopen and an in-place upgrade remain separate acceptance checks.
+
+## Move existing household transactions to a business
+
+The move UI and shared move service were retained. The same synthetic store
+tests passed on pinned main and experiment for selection, receipt retention
+by transaction ID, household totals when business net is excluded, and
+interruption before a second chunk commits (90 moved, one remaining). This
+covers service logic and totals, not the actual dialog's confirmation or
+cancel controls, a live account, rules deployment, or the native Windows
+local move adapter.
