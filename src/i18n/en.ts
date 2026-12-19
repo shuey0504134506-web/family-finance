@@ -923,6 +923,7 @@ export const EN: Record<string, string> = {
   "לחודש הקודם": "Previous month",
   "תפריט": "Menu",
   "חיפוש": "Search",
+  "הכסף שלכם השליטה שלכם": "Your money, your control",
   "חזרה לחודש הנוכחי": "Back to current month",
   "משהו השתבש": "Something went wrong",
   "הנתונים שלך שמורים. אפשר לטעון את האפליקציה מחדש.": "Your data is safe. You can reload the app.",

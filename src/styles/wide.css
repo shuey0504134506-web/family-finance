@@ -1,13 +1,38 @@
 /* מעטפת מסך רחב: תפריט צד ופריסה רחבה. משותף לתוכנת המחשב ולאתר במחשב. המסכים עצמם לא משתנים. */
 
 /* ---------- מעטפת ---------- */
-.desktop-shell { display: grid; grid-template-columns: 288px minmax(0, 1fr); min-height: 100vh; }
-.side {
-  position: sticky; top: 0; height: 100vh; overflow-y: auto;
-  background: rgba(255, 255, 255, 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-inline-end: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 18px; padding: 22px 16px;
+.desktop-shell {
+  --wide-header-row: 56px;
+  --wide-header-bg: linear-gradient(105deg, rgba(226, 237, 223, .91), rgba(250, 247, 239, .91) 48%, rgba(244, 235, 240, .91));
+  --wide-header-height: calc(var(--safe-top) + var(--wide-header-row) + var(--wide-header-extra));
+  --wide-header-extra: 0px;
+  display: grid; grid-template-columns: 288px minmax(0, 1fr); min-height: 100vh;
 }
-.side-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; color: var(--navy); padding-inline: 8px; }
+.desktop-shell:has(.desktop-content .app-header > .back-to-current) {
+  --wide-header-extra: 50px;
+}
+.desktop-content .app-header > .back-to-current { min-height: var(--wide-header-extra); }
+.desktop-content .app-header :is(.header-row, .screen-header-row) { min-height: var(--wide-header-row); }
+.desktop-content .app-header,
+.desktop-shell > .side-brand {
+  background: var(--wide-header-bg) left center / 100vw 100%;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.desktop-content .app-header :is(.month-label, .screen-title),
+.desktop-shell > .side-brand {
+  color: var(--navy);
+  font-size: var(--panel-title-size);
+  font-weight: var(--panel-title-weight);
+}
+.side {
+  grid-area: 1 / 1;
+  position: sticky; top: var(--wide-header-height);
+  height: calc(100vh - var(--wide-header-height)); overflow-y: auto;
+  background: rgba(255, 255, 255, 0.55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-inline-end: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 18px; padding: 18px 16px;
+}
+.side-brand { display: flex; align-items: center; gap: 10px; }
 .side-spaces { display: flex; flex-direction: column; gap: 6px; }
 .side-space {
   display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: var(--radius-sm);
@@ -39,11 +64,13 @@
 .sync-adopt { display: flex; flex-direction: column; gap: 6px; }
 
 /* ---------- תוכן רחב ---------- */
-.desktop-content { min-width: 0; }
+.desktop-content { grid-area: 1 / 2; min-width: 0; }
 .desktop-content .app-shell { min-height: 100vh; }
 .desktop-content .content { max-width: none; padding: 28px 40px 48px; }
-.desktop-content .scope-tabs,
-.desktop-content .app-header button[aria-label="תפריט"] { display: none; }
+.desktop-content .scope-tabs { display: none; }
+.desktop-content .app-header .header-row {
+  grid-template-columns: minmax(max-content, 1fr) max-content 1fr;
+}
 
 /* מסך הבית: פריסה דו-טורית במקום עמודה אחת */
 .desktop-content .home-clean .content {
@@ -75,14 +102,54 @@
 }
 
 /* סרגל הצד: הכותרת עם הלוגו נשארת קבועה בגלילה, וסרגל הגלילה בצד ימין */
-.side { direction: ltr; padding-top: 0; scrollbar-width: thin; }
+.side { direction: ltr; scrollbar-width: thin; }
 .side > * { direction: ltr; }
 :root[dir='rtl'] .side > * { direction: rtl; }
-.side > .side-brand {
-  position: sticky; top: 0; z-index: 3; margin-inline: -16px; padding: 22px 24px 12px;
-  background: rgba(252, 250, 245, 0.96); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+.desktop-shell > .side-brand {
+  grid-area: 1 / 1;
+  position: sticky; top: 0; align-self: start; z-index: 31;
+  height: var(--wide-header-height);
+  padding: var(--safe-top) 12px var(--wide-header-extra);
+  background-position: right center;
+}
+:root[dir='ltr'] .desktop-shell > .side-brand { background-position: left center; }
+:root[dir='ltr'] .desktop-content .app-header { background-position: right center; }
+.brand-copy { display: flex; flex-direction: column; line-height: 1.25; }
+.side-brand img { flex: none; }
+@media (max-width: 1100px) {
+  .brand-copy { font-size: 1rem; }
+}
+.brand-tagline { color: #08796e; font-size: .8125rem; font-weight: 600; }
+.desktop-content .header-row .icon-btn {
+  border: 0; box-shadow: none; background: transparent; color: var(--navy);
+}
+.desktop-content .header-row .month-nav .icon-btn { color: #08796e; }
+.desktop-content .header-row .icon-btn:is(:hover, :active) { background: rgba(9, 107, 95, .09); }
+
+@media (min-width: 1200px) {
+  .desktop-content .app-header .header-row::before {
+    content: "";
+    position: absolute;
+    inset: var(--safe-top) 4% auto auto;
+    width: 30%;
+    height: var(--wide-header-row);
+    background: url('../assets/mountains-wide.jpg') center 43% / cover no-repeat;
+    mask-image: linear-gradient(90deg, transparent, black 50%, transparent);
+    opacity: .08;
+    pointer-events: none;
+  }
 }
 
+/* רק לצד בורר החודש יש מקום להמשך הסיסמה מעבר לרוחב התפריט. */
+@media (min-width: 1200px) {
+  :root[dir='rtl'] .desktop-shell:has(.app-header .header-row .month-nav) .brand-copy {
+    flex-direction: row; align-items: baseline; white-space: nowrap;
+  }
+  .brand-tagline { font-size: .9375rem; }
+  :root[dir='rtl'] .desktop-shell:has(.app-header .header-row .month-nav) .brand-tagline::before {
+    content: " - "; white-space: pre; color: var(--navy);
+  }
+}
 
 /* הדגמות מצולמות בעזרה: מסך מחשב רחב במקום טלפון */
 .walk-phone.walk-wide { width: min(100%, 760px); border-radius: 12px; }

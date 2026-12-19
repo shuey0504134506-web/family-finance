@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { WideLayoutContext } from '../features/shell/WideLayoutContext';
 import { InstallOfferButton } from '../features/install/InstallOffers';
 import { NotificationBell } from "../features/notifications/Notifications";
 import { useNavigate } from 'react-router-dom';
@@ -17,11 +19,24 @@ import { ChevronLeft, ChevronRight, GearIcon, MenuIcon, SearchIcon } from './ico
  */
 export function AppHeader() {
   const navigate = useNavigate();
+  const wide = useContext(WideLayoutContext);
   const current = useOptionalSpace();
   const { defaultSpace } = useSpaces();
   // התפריט שייך למרחב שבו נמצאים. במסך בלי מרחב (סיכומים, חיפוש) משתמשים בברירת המחדל.
   const spaceKey = (current ?? defaultSpace).key;
   const { selected, status, goPrevious, goNext, backToCurrent } = useMonth();
+
+  const searchButton = (
+    <button
+      type="button"
+      className="icon-btn"
+      aria-label="חיפוש"
+      data-header-search
+      onClick={() => navigate('/search')}
+    >
+      <SearchIcon />
+    </button>
+  );
 
   return (
     <header className="app-header">
@@ -37,6 +52,7 @@ export function AppHeader() {
           </button>
           <NotificationBell />
           <InstallOfferButton header />
+          {wide && searchButton}
         </div>
 
         <div className="month-nav">
@@ -51,25 +67,19 @@ export function AppHeader() {
           </button>
         </div>
 
-        <div className="header-side header-side-end">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="תפריט"
-            onClick={() => navigate(`/${spaceKey}/menu`)}
-          >
-            <MenuIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="חיפוש"
-            data-header-search
-            onClick={() => navigate('/search')}
-          >
-            <SearchIcon />
-          </button>
-        </div>
+        {!wide && (
+          <div className="header-side header-side-end">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="תפריט"
+              onClick={() => navigate(`/${spaceKey}/menu`)}
+            >
+              <MenuIcon />
+            </button>
+            {searchButton}
+          </div>
+        )}
       </div>
 
       {status !== 'current' && (

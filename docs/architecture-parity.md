@@ -281,3 +281,21 @@ interruption before a second chunk commits (90 moved, one remaining). This
 covers service logic and totals, not the actual dialog's confirmation or
 cancel controls, a live account, rules deployment, or the native Windows
 local move adapter.
+
+## Home header on narrow and wide screens
+
+The current main arrangement is represented in the trial header: Search joins
+the left Settings/Notifications/eligible Download group at 1000px, and at
+smaller widths Search stays with the compact menu. The original logo, tagline
+and wide design are preserved, including the 1200px layout rule. Month
+navigation and direct return to the current month keep their existing state
+and routes. The sidebar's category-management entry and active-tab styling
+are not part of this slice.
+
+`tools/reliability/wide_header_parity.py` checks the isolated help fixture in
+Chromium at 240, 999, 1000, 1199 and 1200px in Hebrew and English, plus a
+desktop bridge stub at 1200px in both languages. It checks grouping, branding,
+month navigation, Search routing and whether Download belongs in the header.
+The stub does not exercise the installed renderer, a download or a device.
+At 240px, the fixture uses the keyboard for the month arrow and menu; the
+existing overlap at that width can intercept pointer clicks on main.
