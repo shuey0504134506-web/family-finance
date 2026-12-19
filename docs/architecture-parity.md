@@ -293,9 +293,16 @@ and routes. The sidebar's category-management entry and active-tab styling
 are not part of this slice.
 
 `tools/reliability/wide_header_parity.py` checks the isolated help fixture in
-Chromium at 240, 999, 1000, 1199 and 1200px in Hebrew and English, plus a
-desktop bridge stub at 1200px in both languages. It checks grouping, branding,
-month navigation, Search routing and whether Download belongs in the header.
-The stub does not exercise the installed renderer, a download or a device.
-At 240px, the fixture uses the keyboard for the month arrow and menu; the
-existing overlap at that width can intercept pointer clicks on main.
+Chromium at 240, 320, 321, 390, 999, 1000, 1199 and 1200px in Hebrew and
+English, plus a desktop bridge stub at 1200px in both languages. It checks
+grouping, branding, month navigation, Search routing and whether Download
+belongs in the header. It does not exercise an installed renderer, a download
+or a device.
+
+The prior 240px arrangement could let menu or notification controls receive
+taps meant for a month arrow, or vice versa. The trial gives the full month
+selector its own row at up to 20rem (320px at the default font size) without
+dropping controls or changing route and month state. The fixture checks hit
+targets, taps both arrows, returns to the current month and opens Search
+through the existing compact menu. The mobile result is touch emulation, not
+physical QIN acceptance.

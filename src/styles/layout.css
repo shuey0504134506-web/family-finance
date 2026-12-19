@@ -387,6 +387,18 @@
   }
 }
 
+/* Keep the full month label and touch targets on very narrow screens. */
+@media (max-width: 20rem) {
+  .header-row:has(.header-side-end) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'actions menu' 'month month';
+    padding-block: 2px;
+  }
+  .header-row:has(.header-side-end) .header-side-start { grid-area: actions; }
+  .header-row .header-side-end { grid-area: menu; }
+  .header-row:has(.header-side-end) .month-nav { grid-area: month; }
+}
+
 /* אנגלית: "הקודם" משמאל ו"הבא" מימין (בעברית "הבא" משמאל). החצים כבר מתהפכים ב-.chev */
 html[dir='ltr'] .month-nav {
   flex-direction: row-reverse;
