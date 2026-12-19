@@ -1,3 +1,4 @@
+import { ActionMethod } from './ActionMethod';
 import {sessionPayload,useSessionProviders} from '../../services/sessionAi';
 import {useEngines} from '../settings/AiEngines';
 import {PhoneExpense} from './PhoneExpense';
@@ -323,12 +324,10 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
     <ScreenHeader titleId="ai-action-title" titleRef={stageTitle} onBack={close} backDisabled={busy||saving||listening}
       title={phoneMode ? 'רישום פעולות בטלפון' : showPermissions ? 'הרשאות ליצירת פעולות' : reviewing ? 'בדיקת הפעולות לפני שמירה' : 'הוספת פעולות באמצעות AI'} />
     <ScrollArea ref={scroll} className={inline?'content ai-action-page-content':'ai-action-scroll'}>
-    <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'}>
-    {!reviewing&&<div role="group" aria-label="הוספת פעולות באמצעות AI" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 8rem),1fr))',gap:'0.5rem'}}>
-      <button type="button" aria-pressed={!phoneMode} className={phoneMode?'btn btn-secondary':'btn btn-primary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(false)}>באמצעות האפליקציה</button>
-      <button type="button" aria-pressed={phoneMode} className={phoneMode?'btn btn-primary':'btn btn-secondary'} disabled={busy||saving||listening} onClick={()=>setPhoneMode(true)}>באמצעות הטלפון</button>
-    </div>}
-    {phoneMode?(groq?<PhoneExpense key={uid} uid={uid}/>:<p>לחיבור הקו יש להוסיף מפתח Groq בהגדרות מנועי AI.</p>):<>
+    {!reviewing && <ActionMethod phone={phoneMode} voice={!!voice} phoneReady={!!groq}
+      disabled={busy || saving || listening} onChange={setPhoneMode} />}
+    <div className={inline?'card stack ai-action-entry':'stack ai-action-entry'} hidden={phoneMode && !groq}>
+    {phoneMode ? (groq && <PhoneExpense key={uid} uid={uid} />) : <>
     {showPermissions ? <div className="stack">
       <p className="muted">הבחירה נשמרת לחשבון הזה במכשיר. אפשר לשנות אותה דרך כפתור ההרשאות.</p>
       <label className="check-row"><input type="checkbox" checked={permissionDraft.text} onChange={e=>setPermissionDraft({...permissionDraft,text:e.target.checked})}/> {tr('אני מסכים לשלוח את התיאור, הקטגוריות וצורות התשלום לספקי AI שהוגדרו')}</label>

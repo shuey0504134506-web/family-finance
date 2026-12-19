@@ -328,3 +328,15 @@ and an unavailable transaction does not fall back to a stale full write.
 As on main, cloud preference edits require an online transaction; cached reads
 remain separate. The Windows source adapter runs local transactions, but
 installed Windows/Android and real backup-file restore are not covered here.
+
+## AI action method selector
+
+The action page shows the existing app and phone choices with instructions for
+the current mode. The copy is translated, hides the dictation hint when voice
+is unavailable, and keeps the follow-up instructions out of the trial's
+unavailable phone path. No changes were made to the phone eligibility check,
+phone service, permission state, submission, or confirmation flow. Main's
+expanded phone pairing, signup, and per-line business access are separate.
+The isolated selector was also exercised with keyboard and touch in Chromium
+at 240, 390, and 1200px in Hebrew and English, with the trial phone path both
+available and unavailable. Those checks did not mount the phone service.
