@@ -243,7 +243,14 @@
   :root[dir='rtl'] .ai-chat-layout .ai-history-panel, :root[dir='rtl'] .ai-chat-layout .ai-history-panel.is-open { order: 1; }
   .ai-chat-top, .ai-history-close, .ai-history-backdrop { display: none; }
   .ai-chat-shell .ai-chat-page { padding-top: 20px; }
-  .ai-chat-scroll { padding-top: 0; }
+  /* Place the scrollbar at the outer right edge, clear of the left history pane. */
+  .ai-chat-scroll {
+    direction: ltr;
+    margin-right: calc(-1 * clamp(10px, 3vw, 28px));
+    padding: 0 clamp(10px, 3vw, 28px) 0 0;
+    scrollbar-gutter: stable;
+  }
+  :root[dir='rtl'] .ai-chat-scroll > * { direction: rtl; }
 }
 
 /* Model output is rendered as safe React text/semantic markup, never HTML. */

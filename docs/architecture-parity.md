@@ -306,3 +306,13 @@ dropping controls or changing route and month state. The fixture checks hit
 targets, taps both arrows, returns to the current month and opens Search
 through the existing compact menu. The mobile result is touch emulation, not
 physical QIN acceptance.
+
+## AI review scrollbar
+
+The wide AI review conversation places its scrollbar on the right while the
+Hebrew thread and its tables remain RTL. The left history panel and composer
+stay still while the conversation scrolls. The narrow layout keeps its prior
+direction and history behavior. The isolated stylesheet test
+`tools/reliability/ai_scrollbar_parity.py` uses a synthetic conversation, wide
+table and visible scrollbar in Chromium at 390, 699, 700 and 1200px in both
+directions. It does not test sending a message or an installed Windows app.
