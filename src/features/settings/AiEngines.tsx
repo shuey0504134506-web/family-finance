@@ -7,6 +7,7 @@ import {onSnapshot} from '../../firebase/cacheFirst';
 import {describeAiError} from '../../services/aiService';
 import {isLocalAccount} from '../../services/localAccount';
 import {useReadyAuth} from '../auth/AuthContext';
+import {saveAiKeyBatches} from './aiKeyBatches';
 
 const engines=[
   ['google','Google Gemini','https://aistudio.google.com/apikey'],
@@ -31,7 +32,14 @@ export function useEngines(){
   return state?.uid===uid?state.status:undefined;
 }
 
-export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
+type EngineProps={onBusy?:(busy:boolean)=>void};
+
+export function AiEngines(props:EngineProps){
+  const {user}=useReadyAuth();
+  return <EngineFields key={user.uid} {...props}/>;
+}
+
+function EngineFields({onBusy}:EngineProps){
   const {user}=useReadyAuth();
   const status=useEngines();
   const temporaryProviders=useSessionProviders(user.uid);
@@ -58,15 +66,28 @@ export function AiEngines({onBusy}:{onBusy?:(busy:boolean)=>void}){
   const keys=Object.fromEntries(Object.entries(patch).filter(([,v])=>v===null||v.trim()).map(([k,v])=>[k,v?.trim()??null]));
   async function save(){
     if(busy||!status||persistent===undefined||auth.currentUser?.uid!==user.uid)return;
-    wait(true);onBusy?.(true);fail('');
+    wait(true);onBusy?.(true);fail('');done('');
     try{
       const call=httpsCallable<unknown,Status>(getFunctions(app,'europe-west1'),'saveAiKeys');
-      const next=mergeSessionKeys(user.uid,keys);
-      const {data}=persistent?await call({uid:user.uid,revision,keys}):await call({uid:user.uid,temporary:true,keys});
-      if(auth.currentUser?.uid!==user.uid)return;
-      setSessionKeys(user.uid,persistent?{}:next);
-      set({});start(undefined);
-      done((persistent?data.providers.length:Object.keys(next).length)?'מנועי AI הוגדרו בהצלחה. מעכשיו אפשר לשאול שאלות בסקירת AI ולהוסיף פעולות באמצעות AI.':'כל המפתחות הוסרו. מנועי AI כבויים.');
+      const isCurrent=()=>auth.currentUser?.uid===user.uid;
+      const result=await saveAiKeyBatches(keys,revision??status.revision,isCurrent,async (batch,current)=>{
+        const next=mergeSessionKeys(user.uid,batch);
+        const {data}=persistent?await call({uid:user.uid,revision:current,keys:batch}):
+          await call({uid:user.uid,temporary:true,keys:batch});
+        if(isCurrent())setSessionKeys(user.uid,persistent?{}:next);
+        return {revision:data.revision,enabled:(persistent?data.providers.length:Object.keys(next).length)>0};
+      });
+      if(!result||!isCurrent())return;
+      set(result.pending);
+      start(result.failure?(result.saved?.revision??revision??status.revision):undefined);
+      if(result.failure){
+        fail(describeAiError(result.failure.cause));
+        if(result.saved)done(persistent?'חלק מהשינויים נשמרו. השלימו את השדות שנותרו או נקו אותם כדי להמשיך.':
+          'חלק מהשינויים הופעלו זמנית. בדקו את השדות שנותרו.');
+      }else if(result.saved){
+        done(result.saved.enabled?'מנועי AI הוגדרו בהצלחה. מעכשיו אפשר לשאול שאלות בסקירת AI ולהוסיף פעולות באמצעות AI.':
+          'כל המפתחות הוסרו. מנועי AI כבויים.');
+      }
     }catch(e){fail(describeAiError(e));}
     finally{wait(false);onBusy?.(false);}
   }

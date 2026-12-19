@@ -1,5 +1,7 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "חלק מהשינויים נשמרו. השלימו את השדות שנותרו או נקו אותם כדי להמשיך.": "Some changes were saved. Complete or clear the remaining fields to continue.",
+  "חלק מהשינויים הופעלו זמנית. בדקו את השדות שנותרו.": "Some changes were enabled temporarily. Check the remaining fields.",
   "שימוש ב־AI החודש":"AI usage this month",
   "טוקנים שדווחו":"reported tokens",
   "אישור להפעלה זמנית": "Enable temporarily",

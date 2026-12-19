@@ -111,3 +111,21 @@ stores the flag, another business defaults to inclusion, and the existing
 business stays unchanged. The old trial lacked the option. This checks the
 settings write, not actual summaries after synchronization or installed-app
 behavior. First-run phone setup remains a separate item.
+
+### Provider settings: partial saves in the trial
+
+In main `8bf13d64c41d7c3dd632a0e2bced552a1ec984fd`, a failed Cloudflare
+account check no longer blocks app settings for other providers. The trial
+now saves the non-Cloudflare patch then, if needed, just Cloudflare using
+the returned revision. A failure leaves only the unsaved draft, reports
+partial completion separately from an error, and never sends a second
+batch after switching accounts. The form's in-memory draft is keyed by
+account. The same existing encrypted-vault or temporary mode still applies,
+and no provider, call contract, phone permission or backend changed.
+
+Local tests use a fake save function to verify that success survives a later
+Cloudflare failure, the old Cloudflare value stays intact, and the retry uses
+the new revision without resending the successful provider. They also cover a
+failed initial save and an account switch between batches. This does not
+reconcile main's manual/multiple Cloudflare account selection, validation
+messages or other new provider-settings UI; no real provider was contacted.
