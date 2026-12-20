@@ -4,6 +4,12 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const { validateFile } = require('./notice-files');
 
 const AUTH_LOOKUP_BATCH = 100;
+const isOperationId = value => typeof value === 'string' && /^[a-zA-Z0-9]{20}$/.test(value);
+const isAudienceKey = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+
+function noEligibleRecipients() {
+  return new HttpsError('failed-precondition', 'אין נמענים זמינים', { reason: 'no-eligible-recipients' });
+}
 
 function isRecipient(uid) {
   return typeof uid === 'string' && uid.length > 0 && uid.length <= 128 &&
@@ -62,8 +68,7 @@ async function stillApproved(tx, db, targets) {
 
 function multiResult(original, scope, adminUid, max) {
   if (!original) return null;
-  if (original.kind !== scope.kind || original.adminUid !== adminUid ||
-      (scope.kind === 'group' && original.audienceKey !== scope.key)) {
+  if (original.kind !== scope.kind || original.adminUid !== adminUid || original.audienceKey !== scope.key) {
     throw new HttpsError('already-exists', 'מזהה השליחה כבר בשימוש');
   }
   const requested = scope.kind === 'group' ? scope.ids.length : original.requested;
@@ -74,21 +79,48 @@ function multiResult(original, scope, adminUid, max) {
   return { requested, sent: original.sent, skipped: requested - original.sent };
 }
 
-function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction, adminEmails = [] }) {
+function broadcastScope({ getAuth, getFirestore, adminEmails = [] }) {
+  const protectedEmails = new Set(adminEmails.map(email => email.toLowerCase()));
+
+  async function capture({ adminUid, operationId }, max) {
+    const ids = (await approvedBroadcastAudience(getFirestore(), max)).sort();
+    const candidates = (await resolveAvailableRecipients(getAuth(), ids, adminUid, protectedEmails)).sort();
+    // A snapshot binding, not a credential: fresh administrator authorization is independent.
+    const key = createHash('sha256').update(JSON.stringify(['broadcast-v1', adminUid, operationId, ids, candidates]))
+      .digest('hex');
+    return { ids, candidates, key };
+  }
+
+  // Called only after the same fresh admin check used to send.
+  async function prepare(request) {
+    const { adminUid, operationId } = request.data ?? {};
+    if (adminUid !== request.auth.uid) throw new HttpsError('permission-denied', 'החשבון התחלף');
+    if (!isOperationId(operationId)) throw new HttpsError('invalid-argument', 'מזהה שליחה לא תקין');
+    const { MAX_ATOMIC_NOTICE_GROUP } = await import('./notice-content.mjs');
+    const { ids, candidates, key } = await capture({ adminUid, operationId }, MAX_ATOMIC_NOTICE_GROUP);
+    if (!candidates.length) throw noEligibleRecipients();
+    return { requested: ids.length, eligible: candidates.length, audienceKey: key };
+  }
+
+  return { capture, prepare };
+}
+
+function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction, adminEmails = [], broadcastScope }) {
   const protectedEmails = new Set(adminEmails.map(email => email.toLowerCase()));
 
   // Called only after the existing, fresh admin check in adminSendNotice.
   return async request => {
-    const { uid, uids, broadcast, title = '', text, content, operationId, adminUid, file: input } = request.data;
+    const { uid, uids, broadcast, audienceKey, title = '', text, content, operationId, adminUid, file: input } = request.data;
     if (adminUid !== request.auth.uid) throw new HttpsError('permission-denied', 'החשבון התחלף');
     const { parseContent, MAX_ATOMIC_NOTICE_GROUP, MAX_NOTICE_GROUP_SELECTION } = await import('./notice-content.mjs');
-    if (broadcast !== undefined && (broadcast !== true || uid !== undefined || uids !== undefined)) {
+    if (broadcast === true ? (uid !== undefined || uids !== undefined || !isAudienceKey(audienceKey)) :
+      (broadcast !== undefined || audienceKey !== undefined)) {
       throw new HttpsError('invalid-argument', 'שליחה לכולם דורשת בחירה נפרדת');
     }
-    const scope = broadcast === true ? { kind: 'broadcast' } :
+    const scope = broadcast === true ? { kind: 'broadcast', key: audienceKey } :
       groupAudience(uid, uids, MAX_NOTICE_GROUP_SELECTION, MAX_ATOMIC_NOTICE_GROUP);
     if ((!scope && !isRecipient(uid)) ||
-        typeof operationId !== 'string' || !/^[a-zA-Z0-9]{20}$/.test(operationId) ||
+        !isOperationId(operationId) ||
         typeof title !== 'string' || title.length > 80 ||
         typeof text !== 'string' || !text.trim() || text.trim().length > 1000) {
       throw new HttpsError('invalid-argument', 'נדרשת הודעה תקינה');
@@ -126,18 +158,30 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
       const savedResult = original => multiResult(original, scope, adminUid, MAX_ATOMIC_NOTICE_GROUP);
       const prior = savedResult((await receipt.get()).data());
       if (prior) return prior;
-      const ids = scope.kind === 'broadcast' ? await approvedBroadcastAudience(db, MAX_ATOMIC_NOTICE_GROUP) : scope.ids;
-      const candidates = await resolveAvailableRecipients(getAuth(), ids, adminUid, protectedEmails);
+      let current;
+      try {
+        current = scope.kind === 'broadcast' ? await broadcastScope.capture({ adminUid, operationId }, MAX_ATOMIC_NOTICE_GROUP) :
+          { ids: scope.ids, candidates: await resolveAvailableRecipients(getAuth(), scope.ids, adminUid, protectedEmails) };
+      } catch (error) {
+        // A concurrent identical send may have committed while the directory was being checked.
+        const completed = savedResult((await receipt.get()).data());
+        if (completed) return completed;
+        throw error;
+      }
+      const { ids, candidates } = current;
       const { result, created } = await db.runTransaction(async tx => {
         const existing = savedResult((await tx.get(receipt)).data());
         if (existing) return { result: existing, created: false };
+        if (scope.kind === 'broadcast' && current.key !== scope.key) {
+          throw new HttpsError('failed-precondition', 'קבוצת הנמענים השתנתה. נדרש אישור מחדש',
+            { reason: 'broadcast-scope-changed' });
+        }
         const targets = scope.kind === 'broadcast' ? await stillApproved(tx, db, candidates) : candidates;
-        if (!targets.length) throw new HttpsError('failed-precondition', 'אין נמענים זמינים',
-          { reason: 'no-eligible-recipients' });
+        if (!targets.length) throw noEligibleRecipients();
         const sent = targets.length;
         const requested = ids.length;
         const receiptFields = scope.kind === 'group' ? { kind: 'group', audienceKey: scope.key, sent } :
-          { kind: 'broadcast', requested, sent };
+          { kind: 'broadcast', audienceKey: scope.key, requested, sent };
         writeDelivery(tx, targets, receiptFields);
         return { result: { requested, sent, skipped: requested - sent }, created: true };
       });
@@ -170,4 +214,4 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
   };
 }
 
-module.exports = { structuredNoticeDelivery };
+module.exports = { structuredNoticeDelivery, broadcastScope };

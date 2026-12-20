@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { structuredNoticeDelivery } = require('./structured-notice-delivery');
+const { structuredNoticeDelivery, broadcastScope } = require('./structured-notice-delivery');
 
 const id = 'A'.repeat(20);
 const dst = 'approvals/test-recipient';
@@ -42,11 +42,12 @@ function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failL
         } };
       },
       doc: key => {
-      const path = `${name}/${key}`;
-      return { path, get: async () => ({
-        data: () => state.staleGroupReceipt && path === receipt ? undefined : docs.get(path),
-      }) };
-    } }),
+        const path = `${name}/${key}`;
+        return { path, get: async () => ({
+          data: () => state.staleGroupReceipt && path === receipt ? undefined : docs.get(path),
+        }) };
+      },
+    }),
     runTransaction: async callback => {
       calls.push('transaction');
       beforeTransaction?.(docs);
@@ -78,7 +79,7 @@ function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failL
       return result;
     },
   };
-  const deliver = structuredNoticeDelivery({
+  const dependencies = {
     getAuth: () => ({ getUser: async uid => {
       calls.push(`auth:${uid}`);
       if (authCode) throw Object.assign(Error('synthetic account lookup'), { code: authCode });
@@ -94,8 +95,10 @@ function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failL
     adminEmails: ['other-admin@example.test'],
     FieldValue: { arrayUnion: add => ({ add }) },
     logAction: async (...args) => { calls.push(args); },
-  });
-  return { docs, calls, deliver, state };
+  };
+  const scope = broadcastScope(dependencies);
+  const deliver = structuredNoticeDelivery({ ...dependencies, broadcastScope: scope });
+  return { docs, calls, deliver, state, prepare: scope.prepare };
 }
 
 test('publishes normalized recipient notice, attachment and zero poll totals in one commit', async () => {
@@ -263,7 +266,8 @@ test('broadcast scope is explicit, exclusive, and cannot be inferred from the le
   const { docs, calls, deliver } = fixture();
   for (const payload of [request({ uid: 'all' }), broadcastRequest({ uid: 'all' }),
     broadcastRequest({ uids: ['one'] }), broadcastRequest({ broadcast: false }),
-    broadcastRequest({ broadcast: 'true' }), broadcastRequest({ content: undefined })]) {
+    broadcastRequest({ broadcast: 'true' }), broadcastRequest(), request({ audienceKey: 'a'.repeat(64) }),
+    broadcastRequest({ content: undefined, audienceKey: 'a'.repeat(64) })]) {
     await assert.rejects(deliver(payload), { code: 'invalid-argument' });
   }
   assert.deepEqual(calls, []);
@@ -271,7 +275,7 @@ test('broadcast scope is explicit, exclusive, and cannot be inferred from the le
 });
 
 test('broadcast uses the bounded approved directory, rechecks approval and excludes unavailable accounts', async () => {
-  const { docs, calls, deliver } = fixture({
+  const { docs, calls, deliver, prepare } = fixture({
     approvals: { good: 'approved', pending: 'pending', blocked: 'blocked', disabled: 'approved',
       administrator: 'approved', changed: 'approved', 'test-admin': 'approved' },
     groupUsers: new Map([
@@ -285,10 +289,19 @@ test('broadcast uses the bounded approved directory, rechecks approval and exclu
       docs.set('approvals/pending', { status: 'approved' });
     },
   });
-  assert.deepEqual(await deliver(broadcastRequest({ file: attachment })), { requested: 6, sent: 2, skipped: 4 });
+  const plan = await prepare(broadcastRequest());
+  assert.deepEqual(Object.keys(plan).sort(), ['audienceKey', 'eligible', 'requested']);
+  assert.equal(plan.requested, 6);
+  assert.equal(plan.eligible, 3);
+  assert.match(plan.audienceKey, /^[0-9a-f]{64}$/);
+  assert.equal(docs.has(receipt) || docs.has(poll) || docs.has(file), false);
+  assert.equal(calls.includes('transaction'), false);
+  calls.length = 0;
+  assert.deepEqual(await deliver(broadcastRequest({ file: attachment, audienceKey: plan.audienceKey })),
+    { requested: 6, sent: 2, skipped: 4 });
   assert.deepEqual(calls, [['read-approved', 251],
-    ['lookup-group', ['test-recipient', 'good', 'disabled', 'administrator', 'changed']],
-    'transaction', ['recheck-approved', ['approvals/test-recipient', 'approvals/good', 'approvals/changed']],
+    ['lookup-group', ['administrator', 'changed', 'disabled', 'good', 'test-recipient']],
+    'transaction', ['recheck-approved', ['approvals/changed', 'approvals/good', 'approvals/test-recipient']],
     ['notice:all', '', '', '2 חשבונות']]);
   assert.equal(docs.get('approvals/good').notice.id, id);
   assert.equal(docs.get(dst).notice.id, id);
@@ -298,20 +311,22 @@ test('broadcast uses the bounded approved directory, rechecks approval and exclu
   assert.equal(docs.get(file).name, 'help-guide.pdf');
   assert.deepEqual(docs.get(poll).counts, [0, 0]);
   const stored = docs.get(receipt);
-  assert.deepEqual(Object.keys(stored).sort(), ['adminUid', 'createdAt', 'kind', 'requested', 'sent']);
+  assert.deepEqual(Object.keys(stored).sort(), ['adminUid', 'audienceKey', 'createdAt', 'kind', 'requested', 'sent']);
   assert.equal(stored.requested, 6);
 });
 
 test('broadcast retry returns original counts without another approval query or re-creating delivery', async () => {
   const groupUsers = new Map([['test-recipient', selectable('test-recipient')]]);
-  const { docs, calls, deliver } = fixture({ groupUsers });
+  const { docs, calls, deliver, prepare } = fixture({ groupUsers });
+  const { audienceKey } = await prepare(broadcastRequest());
   const original = { requested: 1, sent: 1, skipped: 0 };
-  assert.deepEqual(await deliver(broadcastRequest()), original);
+  assert.deepEqual(await deliver(broadcastRequest({ audienceKey })), original);
   docs.set('approvals/another', { status: 'approved' });
   groupUsers.set('another', selectable('another'));
   docs.get(poll).counts[0] = 2;
-  assert.deepEqual(await deliver(broadcastRequest()), original);
-  assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'read-approved').length, 1);
+  assert.deepEqual(await deliver(broadcastRequest({ audienceKey })), original);
+  assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'read-approved').length, 2);
+  await assert.rejects(deliver(broadcastRequest({ audienceKey: 'a'.repeat(64) })), { code: 'already-exists' });
   assert.equal(docs.get('approvals/another').notice, undefined);
   assert.deepEqual(docs.get(poll).counts, [2, 0]);
   await assert.rejects(deliver(groupRequest(['test-recipient'])), { code: 'already-exists' });
@@ -321,12 +336,12 @@ test('broadcast retry returns original counts without another approval query or 
 test('broadcast above capacity or empty after eligibility writes no delivery artifacts', async () => {
   const approvals = Object.fromEntries(Array.from({ length: 251 }, (_, i) => [`test-${i}`, 'approved']));
   const oversized = fixture({ approvals });
-  await assert.rejects(oversized.deliver(broadcastRequest({ file: attachment })), {
+  await assert.rejects(oversized.prepare(broadcastRequest()), {
     code: 'resource-exhausted', details: { reason: 'broadcast-capacity', max: 250 },
   });
   assert.deepEqual(oversized.calls, [['read-approved', 251]]);
   const unavailable = fixture();
-  await assert.rejects(unavailable.deliver(broadcastRequest({ file: attachment })), {
+  await assert.rejects(unavailable.prepare(broadcastRequest()), {
     code: 'failed-precondition', details: { reason: 'no-eligible-recipients' },
   });
   for (const { docs } of [oversized, unavailable]) {
@@ -336,11 +351,64 @@ test('broadcast above capacity or empty after eligibility writes no delivery art
 });
 
 test('interrupted broadcast leaves the previous notices and no new resources or audit', async () => {
-  const { docs, calls, deliver } = fixture({ rejectCommit: true, groupUsers: new Map([
+  const { docs, calls, deliver, prepare } = fixture({ rejectCommit: true, groupUsers: new Map([
     ['test-recipient', selectable('test-recipient')],
   ]) });
-  await assert.rejects(deliver(broadcastRequest({ file: attachment })), /interrupted commit/);
+  const { audienceKey } = await prepare(broadcastRequest());
+  await assert.rejects(deliver(broadcastRequest({ audienceKey, file: attachment })), /interrupted commit/);
   assert.deepEqual([...docs.keys()], [dst]);
   assert.equal(docs.get(dst).notice.id, 'old');
   assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'notice:all'), false);
+});
+
+test('prepare binds the snapshot to the displayed administrator and operation without writes', async () => {
+  const { docs, calls, prepare, deliver } = fixture({ groupUsers: new Map([
+    ['test-recipient', selectable('test-recipient')],
+  ]) });
+  await assert.rejects(prepare(broadcastRequest({ adminUid: 'prior-account' })), { code: 'permission-denied' });
+  await assert.rejects(prepare(broadcastRequest({ operationId: 'short' })), { code: 'invalid-argument' });
+  assert.deepEqual(calls, []);
+  const original = await prepare(broadcastRequest());
+  const repeated = await prepare(broadcastRequest());
+  assert.deepEqual(repeated, original);
+  const another = 'B'.repeat(20);
+  const changed = await prepare(broadcastRequest({ operationId: another }));
+  assert.notEqual(changed.audienceKey, original.audienceKey);
+  await assert.rejects(deliver(broadcastRequest({ operationId: another, audienceKey: original.audienceKey })), {
+    code: 'failed-precondition', details: { reason: 'broadcast-scope-changed' },
+  });
+  assert.deepEqual([...docs.keys()], [dst]);
+});
+
+test('same-count approval replacement requires fresh confirmation and leaves no writes', async () => {
+  const groupUsers = new Map([['test-recipient', selectable('test-recipient')], ['other', selectable('other')]]);
+  const { docs, prepare, deliver, calls } = fixture({ groupUsers, approvals: { other: 'pending' } });
+  const { audienceKey } = await prepare(broadcastRequest());
+  docs.get(dst).status = 'blocked';
+  docs.get('approvals/other').status = 'approved';
+  await assert.rejects(deliver(broadcastRequest({ audienceKey, file: attachment })), {
+    code: 'failed-precondition', details: { reason: 'broadcast-scope-changed' },
+  });
+  assert.deepEqual([...docs.keys()], [dst, 'approvals/other']);
+  assert.equal(docs.get(dst).notice.id, 'old');
+  assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'notice:all'), false);
+  const refreshed = await prepare(broadcastRequest());
+  assert.equal(refreshed.eligible, 1);
+  assert.notEqual(refreshed.audienceKey, audienceKey);
+  assert.deepEqual(await deliver(broadcastRequest({ audienceKey: refreshed.audienceKey })), { requested: 1, sent: 1, skipped: 0 });
+  assert.equal(docs.get('approvals/other').notice.id, id);
+});
+
+test('an account newly enabled in Auth cannot widen a previously confirmed broadcast', async () => {
+  const groupUsers = new Map([['test-recipient', selectable('test-recipient')],
+    ['other', selectable('other', { disabled: true })]]);
+  const { docs, prepare, deliver } = fixture({ groupUsers, approvals: { other: 'approved' } });
+  const plan = await prepare(broadcastRequest());
+  assert.equal(plan.requested, 2);
+  assert.equal(plan.eligible, 1);
+  groupUsers.get('other').disabled = false;
+  await assert.rejects(deliver(broadcastRequest({ audienceKey: plan.audienceKey })), {
+    code: 'failed-precondition', details: { reason: 'broadcast-scope-changed' },
+  });
+  assert.deepEqual([...docs.keys()], [dst, 'approvals/other']);
 });

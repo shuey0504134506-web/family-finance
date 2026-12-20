@@ -256,18 +256,23 @@ only legacy text/attachment; selections above 500 are blocked so the legacy
 do not claim that recipients opened or saw the message. No structured broadcast UI,
 live sends, installed-client or full admin-to-recipient checks in these slices.
 
-The trial callable now accepts an explicit structured broadcast mode, separate from
-the legacy all alias and incompatible with explicit recipients. It first reads
-approved account IDs only; if it sees more than 250 candidates it refuses the
-entire broadcast, not a truncated subset. Within that limit it excludes
-unavailable accounts and administrators, and rechecks approval inside the
-transaction before writing. Newly approved accounts outside the initial
-snapshot are not added. The existing transaction writes the notice, file/poll
-and receipt together. A committed retry checks the original count without
-starting a new audience scan. An attempt that has not committed has no receipt;
-a later retry may see a fresh approved snapshot, which the future UI must make
-clear or prevent through an explicit prepare/confirm scope. No broadcast UI,
-real delivery, live Firestore or release testing here.
+The trial callable accepts an explicit structured broadcast mode, separate from
+the legacy all alias and incompatible with explicit recipients. A read-only
+prepare callable returns the counts and a fingerprint for this administrator and
+operation; it exposes no account list and creates no notice. A separate Send
+recomputes the scope: a changed audience, even with the same count, requires new
+confirmation and writes nothing. It reads approved account IDs only, excludes
+unavailable accounts and administrators, and refuses the whole broadcast above
+250 initial candidates. Within the write transaction it rechecks approval; a
+newly unavailable candidate may be skipped but recipients outside the
+confirmed scope are never added. The same transaction writes the notice,
+file/poll and receipt. A committed retry returns original counts without an
+audience scan or new writes. The fingerprint is a snapshot binding, not a
+credential and not an expiring token; the fresh administrator check is required
+on both calls. No broadcast UI, real delivery, live Firestore or release testing
+here. The future UI must pair a prepared fingerprint with its operation ID,
+make the confirmation explicit, handle changed scopes without automatic send,
+and only reuse an unchanged attempt after an uncertain result.
 
 ### Category merge and budget acceptance, Dec 20
 
