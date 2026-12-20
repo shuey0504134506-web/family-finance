@@ -160,3 +160,22 @@ its arithmetic checks now cover the active helper, including overflow.
 Test-specific language, lock and Windows authentication helpers still
 support active regression tests and were left in place. No rule, config,
 native entry point or money calculation caller changed.
+
+## New main baseline: structured admin notices
+
+Main moved to `01970bd0b918104e080cbcdad257b0b11bf5e686` (PR #79).
+Reference comparison against trial `ff0eb5f0a27f8ff16f96469fcbd69743f79bc1a8`.
+This was a separate main change; the trial has not been merged or deployed.
+The trial retains its existing text/file notice flow. The following rows
+must be reconciled before declaring parity with current main:
+
+| Feature | Reference evidence | Acceptance needed in trial |
+| --- | --- | --- |
+| Admin editor, preview and template | The two main editor-parser tests pass; the template preserves its plain-text and structured shapes in a local fixture. | Match preview to published rendering; existing text/file notices must remain readable. |
+| Notice buttons and destinations | Main has a shared menu of destinations and an HTTPS validator. | Verify real app-link destinations in home, business, and native routes; keep external links separate and validate at send and display. |
+| Voting and results | The two main server mock tests pass, covering first vote, repeat returning the original, approval, recipient check and option bounds. | Require an active account under the existing shared server policy, limit results to verified admins, and verify normal retries and delivery failure using synthetic recipients. |
+| Browser and installed clients | None in this reference-only check. | Verify popup and notification list including activation/read state, narrow layout, and old-client compatibility with no real message or poll delivery. |
+
+This checkpoint does not alter notices, recipient data, authorization rules,
+or the running app. Treat checks of account state and notification delivery
+as separate from a parser/component pass.
