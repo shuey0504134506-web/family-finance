@@ -1,0 +1,52 @@
+name: Private installer verification
+on:
+  push:
+    branches: [checks/windows-rescan-50583618512]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [finance-desktop-2.0.10-x64.exe, finance-desktop-portable-2.0.10-x64.exe]
+    steps:
+      - name: Confirm source and candidate status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 50583617071 50583618512; do
+            for n in {1..45}; do
+              meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run")
+              test "$(jq -r .status <<< "$meta")" = completed && break
+              sleep 10
+            done
+            jq -e '.head_sha == "01970bd0b918104e080cbcdad257b0b11bf5e686" and .head_branch == "main" and .conclusion == "success"' <<< "$meta"
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50583618512
+          name: finance-desktop-windows
+          path: windows
+      - name: Verify both Windows digests
+        run: |
+          echo "1e9783a51881d3e318c10895a95bc3de4683c952735e424d2d4e366b3f95c9e2  windows/finance-desktop-2.0.10-x64.exe" > hashes
+          echo "bbc16b0d8d8e8c34e7336e9f45136ee594a0bf43340850d8f50278d745d8c9df  windows/finance-desktop-portable-2.0.10-x64.exe" >> hashes
+          sha256sum -c hashes
+      - name: Scan Windows binary with extended time limit
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd || test -f /var/lib/clamav/daily.cld
+          clamscan --version
+          date -u
+          clamscan --bytecode-timeout=180000 --max-scantime=1500000 --fail-if-cvd-older-than=3 --max-filesize=512M --max-scansize=1600M --max-files=100000 --alert-exceeds-max=yes "windows/${{ matrix.file }}" 2>&1 | tee result.txt
+          ! grep -Ei 'warning|timed out|failed to run|exceeded time|error:' result.txt || exit 1
+          sha256sum -c hashes
