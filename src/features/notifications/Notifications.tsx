@@ -8,6 +8,8 @@ import { type UpdateInfo } from '../../native/appUpdate';
 import { ReleaseChanges, UpdateAction, useUpdateRunner } from '../../native/updateControls';
 import { useDeferredUpdate } from '../../native/deferredUpdate';
 import { NotificationDialog } from './NotificationDialog';
+import { NoticeLinks } from './NoticeLinks';
+import type { NoticeLink } from '../../domain/noticeLinks';
 import { snoozed } from './snooze';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { todayIso } from '../../domain/dates';
@@ -27,6 +29,7 @@ import { useLang } from '../../i18n/useLang';
 import { tr } from '../../i18n/translate';
 
 interface Notice {
+  links?: NoticeLink[];
   file?:FileInfo;
   id: string;
   title: string;
@@ -79,7 +82,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const stopApproval = subscribeApproval(uid, ({ notices }) => setAdmin(notices.map(n => ({
-      id: 'admin-' + n.id, title: n.title || 'הודעה מהמנהל', body: n.text,file:n.file,
+      id: 'admin-' + n.id, title: n.title || 'הודעה מהמנהל', body: n.text, file: n.file, links: n.links,
       date: n.createdAt ?? 0, admin: true, reply: true, popup: true,
     }))), () => setAdmin([]));
     const stopReplies = subscribeMyMessages(uid, messages => setReplies(messages.filter(m => m.reply).map(m => ({
@@ -91,7 +94,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       setFlags(Object.fromEntries(snap.docs.map(d => [d.id, d.data() as Flags])));
     }, () => setFlagsReady(true));
     const stopEvents = onSnapshot(collection(db, 'users', uid, 'notificationEvents'), snap => {
-      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id, update: undefined })));
+      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id, update: undefined, links: undefined })));
     }, () => setEvents([]));
     return () => { stopApproval(); stopReplies(); stopFlags(); stopEvents(); };
   }, [uid, reportFailure]);
@@ -225,6 +228,7 @@ function NotificationPopup({ uid, email, now }: { now: number; uid: string; emai
     uid={uid} ids={[next.reminderKey ?? next.id]} onLater={() => refresh(n => n + 1)}>
       <p className="notification-body">{next.body}</p>
       {next.file&&<NoticeDownload file={next.file}/>}
+      {next.links && <NoticeLinks links={next.links} onOpen={close} />}
       {next.phoneDraft && <Link className="btn btn-primary" to={"/notifications#"+next.id} onClick={close}>השלמת הפעולה</Link>}
       {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
       {next.to && <Link className="btn btn-primary" to={next.to} onClick={close}>פתיחה</Link>}
@@ -258,6 +262,7 @@ export function NotificationsScreen() {
         <h2 className="card-title">{n.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):n.title}</h2>
         <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
         {n.file&&<NoticeDownload file={n.file}/>}
+        {n.links && <NoticeLinks links={n.links} />}
         {n.phoneDraft&&<PhoneCorrection uid={user.uid} id={n.id} draft={n.phoneDraft}/>}
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}
         {n.to && <Link to={n.to} onClick={() => mark(n.id, 'read')}>פתיחה</Link>}

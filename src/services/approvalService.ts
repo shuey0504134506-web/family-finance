@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
+import { parseNoticeLinks, type NoticeLink } from '../domain/noticeLinks';
 
 /**
  * אישור חשבון על ידי המנהל. approvals/{uid} = {status: 'pending' | 'approved' | 'blocked'}.
@@ -16,6 +17,7 @@ export interface PaymentNotice {
 }
 
 export interface AdminNotice {
+  links?: NoticeLink[];
   file?:{id:string;name:string};
   createdAt?: number;
   id: string;
@@ -31,9 +33,11 @@ export interface ApprovalSnapshot {
 }
 
 function parseNotice(raw: unknown): AdminNotice | null {
-  const n = raw as Partial<AdminNotice> | null | undefined;
+  const n = raw as (Partial<AdminNotice> & { content?: unknown }) | null | undefined;
   if (!n || typeof n.id !== 'string' || typeof n.text !== 'string' || !n.text) return null;
-  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt,file:n.file??undefined };
+  const links = parseNoticeLinks(n.content);
+  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text,
+    createdAt: n.createdAt, file: n.file ?? undefined, ...(links ? { links } : {}) };
 }
 
 function parsePayment(raw: unknown): PaymentNotice | null {

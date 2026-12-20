@@ -30,3 +30,7 @@
   .header-row .icon-btn { margin-inline: 0; width: 39px; }
   .header-row .month-nav { gap: 0; }
 }
+
+.notice-links { min-width: 0; overflow-wrap: anywhere; }
+.notice-links .btn { min-width: 0; height: auto; white-space: normal; padding-block: 10px; text-align: center; }
+.notice-links small { display: block; max-width: 100%; }
