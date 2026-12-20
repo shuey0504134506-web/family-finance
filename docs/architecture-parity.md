@@ -340,3 +340,13 @@ expanded phone pairing, signup, and per-line business access are separate.
 The isolated selector was also exercised with keyboard and touch in Chromium
 at 240, 390, and 1200px in Hebrew and English, with the trial phone path both
 available and unavailable. Those checks did not mount the phone service.
+
+## Transfer preview and an interrupted response
+
+The household-to-business transfer checks the active account across async
+store reads, category discovery, commit preparation, and returned progress.
+A response for a previous account is not supplied to the new session. One
+synthetic transfer drops the first commit's reply; the next read presents
+only the uncommitted row, with no duplicate amounts or IDs after completion.
+The transfer layout and confirmation flow are unchanged. These service
+checks use an in-memory store, not installed devices or a live connection.

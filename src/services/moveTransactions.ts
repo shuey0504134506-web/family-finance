@@ -4,10 +4,16 @@ import {businessIdOf,DEFAULT_BUSINESS_ID,type Business} from '../domain/spaces';
 import type {Category,Transaction} from '../domain/types';
 import {newId} from './ids';
 
+function requireCurrentAccount(uid:string){
+  if(auth.currentUser?.uid!==uid)throw Error('Account changed');
+}
+
 export async function loadHousehold(uid:string,local:boolean){
+  requireCurrentAccount(uid);
   const {sdk,db}=await moveStore(local);
-  if(auth.currentUser?.uid!==uid)throw Error();
+  requireCurrentAccount(uid);
   const snapshot=await sdk.getDocsFromServer(sdk.collection(db,'users',uid,'householdTransactions'));
+  requireCurrentAccount(uid);
   if(!local&&snapshot.metadata.hasPendingWrites)throw Error();
   return snapshot.docs.map(d=>({...d.data(),id:d.id} as Transaction)).sort((a,b)=>b.date.localeCompare(a.date));
 }
@@ -21,9 +27,12 @@ export function movedRow(row:Transaction,businessId:string,categoryId:string,now
 const key=(type:string,name:string)=>type+'|'+(name.trim()||'ללא קטגוריה');
 export async function moveSelected(uid:string,local:boolean,target:Business,rows:Transaction[],progress:(n:number)=>void){
   if(!rows.length||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error();
+  requireCurrentAccount(uid);
   const {sdk,db}=await moveStore(local);
+  requireCurrentAccount(uid);
   const ref=(name:string,id:string)=>sdk.doc(db,'users',uid,name,id);
   const categories=await sdk.getDocsFromServer(sdk.collection(db,'users',uid,'categories'));
+  requireCurrentAccount(uid);
   const mapping=new Map<string,string>();
   for(const d of categories.docs){
     const c=d.data() as Category;
@@ -42,7 +51,7 @@ export async function moveSelected(uid:string,local:boolean,target:Business,rows
       }
     }
     await sdk.runTransaction(db,async tx=>{
-      if(auth.currentUser?.uid!==uid)throw Error();
+      requireCurrentAccount(uid);
       const business=await tx.get(ref('businesses',target.id));
       if(!business.exists()){
         if(target.id!==DEFAULT_BUSINESS_ID||(await tx.get(sdk.doc(db,'users',uid))).data()?.businessName!==target.name)throw Error();
@@ -61,13 +70,14 @@ export async function moveSelected(uid:string,local:boolean,target:Business,rows
         const c=snap.data() as Category;
         if(!c?.active||c.scope!=='business'||businessIdOf(c)!==target.id||mapping.get(key(c.type,c.name))!==id)throw Error();
       }));
-      if(auth.currentUser?.uid!==uid)throw Error();
+      requireCurrentAccount(uid);
       for(const [id,c] of planned)tx.set(ref('categories',id),c);
       for(const {source,dest,row,category} of checks){
         tx.set(dest,movedRow(row,target.id,category,Date.now()));
         tx.delete(source);
       }
     });
+    requireCurrentAccount(uid);
     progress(i+group.length);
   }
 }

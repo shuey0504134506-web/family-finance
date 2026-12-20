@@ -9,7 +9,11 @@ import {loadHousehold, moveSelected} from './moveTransactions';
 const fake = vi.hoisted(() => {
   type Row = Record<string, unknown>;
   const docs = new Map<string, Row>();
-  const state = {attempt: 0, failAt: 0, pending: false};
+  const state = {
+    attempt: 0, failAt: 0, loseReplyAt: 0, switchAfterCommit: false, pending: false,
+    switchAfterCollection: '', reads: [] as string[],
+  };
+  const auth = {currentUser: {uid: 'demo-owner'}};
   const key = (_db: unknown, ...parts: string[]) => parts.join('/');
   const read = (path: string) => ({
     id: path.slice(path.lastIndexOf('/') + 1),
@@ -19,10 +23,15 @@ const fake = vi.hoisted(() => {
   const sdk = {
     doc: key, collection: key,
     getDoc: async (path: string) => read(path),
-    getDocsFromServer: async (path: string) => ({
-      metadata: {hasPendingWrites: state.pending},
-      docs: [...docs.keys()].filter(k => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map(read),
-    }),
+    getDocsFromServer: async (path: string) => {
+      state.reads.push(path);
+      await Promise.resolve();
+      if (state.switchAfterCollection && path.endsWith('/' + state.switchAfterCollection)) auth.currentUser = {uid: 'new-demo-owner'};
+      return {
+        metadata: {hasPendingWrites: state.pending},
+        docs: [...docs.keys()].filter(k => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/')).map(read),
+      };
+    },
     runTransaction: async (_db: unknown, work: (tx: {
       get: (path: string) => Promise<ReturnType<typeof read>>; set: (path: string, data: Row) => void; delete: (path: string) => void;
     }) => Promise<void>) => {
@@ -41,12 +50,14 @@ const fake = vi.hoisted(() => {
         if (v) docs.set(k, v);
         else docs.delete(k);
       }
+      if (state.switchAfterCommit) auth.currentUser = {uid: 'new-demo-owner'};
+      if (attempt === state.loseReplyAt) throw Error('simulated lost reply after commit');
     },
   };
-  return {docs, sdk, state};
+  return {docs, sdk, state, auth};
 });
 vi.mock('./moveStore', () => ({moveStore: async () => ({db: null, sdk: fake.sdk})}));
-vi.mock('../firebase/config', () => ({db: null, auth: {currentUser: {uid: 'demo-owner'}}}));
+vi.mock('../firebase/config', () => ({db: null, auth: fake.auth}));
 vi.mock('firebase/firestore', () => ({doc: fake.sdk.doc, getDoc: fake.sdk.getDoc}));
 
 const uid = 'demo-owner';
@@ -65,7 +76,8 @@ const collectionRows = (collection: string) => [...fake.docs.entries()]
 
 beforeEach(() => {
   fake.docs.clear();
-  Object.assign(fake.state, {attempt: 0, failAt: 0, pending: false});
+  fake.auth.currentUser = {uid};
+  Object.assign(fake.state, {attempt: 0, failAt: 0, loseReplyAt: 0, switchAfterCommit: false, pending: false, switchAfterCollection: '', reads: []});
   put('businesses', target.id, target);
   put('businesses', second.id, second);
 });
@@ -134,4 +146,61 @@ describe('move existing household records to a business (synthetic store)', () =
     expect(moved.map(r => [r.id, r.amountAgorot]).sort()).toEqual(before.map(r => [r.id, r.amountAgorot]).sort());
     expect(new Set(moved.map(r => r.categoryId)).size).toBe(1);
   });
+
+  it('discards a completed preview read after switching accounts', async () => {
+    const r = row('old-owner-row', 'expense', 3000);
+    put('householdTransactions', r.id, r);
+    fake.state.switchAfterCollection = 'householdTransactions';
+    await expect(loadHousehold(uid, false)).rejects.toThrow('Account changed');
+    expect(fake.state.reads).toEqual([path('householdTransactions', '').slice(0, -1)]);
+  });
+
+  it('stops before discovery or writes if the active account changed', async () => {
+    const r = row('old-owner-row', 'expense', 3000);
+    put('householdTransactions', r.id, r);
+    fake.auth.currentUser = {uid: 'new-demo-owner'};
+    await expect(moveSelected(uid, false, target, [r], vi.fn())).rejects.toThrow('Account changed');
+    expect(fake.state.reads).toEqual([]);
+    expect(fake.state.attempt).toBe(0);
+  });
+
+  it('does not start a transaction after the account changes during category discovery', async () => {
+    const r = row('old-owner-row', 'expense', 3000);
+    put('householdTransactions', r.id, r);
+    fake.state.switchAfterCollection = 'categories';
+    await expect(moveSelected(uid, false, target, [r], vi.fn())).rejects.toThrow('Account changed');
+    expect(fake.state.attempt).toBe(0);
+    expect(collectionRows('householdTransactions')).toEqual([r]);
+  });
+
+  it('does not publish progress to the new session after an old-account commit', async () => {
+    const r = row('old-owner-row', 'expense', 3000);
+    put('householdTransactions', r.id, r);
+    fake.state.switchAfterCommit = true;
+    const progress = vi.fn();
+    await expect(moveSelected(uid, false, target, [r], progress)).rejects.toThrow('Account changed');
+    expect(progress).not.toHaveBeenCalled();
+    expect(collectionRows('householdTransactions')).toEqual([]);
+    expect(collectionRows('businessTransactions')).toHaveLength(1);
+  });
+
+  it('reloads only uncommitted rows when a completion reply is lost after a write', async () => {
+    for (let i = 0; i < 91; i++) {
+      const r = row('expense-' + i, 'expense', 1200 + i);
+      put('householdTransactions', r.id, r);
+    }
+    const before = await loadHousehold(uid, false);
+    const progress = vi.fn();
+    fake.state.loseReplyAt = 1;
+    await expect(moveSelected(uid, false, target, before, progress)).rejects.toThrow('after commit');
+    expect(progress).not.toHaveBeenCalled();
+    const remaining = await loadHousehold(uid, false);
+    expect(remaining).toEqual(before.slice(90));
+    await moveSelected(uid, false, target, remaining, progress);
+    expect(progress.mock.calls).toEqual([[1]]);
+    expect(await loadHousehold(uid, false)).toEqual([]);
+    expect(collectionRows('businessTransactions').map(r => [r.id, r.amountAgorot]).sort())
+      .toEqual(before.map(r => [r.id, r.amountAgorot]).sort());
+  });
+
 });
