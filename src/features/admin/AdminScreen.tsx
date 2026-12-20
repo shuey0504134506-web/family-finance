@@ -43,6 +43,7 @@ import { SectionItem, useOpenSection, useSectionHeader } from '../settings/Secti
 
 import { useReadyAuth } from '../auth/AuthContext';
 import { useAdminMessages } from './useAdminMessages';
+import { AdminPollResults } from './AdminPollResults';
 
 
 
@@ -331,7 +332,7 @@ function dateTime(ms: number | null): string {
 export function AdminScreen() {
   const { user } = useReadyAuth();
   if (!isAdminEmail(user.email) || (user as { offlineOnly?: boolean }).offlineOnly) return <Navigate to="/" replace />;
-  return <AdminContent />;
+  return <AdminContent uid={user.uid} />;
 }
 
 function AdminVerification({ retry }: { retry: () => void }) {
@@ -383,7 +384,7 @@ function AdminVerification({ retry }: { retry: () => void }) {
   );
 }
 
-function AdminContent() {
+function AdminContent({ uid }: { uid: string }) {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [data, setData] = useState<AdminOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -668,6 +669,7 @@ function AdminContent() {
                   </button>
                 )}
                   {notice ? <p className="muted small" role="status">{notice}</p> : null}
+                  <AdminPollResults uid={uid} />
                   <SearchBox value={messageSearch} onChange={setMessageSearch} label="חיפוש בהודעות" />
                   <Messages list={messages.list} loadError={messages.error} search={messageSearch} emailOf={emailOf} />
                 </div>

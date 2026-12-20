@@ -2332,4 +2332,9 @@ export const EN: Record<string, string> = {
   "בחירה אחת לחשבון. לחיצה שולחת את התשובה.": "One answer per account. Selecting an option submits your answer.",
   "לא ניתן לשלוח את התשובה. אפשר לנסות שוב.": "Could not submit your answer. You can try again.",
   "תודה על ההשתתפות! הבחירה שלך -": "Thanks for voting! Your choice:",
+  "תוצאות סקרים": "Survey results",
+  "טעינת התוצאות נכשלה": "Could not load survey results",
+  "עדיין אין סקרים": "No surveys yet",
+  "מוצגים 50 הסקרים האחרונים": "Showing the 50 most recent surveys",
+  "סה״כ הצבעות:": "Total votes:",
 };

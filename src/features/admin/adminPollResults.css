@@ -1,0 +1,3 @@
+.admin-poll-results { min-width: 0; overflow-wrap: anywhere; }
+.admin-poll-results summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.admin-poll-results progress { display: block; width: 100%; }

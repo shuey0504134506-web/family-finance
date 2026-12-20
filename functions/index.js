@@ -438,6 +438,8 @@ exports.downloadNoticeFile=onCall({region:REGION},async request=>{
 });
 const { noticeVoteHandler } = require('./notice-polls');
 exports.voteNotice = onCall({ region: REGION }, noticeVoteHandler({ getAuth, getFirestore }));
+const { noticePollResultsHandler } = require('./notice-poll-results');
+exports.adminNoticePolls = onCall({ region: REGION }, noticePollResultsHandler({ requireAdmin, getFirestore }));
 
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
   await requireAdmin(request);

@@ -166,15 +166,16 @@ native entry point or money calculation caller changed.
 Main moved to `01970bd0b918104e080cbcdad257b0b11bf5e686` (PR #79).
 Reference comparison against trial `ff0eb5f0a27f8ff16f96469fcbd69743f79bc1a8`.
 This was a separate main change; the trial has not been merged or deployed.
-The trial retains its existing text/file notice flow and now shows validated
-links and polls to eligible recipients. The following rows must be
+The trial retains its existing text/file notice flow, shows links and polls to
+eligible recipients, and reads aggregate poll results for verified admins.
+The following rows must be
 reconciled before declaring parity with current main:
 
 | Feature | Reference evidence | Acceptance needed in trial |
 | --- | --- | --- |
 | Admin editor, preview and template | The two main editor-parser tests pass; the template preserves its plain-text and structured shapes in a local fixture. | Match preview to published rendering; existing text/file notices must remain readable. |
 | Notice buttons and destinations | Main has a shared menu of destinations and an HTTPS validator. Trial parses recipient actions and uses a scoped allowlist in the existing popup/list. | Compare admin send and preview with recipient rendering; complete installed Android/Windows routing. |
-| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Add admin-only aggregate results, authoring and delivery orchestration. Verify partial delivery and installed retry; no surveys currently authored by the trial. |
+| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Add authoring and delivery orchestration. Verify partial delivery and installed retry; no surveys currently authored by the trial. |
 | Browser and installed clients | The actual link component passed isolated Chromium checks in Hebrew/English at 240/390/1200 px, with active-space and default-space routing and keyboard activation. | Full popup/list interactions including read state, old-client compatibility and installed-device external handoff; no real message or poll delivery. |
 
 The recipient link slice changes rendering only. Synthetic approval snapshots confirm
@@ -188,6 +189,14 @@ surfaces use the same controls; choices are disabled while a request is pending.
 A failed submit can be retried without changing the original vote. Legacy notice
 text stays readable when a structured field is invalid. No authoring, delivery,
 rules or production changes, and no live Auth or Firestore tests.
+
+The admin results panel remains collapsed until opened; the server checks the
+existing fresh administrator policy before reading the newest 50 surveys. The
+server projects only aggregate counts and display metadata; voter and recipient
+identifiers are not part of the response. Isolated browser fixtures cover load,
+retry, zero votes, empty lists, and account-switch isolation at 240/390/1200 px in
+Hebrew and English. The next authoring slice must preserve group, broadcast and
+individual sends, validation/preview, and the reusable JSON prompt contract.
 
 ### Category merge and budget acceptance, Dec 20
 
