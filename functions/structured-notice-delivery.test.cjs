@@ -19,17 +19,23 @@ function request(overrides = {}) {
   } };
 }
 
-function fixture({ rejectCommit = false, authCode } = {}) {
+function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failLookup = false } = {}) {
   const docs = new Map([[dst, { status: 'approved', notice: { id: 'old', oldField: true }, noticeHistory: [{ id: 'old' }] }]]);
   const calls = [];
+  const state = { staleGroupReceipt: false };
   const db = {
-    collection: name => ({ doc: key => `${name}/${key}` }),
+    collection: name => ({ doc: key => {
+      const path = `${name}/${key}`;
+      return { path, get: async () => ({
+        data: () => state.staleGroupReceipt && path === receipt ? undefined : docs.get(path),
+      }) };
+    } }),
     runTransaction: async callback => {
       calls.push('transaction');
       const writes = [];
       const result = await callback({
-        get: async key => ({ data: () => docs.get(key) }),
-        set: (key, data, opts) => {
+        get: async ({ path: key }) => ({ data: () => docs.get(key) }),
+        set: ({ path: key }, data, opts) => {
           assert.deepEqual(opts.mergeFields, ['notice', 'noticeHistory']);
           writes.push(() => {
             const previous = docs.get(key) ?? {};
@@ -37,7 +43,7 @@ function fixture({ rejectCommit = false, authCode } = {}) {
               noticeHistory: [...(previous.noticeHistory ?? []), data.noticeHistory.add] });
           });
         },
-        create: (key, data) => {
+        create: ({ path: key }, data) => {
           assert.equal(docs.has(key), false);
           writes.push(() => docs.set(key, data));
         },
@@ -52,12 +58,19 @@ function fixture({ rejectCommit = false, authCode } = {}) {
       calls.push(`auth:${uid}`);
       if (authCode) throw Object.assign(Error('synthetic account lookup'), { code: authCode });
       return { email: 'synthetic@example.test' };
+    }, getUsers: async identifiers => {
+      const ids = identifiers.map(({ uid }) => uid);
+      calls.push(['lookup-group', ids]);
+      if (failLookup) throw Error('synthetic lookup unavailable');
+      return { users: ids.flatMap(uid => groupUsers.has(uid) ? [groupUsers.get(uid)] : []),
+        notFound: identifiers.filter(({ uid }) => !groupUsers.has(uid)) };
     } }),
     getFirestore: () => db,
+    adminEmails: ['other-admin@example.test'],
     FieldValue: { arrayUnion: add => ({ add }) },
     logAction: async (...args) => { calls.push(args); },
   });
-  return { docs, calls, deliver };
+  return { docs, calls, deliver, state };
 }
 
 test('publishes normalized recipient notice, attachment and zero poll totals in one commit', async () => {
@@ -108,7 +121,7 @@ test('button-only delivery creates no file or poll', async () => {
   assert.equal(docs.get(dst).notice.content.poll, undefined);
 });
 
-test('rejects incomplete, malformed and group requests before lookup or storage', async () => {
+test('rejects incomplete, malformed and ambiguous requests before lookup or storage', async () => {
   const { docs, calls, deliver } = fixture();
   for (const overrides of [{ uid: 'all' }, { uids: ['test-recipient'] }, { text: ' ' }, { operationId: 'short' },
     { content: { poll: { question: 'Ready?', options: ['Yes', ' Yes '] } } }, { file: {} }]) {
@@ -126,4 +139,93 @@ test('distinguishes nonexistent recipient from account directory unavailable and
     assert.deepEqual(calls, ['auth:test-recipient']);
     assert.deepEqual([...docs.keys()], [dst]);
   }
+});
+
+function groupRequest(uids, more = {}) {
+  return request({ uid: undefined, uids, ...more });
+}
+
+const selectable = (uid, more = {}) => ({ uid, disabled: false, ...more });
+
+test('deduplicates group audience, skips unavailable and administrator accounts, and commits one poll and attachment', async () => {
+  const { docs, calls, deliver } = fixture({ groupUsers: new Map([
+    ['one', selectable('one')], ['two', selectable('two')],
+    ['disabled', selectable('disabled', { disabled: true })],
+    ['other-admin', selectable('other-admin', { email: 'Other-Admin@example.test' })],
+    ['out-of-scope', selectable('outside')],
+  ]) });
+  const selected = ['one', 'test-admin', 'two', 'one', 'disabled', 'missing', 'other-admin', 'out-of-scope'];
+  assert.deepEqual(await deliver(groupRequest(selected, { file: attachment })), { requested: 7, sent: 2, skipped: 5 });
+  assert.deepEqual(calls, [['lookup-group', ['disabled', 'missing', 'one', 'other-admin', 'out-of-scope', 'two']],
+    'transaction', ['notice:group', '', '', '2 חשבונות']]);
+  assert.equal(docs.get('approvals/one').noticeHistory.length, 1);
+  assert.deepEqual(docs.get('approvals/one').notice, docs.get('approvals/two').notice);
+  for (const uid of ['test-admin', 'disabled', 'missing', 'other-admin', 'out-of-scope', 'outside']) {
+    assert.equal(docs.has(`approvals/${uid}`), false);
+  }
+  assert.equal(docs.get('approvals/one').notice.file.id, id);
+  assert.deepEqual(docs.get(poll).counts, [0, 0]);
+  assert.equal(docs.get(file).name, 'help-guide.pdf');
+  const stored = docs.get(receipt);
+  assert.deepEqual(Object.keys(stored).sort(), ['adminUid', 'audienceKey', 'createdAt', 'kind', 'sent']);
+  assert.equal(stored.sent, 2);
+});
+
+test('group retry reports the committed outcome without rechecking or widening the group', async () => {
+  const groupUsers = new Map([['one', selectable('one')]]);
+  const { docs, calls, deliver } = fixture({ groupUsers });
+  assert.deepEqual(await deliver(groupRequest(['one', 'two'])), { requested: 2, sent: 1, skipped: 1 });
+  docs.get(poll).counts[0] = 9;
+  docs.get('approvals/one').notice = { id: 'later' };
+  groupUsers.set('two', selectable('two'));
+  groupUsers.delete('one');
+  assert.deepEqual(await deliver(groupRequest(['two', 'one', 'one'])), { requested: 2, sent: 1, skipped: 1 });
+  assert.equal(docs.has('approvals/two'), false);
+  assert.deepEqual(docs.get('approvals/one').notice, { id: 'later' });
+  assert.deepEqual(docs.get(poll).counts, [9, 0]);
+  assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'lookup-group').length, 1);
+  await assert.rejects(deliver(groupRequest(['one', 'three'])), { code: 'already-exists' });
+  await assert.rejects(deliver(request({ uid: 'one' })), { code: 'already-exists' });
+});
+
+test('empty, failed and interrupted group delivery do not leave a poll, file, receipt or audit', async () => {
+  for (const [opts, code] of [
+    [{}, { code: 'failed-precondition' }],
+    [{ failLookup: true }, { code: 'unavailable' }],
+    [{ rejectCommit: true, groupUsers: new Map([['one', selectable('one')]]) }, /interrupted commit/],
+  ]) {
+    const { docs, calls, deliver } = fixture(opts);
+    await assert.rejects(deliver(groupRequest(['one'], { file: attachment })), code);
+    assert.deepEqual([...docs.keys()], [dst]);
+    assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'notice:group'), false);
+  }
+});
+
+test('uses supported bounded directory batches and refuses oversize or ambiguous audiences before lookup', async () => {
+  const audience = Array.from({ length: 250 }, (_, i) => `test-${String(i).padStart(3, '0')}`);
+  const groupUsers = new Map(audience.map(uid => [uid, selectable(uid)]));
+  const { docs, calls, deliver } = fixture({ groupUsers });
+  for (const payload of [groupRequest([]), groupRequest(['one', 'all']), groupRequest(['one', 'slash/value']),
+    groupRequest([...audience, 'too-many']), groupRequest(Array(501).fill('one')),
+    request({ uids: ['one'] })]) {
+    await assert.rejects(deliver(payload), { code: 'invalid-argument' });
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await deliver(groupRequest(audience)), { requested: 250, sent: 250, skipped: 0 });
+  assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] === 'lookup-group').map(call => call[1].length),
+    [100, 100, 50]);
+  assert.equal([...docs.keys()].filter(key => key.startsWith('approvals/')).length, 251);
+});
+
+test('rechecks the receipt inside the transaction if a competing request committed first', async () => {
+  const groupUsers = new Map([['one', selectable('one')]]);
+  const { docs, calls, state, deliver } = fixture({ groupUsers });
+  const audience = groupRequest(['one', 'two']);
+  assert.deepEqual(await deliver(audience), { requested: 2, sent: 1, skipped: 1 });
+  state.staleGroupReceipt = true;
+  groupUsers.set('two', selectable('two'));
+  assert.deepEqual(await deliver(audience), { requested: 2, sent: 1, skipped: 1 });
+  assert.equal(docs.has('approvals/two'), false);
+  assert.equal(docs.get('approvals/one').noticeHistory.length, 1);
+  assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'notice:group').length, 1);
 });

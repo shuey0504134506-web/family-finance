@@ -173,9 +173,9 @@ reconciled before declaring parity with current main:
 
 | Feature | Reference evidence | Acceptance needed in trial |
 | --- | --- | --- |
-| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Single-recipient form supports explicit JSON import and Send, with retry using the same immutable attempt. The same individual draft supports manual links and polls. Add group/broadcast and truthful partial outcomes; verify installed and full admin flows. |
+| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Single-recipient form supports explicit JSON import and Send, with retry using the same immutable attempt. The same individual draft supports manual links and polls. Wire the bounded selected-group server path; add larger audiences and broadcast with truthful outcomes. Verify installed and full admin flows. |
 | Notice buttons and destinations | Main has a shared menu of destinations and an HTTPS validator. Trial parses recipient actions and uses a scoped allowlist in the existing popup/list. | Compare admin send and preview with recipient rendering; complete installed Android/Windows routing. |
-| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Add group/broadcast orchestration and verify full admin-to-recipient behavior, partial delivery and installed retry. No live trial surveys have been sent. |
+| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Extend selected-group orchestration past its atomic pilot limit, add broadcast, and verify full admin-to-recipient behavior, partial delivery and installed retry. No live trial surveys have been sent. |
 | Browser and installed clients | The actual link component passed isolated Chromium checks in Hebrew/English at 240/390/1200 px, with active-space and default-space routing and keyboard activation. | Full popup/list interactions including read state, old-client compatibility and installed-device external handoff; no real message or poll delivery. |
 
 The recipient link slice changes rendering only. Synthetic approval snapshots confirm
@@ -233,6 +233,18 @@ notice. An incomplete structured draft stops Send instead of silently falling
 back to a plain notice; explicitly removing all extras returns to the existing
 plain path. A valid preview is inert. The group and broadcast editors are
 unchanged until their structured delivery contract is ready.
+
+Trial server supports one atomic selected-group operation for up to 250
+distinct explicit accounts. Directory lookups are bounded. Missing and disabled
+accounts and administrators are skipped, and the response separates the
+requested, written, and skipped counts rather than claiming that all selected
+accounts received a notice. No eligible accounts or a failed transaction
+leaves no poll, attachment or operation receipt. A successful repeat returns
+the saved count even if recipient eligibility has since changed; an ID cannot be
+reused for another audience or sender. The server-only group receipt stores
+counts and an audience fingerprint rather than the raw recipient list.
+The pilot cap is below the legacy 500-selection cap: larger groups and
+broadcast still need a validated strategy. No UI wiring or live testing here.
 
 ### Category merge and budget acceptance, Dec 20
 
