@@ -26,7 +26,7 @@ export function NoticePreview({ template }: { template: NoticeTemplate }) {
   </section>;
 }
 
-export function NoticeTemplatePreview() {
+export function NoticeTemplatePreview({ onUse }: { onUse?: (template: NoticeTemplate) => void }) {
   useLang();
   const [source, setSource] = useState('');
   const [check, setCheck] = useState<Check | null>(null);
@@ -38,7 +38,8 @@ export function NoticeTemplatePreview() {
   return <details className="notice-template">
     <summary>תצוגת JSON לבדיקה בלבד</summary>
     <div className="stack">
-      <p>התצוגה לא משנה את טופס השליחה ולא שולחת הודעה.</p>
+      <p>{onUse ? 'אפשר להעתיק את הכותרת, ההודעה, הכפתורים והסקר לטופס לפני השליחה.' :
+        'התצוגה לא משנה את טופס השליחה ולא שולחת הודעה.'}</p>
       <a download="Family-Finance-Messages.txt" href={'data:text/plain;charset=utf-8,' + encodeURIComponent(instructions)}>
         הורדת קובץ ההנחיות
       </a>
@@ -47,7 +48,10 @@ export function NoticeTemplatePreview() {
           onChange={event => { setSource(event.target.value); setCheck(null); }} />
       </label>
       <button className="btn btn-outline" type="button" disabled={!source.trim()} onClick={validate}>בדיקה ותצוגה מקדימה</button>
-      {check && ('error' in check ? <p role="alert">{tr(check.error)}</p> : <NoticePreview template={check.template} />)}
+      {check && ('error' in check ? <p role="alert">{tr(check.error)}</p> : <>
+        <NoticePreview template={check.template} />
+        {onUse && <button className="btn btn-outline" type="button" onClick={() => onUse(check.template)}>העתקה לטופס</button>}
+      </>)}
     </div>
   </details>;
 }

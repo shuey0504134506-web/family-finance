@@ -1,0 +1,53 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+
+const { auth, call, create, collection, functions } = vi.hoisted(() => ({
+  auth: { currentUser: null as { uid: string } | null },
+  call: vi.fn(), create: vi.fn(), collection: vi.fn(), functions: vi.fn(),
+}));
+vi.mock('../firebase/config', () => ({ app: 'fixture-app', auth, db: 'fixture-db' }));
+vi.mock('firebase/functions', () => ({ getFunctions: functions, httpsCallable: create }));
+vi.mock('firebase/firestore', () => ({
+  collection, doc: () => ({ id: 'A'.repeat(20) }),
+}));
+import { makeStructuredNoticeId, sendStructuredNotice } from './structuredNoticeService';
+
+const attempt = { uid: 'recipient', adminUid: 'admin', operationId: 'A'.repeat(20),
+  title: '', text: 'Synthetic', content: { buttons: [] }, file: null };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  auth.currentUser = { uid: 'admin' };
+  create.mockReturnValue(call);
+  call.mockResolvedValue({ data: { sent: 1 } });
+});
+
+it('generates a local ID and uses the same immutable payload on intentional retry', async () => {
+  expect(makeStructuredNoticeId()).toBe(attempt.operationId);
+  expect(collection).toHaveBeenCalledWith('fixture-db', 'noticeDeliveries');
+  expect(create).not.toHaveBeenCalled();
+  call.mockRejectedValueOnce(Error('no response'));
+  await expect(sendStructuredNotice(attempt)).rejects.toThrow('no response');
+  expect(call).toHaveBeenCalledTimes(1);
+  await expect(sendStructuredNotice(attempt)).resolves.toBeUndefined();
+  expect(functions).toHaveBeenCalledWith('fixture-app', 'europe-west1');
+  expect(create).toHaveBeenCalledWith(undefined, 'adminSendNotice', { timeout: 30_000 });
+  expect(call.mock.calls).toEqual([[attempt], [attempt]]);
+});
+
+it('does not contact transport for the wrong displayed account', async () => {
+  auth.currentUser = { uid: 'different-admin' };
+  await expect(sendStructuredNotice(attempt)).rejects.toThrow('Account changed');
+  expect(create).not.toHaveBeenCalled();
+});
+
+it('does not acknowledge delivery after the signed-in instance changed', async () => {
+  call.mockImplementation(async () => { auth.currentUser = { uid: 'admin' }; return { data: { sent: 1 } }; });
+  await expect(sendStructuredNotice(attempt)).rejects.toThrow('Account changed');
+});
+
+it('does not confirm absent, zero, or unexpected recipient counts', async () => {
+  for (const data of [null, { sent: 0 }, { sent: 2 }]) {
+    call.mockResolvedValueOnce({ data });
+    await expect(sendStructuredNotice(attempt)).rejects.toThrow('Delivery unconfirmed');
+  }
+});

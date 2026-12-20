@@ -13,13 +13,11 @@ import {
   type AdminMessage,
   loadAdminLog,
   loadAdminOverview,
-  sendNoticeToGroup,
   setAccountNote,
   type AdminLogEntry,
   setAccountStatus,
   setApprovalRequired,
   subscribeApprovalRequired,
-  sendNotice,
   setPaymentRequest,
   type AdminOverview,
   type AdminUserRow,
@@ -45,6 +43,7 @@ import { useReadyAuth } from '../auth/AuthContext';
 import { useAdminMessages } from './useAdminMessages';
 import { AdminPollResults } from './AdminPollResults';
 import { NoticeTemplatePreview } from './NoticeTemplatePreview';
+import { NoticeForm } from './NoticeForm';
 
 
 
@@ -139,66 +138,6 @@ function AccountUsage({uid}:{uid:string}){
   },[uid]);
   if(!usage)return null;
   return <div><dt>שימוש ב־AI החודש</dt><dd>{usage.requests} בקשות · {usage.tokens.toLocaleString()} טוקנים שדווחו</dd></div>;
-}
-
-function NoticeForm({
-  target,
-  groupUids,
-  existing,
-  onDone,
-  onCancel,
-}: {
-  /** מזהה חשבון, 'all', או 'group' (עם groupUids) */
-  target: string;
-  groupUids?: string[];
-  existing?: boolean;
-  onDone: (message: string) => void;
-  onCancel: () => void;
-}) {
-  const [file,choose]=useState<File>();
-  const [title, setTitle] = useState('');
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (remove: boolean) => {
-    if (!remove && !text.trim()) {
-      setError('יש לכתוב הודעה.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const sent = groupUids
-        ? await sendNoticeToGroup(groupUids, title.trim(), text.trim(),await filePayload(file))
-        : await sendNotice(target, title.trim(), remove ? '' : text.trim(),remove?null:await filePayload(file));
-      onDone(remove ? 'ההודעה הוסרה.' : target === 'all' || groupUids ? `ההודעה נשלחה ל-${sent} חשבונות.` : 'ההודעה נשלחה. תקפוץ אצל המשתמש כשיפתח את האפליקציה.');
-    } catch {
-      setError('השליחה נכשלה. יש לבדוק חיבור ולנסות שוב.');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="stack" role="group" aria-label="שליחת הודעה">
-      <label className="field-label" htmlFor={`notice-title-${target}`}>כותרת (לא חובה)</label>
-      <input id={`notice-title-${target}`} className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
-      <label className="field-label" htmlFor={`notice-text-${target}`}>
-        {target === 'all' ? 'הודעה לכל החשבונות המאושרים' : groupUids ? `הודעה ל-${groupUids.length} החשבונות המסוננים` : 'הודעה'}
-      </label>
-      <textarea id={`notice-text-${target}`} className="input" rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
-      <FilePicker file={file} choose={choose} busy={busy}/>
-      <p className="muted small">ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.</p>
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
-      <div className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(false)}>שליחה</button>
-        {existing ? (
-          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void run(true)}>הסרת ההודעה הקיימת</button>
-        ) : null}
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>ביטול</button>
-      </div>
-    </div>
-  );
 }
 
 function Messages({
@@ -871,7 +810,9 @@ function AdminContent({ uid }: { uid: string }) {
                   </div>
                   {isAdminEmail(u.email) ? null : noticeFor === u.uid ? (
                     <NoticeForm
+                      key={`${uid}:${u.uid}`}
                       target={u.uid}
+                      adminUid={uid}
                       existing={Boolean(u.notice)}
                       onCancel={() => setNoticeFor(null)}
                       onDone={(m) => {
