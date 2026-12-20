@@ -4,6 +4,10 @@ export interface Content { buttons: NoticeButton[]; poll?: NoticePollContent }
 export interface NoticeTemplate { title: string; text: string; content: Content }
 export const destinations: Readonly<Record<string, string>>;
 export const MAX_TEMPLATE_LENGTH: number;
+export const noticeLimits: Readonly<{
+  buttons: number; buttonLabel: number; target: number;
+  minOptions: number; maxOptions: number; option: number; question: number;
+}>;
 export function normalizeNoticeTarget(value: unknown): string | undefined;
 export function parseNoticeButtons(value: unknown): NoticeButton[];
 export function parseNoticePoll(value: unknown): NoticePollContent;

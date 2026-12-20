@@ -173,7 +173,7 @@ reconciled before declaring parity with current main:
 
 | Feature | Reference evidence | Acceptance needed in trial |
 | --- | --- | --- |
-| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Single-recipient form supports explicit JSON import and Send, with retry using the same immutable attempt. Add the manual editor, group/broadcast and truthful partial outcomes; verify installed and full admin flows. |
+| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Single-recipient form supports explicit JSON import and Send, with retry using the same immutable attempt. The same individual draft supports manual links and polls. Add group/broadcast and truthful partial outcomes; verify installed and full admin flows. |
 | Notice buttons and destinations | Main has a shared menu of destinations and an HTTPS validator. Trial parses recipient actions and uses a scoped allowlist in the existing popup/list. | Compare admin send and preview with recipient rendering; complete installed Android/Windows routing. |
 | Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Add group/broadcast orchestration and verify full admin-to-recipient behavior, partial delivery and installed retry. No live trial surveys have been sent. |
 | Browser and installed clients | The actual link component passed isolated Chromium checks in Hebrew/English at 240/390/1200 px, with active-space and default-space routing and keyboard activation. | Full popup/list interactions including read state, old-client compatibility and installed-device external handoff; no real message or poll delivery. |
@@ -226,6 +226,13 @@ The account is checked immediately before transport and before acknowledging a
 response; switching accounts during attachment preparation cancels the operation.
 No live deliveries were made. Retry protection is scoped to the mounted form
 (and the operation ID), not persisted across closing or reloading the screen.
+
+Manual edits to buttons and poll fields use the same draft and the same parser
+and limits as imported JSON. Adding or removing draft fields never sends a
+notice. An incomplete structured draft stops Send instead of silently falling
+back to a plain notice; explicitly removing all extras returns to the existing
+plain path. A valid preview is inert. The group and broadcast editors are
+unchanged until their structured delivery contract is ready.
 
 ### Category merge and budget acceptance, Dec 20
 

@@ -4,6 +4,9 @@ export const destinations = Object.freeze({
   '/settings': 'הגדרות', '/summary': 'סיכום', '/help': 'עזרה', '/search': 'חיפוש',
 });
 export const MAX_TEMPLATE_LENGTH = 20000;
+export const noticeLimits = Object.freeze({
+  buttons: 4, buttonLabel: 48, target: 600, minOptions: 2, maxOptions: 6, option: 80, question: 160,
+});
 
 function fields(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -20,21 +23,21 @@ function line(value, max) {
 export function normalizeNoticeTarget(value) {
   if (typeof value !== 'string') return;
   const target = value.trim();
-  if (!target || target.length > 600) return;
+  if (!target || target.length > noticeLimits.target) return;
   if (Object.hasOwn(destinations, target)) return target;
   if (!/^https:\/\/[^/\s\\]/i.test(target) || /[\s\\]/.test(target) ||
       Array.from(target).some(char => char.charCodeAt(0) < 32)) return;
   try {
     const url = new URL(target);
-    if (url.protocol === 'https:' && !url.username && !url.password && url.href.length <= 600) return url.href;
+    if (url.protocol === 'https:' && !url.username && !url.password && url.href.length <= noticeLimits.target) return url.href;
   } catch { /* Invalid targets are never previewed as actions. */ }
 }
 
 export function parseNoticeButtons(value) {
-  if (!Array.isArray(value) || value.length > 4) throw Error('אפשר להוסיף עד 4 כפתורים');
+  if (!Array.isArray(value) || value.length > noticeLimits.buttons) throw Error('אפשר להוסיף עד 4 כפתורים');
   return Array.from(value, button => {
     fields(button, ['label', 'target']);
-    const label = line(button.label, 48);
+    const label = line(button.label, noticeLimits.buttonLabel);
     const target = normalizeNoticeTarget(button.target);
     if (!target) throw Error('יש לבחור מסך או להזין קישור HTTPS מלא');
     return { label, target };
@@ -43,12 +46,12 @@ export function parseNoticeButtons(value) {
 
 export function parseNoticePoll(value) {
   fields(value, ['question', 'options']);
-  if (!Array.isArray(value.options) || value.options.length < 2 || value.options.length > 6) {
+  if (!Array.isArray(value.options) || value.options.length < noticeLimits.minOptions || value.options.length > noticeLimits.maxOptions) {
     throw Error('יש להזין 2 עד 6 תשובות');
   }
-  const options = Array.from(value.options, option => line(option, 80));
+  const options = Array.from(value.options, option => line(option, noticeLimits.option));
   if (new Set(options).size !== options.length) throw Error('יש להזין תשובות שונות');
-  return { question: line(value.question, 160), options };
+  return { question: line(value.question, noticeLimits.question), options };
 }
 
 export function parseContent(value) {
