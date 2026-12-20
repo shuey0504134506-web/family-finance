@@ -44,6 +44,7 @@ import { SectionItem, useOpenSection, useSectionHeader } from '../settings/Secti
 import { useReadyAuth } from '../auth/AuthContext';
 import { useAdminMessages } from './useAdminMessages';
 import { AdminPollResults } from './AdminPollResults';
+import { NoticeTemplatePreview } from './NoticeTemplatePreview';
 
 
 
@@ -669,6 +670,7 @@ function AdminContent({ uid }: { uid: string }) {
                   </button>
                 )}
                   {notice ? <p className="muted small" role="status">{notice}</p> : null}
+                  <NoticeTemplatePreview key={uid} />
                   <AdminPollResults uid={uid} />
                   <SearchBox value={messageSearch} onChange={setMessageSearch} label="חיפוש בהודעות" />
                   <Messages list={messages.list} loadError={messages.error} search={messageSearch} emailOf={emailOf} />
