@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
+import { parseNoticeSurvey, type NoticeSurvey } from '../domain/noticeSurvey';
 import { parseNoticeLinks, type NoticeLink } from '../domain/noticeLinks';
 
 /**
@@ -18,6 +19,7 @@ export interface PaymentNotice {
 
 export interface AdminNotice {
   links?: NoticeLink[];
+  survey?: NoticeSurvey;
   file?:{id:string;name:string};
   createdAt?: number;
   id: string;
@@ -32,12 +34,13 @@ export interface ApprovalSnapshot {
   notices: AdminNotice[];
 }
 
-function parseNotice(raw: unknown): AdminNotice | null {
+function parseNotice(raw: unknown, votes: unknown): AdminNotice | null {
   const n = raw as (Partial<AdminNotice> & { content?: unknown }) | null | undefined;
   if (!n || typeof n.id !== 'string' || typeof n.text !== 'string' || !n.text) return null;
   const links = parseNoticeLinks(n.content);
+  const survey = parseNoticeSurvey(n.id, n.content, votes);
   return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text,
-    createdAt: n.createdAt, file: n.file ?? undefined, ...(links ? { links } : {}) };
+    createdAt: n.createdAt, file: n.file ?? undefined, ...(links ? { links } : {}), ...(survey ? { survey } : {}) };
 }
 
 function parsePayment(raw: unknown): PaymentNotice | null {
@@ -88,11 +91,13 @@ export function subscribeApproval(
         return;
       }
       const data = snap.data();
-      const notice = parseNotice(data?.notice);
+      const state = snap.exists() ? parse(data?.status) : 'none';
+      const votes: unknown = data?.noticeVotes;
+      const notice = parseNotice(data?.notice, votes);
       const history: unknown[] = Array.isArray(data?.noticeHistory) ? data.noticeHistory : [];
-      const notices = Array.from(new Map([...history.map(parseNotice), notice].filter((n): n is AdminNotice => n !== null).map(n => [n.id, n])).values());
+      const notices = Array.from(new Map([...history.map(raw => parseNotice(raw, votes)), notice].filter((n): n is AdminNotice => n !== null).map(n => [n.id, n])).values());
       onState({
-        state: snap.exists() ? parse(snap.data().status) : 'none',
+        state,
         payment: snap.exists() ? parsePayment(snap.data().payment) : null,
         notice,
         notices,

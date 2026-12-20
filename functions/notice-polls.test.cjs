@@ -106,3 +106,11 @@ test('rejects invalid options and leaves malformed stored results unchanged', as
   await assert.rejects(f.vote(f.request), { code: 'failed-precondition' });
   assert.equal(f.writes(), 0);
 });
+
+test('an account switch does not vote for the newly signed-in recipient', async () => {
+  const f = fixture();
+  await assert.rejects(f.vote({ ...f.request, data: { id, choice: 0, recipientUid: 'previous-demo' } }),
+    { code: 'permission-denied' });
+  assert.equal(f.transactions(), 0);
+  assert.deepEqual(await f.vote({ ...f.request, data: { id, choice: 0, recipientUid: uid } }), { choice: 0 });
+});

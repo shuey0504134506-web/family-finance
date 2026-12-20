@@ -25,11 +25,15 @@ async function verifyVoter(request, getAuth) {
 
 function noticeVoteHandler({ getAuth, getFirestore }) {
   return async request => {
-    const { id, choice } = request.data ?? {};
+    const { id, choice, recipientUid } = request.data ?? {};
     if (typeof id !== 'string' || !/^[a-zA-Z0-9]{20}$/.test(id) || !Number.isInteger(choice) || choice < 0 || choice >= 6) {
       throw new HttpsError('invalid-argument', 'בחירה לא תקינה');
     }
     const uid = await verifyVoter(request, getAuth);
+    // New clients bind the vote to the account shown at selection time.
+    if (recipientUid !== undefined && recipientUid !== uid) {
+      throw new HttpsError('permission-denied', 'החשבון התחלף');
+    }
     const db = getFirestore();
     const poll = db.collection('noticePolls').doc(id);
     const recipient = db.collection('approvals').doc(uid);
