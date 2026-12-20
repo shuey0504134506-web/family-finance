@@ -436,6 +436,16 @@ exports.downloadNoticeFile=onCall({region:REGION},async request=>{
   const uid=await requireActiveAccount(request);
   return download(getFirestore(),uid,request.data?.id);
 });
+const { vote } = require('./notice-polls');
+exports.voteNotice = onCall({ region: REGION }, request =>
+  vote(getFirestore(), request.auth?.uid, request.data?.id, request.data?.choice));
+
+exports.adminNoticePolls = onCall({ region: REGION }, async request => {
+  await requireAdmin(request);
+  const results = await getFirestore().collection('noticePolls').orderBy('createdAt', 'desc').limit(50).get();
+  return results.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+});
+
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
   await requireAdmin(request);
   const { uid, uids, title, text } = request.data ?? {};
@@ -443,6 +453,22 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
   const body = clean(text, 1000);
   const db = getFirestore();
   
+
+  async function makeNotice() {
+    const id = db.collection('approvals').doc().id;
+    const notice = { id, title: clean(title, 80), text: body, createdAt: Date.now() };
+    if (request.data.content != null) {
+      const { parseContent } = await import('./notice-content.mjs');
+      try { notice.content = parseContent(request.data.content); }
+      catch { throw new HttpsError('invalid-argument', 'תוכן הודעה לא תקין'); }
+    }
+    notice.file = await attach(db, request.data.file);
+    const poll = notice.content?.poll;
+    if (poll) await db.collection('noticePolls').doc(id).create({
+      ...poll, createdAt: notice.createdAt, title: notice.title, counts: poll.options.map(() => 0)
+    });
+    return notice;
+  }
 
   // קבוצה נבחרת (למשל אחרי סינון ברשימת החשבונות): רשימת מזהים
   if (Array.isArray(uids)) {
@@ -454,10 +480,10 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       if (u) adminUids.add(u.uid);
     }
     const targets = list.filter((x) => !adminUids.has(x));
-    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
+    const notice = await makeNotice();
     for (let i = 0; i < targets.length; i += 400) {
       const batch = db.batch();
-      targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
+      targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { mergeFields: ['notice', 'noticeHistory'] }));
       await batch.commit();
     }
     await logAction('notice:group', '', '', `${targets.length} חשבונות`);
@@ -473,8 +499,8 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       await ref.set({ notice: FieldValue.delete() }, { merge: true });
       return { sent: 0 };
     }
-    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
-    await ref.set({ notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true });
+    const notice = await makeNotice();
+    await ref.set({ notice, noticeHistory: FieldValue.arrayUnion(notice) }, { mergeFields: ['notice', 'noticeHistory'] });
     await logAction('notice:one', uid, target.email, '');
     return { sent: 1 };
   }
@@ -486,11 +512,11 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
     if (u) adminUids.add(u.uid);
   }
   const snap = await db.collection('approvals').where('status', '==', 'approved').get();
-  const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
+  const notice = await makeNotice();
   const docs = snap.docs.filter((d) => !adminUids.has(d.id));
   for (let i = 0; i < docs.length; i += 400) {
     const batch = db.batch();
-    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
+    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { mergeFields: ['notice', 'noticeHistory'] }));
     await batch.commit();
   }
   await logAction('notice:all', '', '', `${docs.length} חשבונות`);

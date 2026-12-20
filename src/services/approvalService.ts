@@ -1,3 +1,4 @@
+import { parseContent, type Content } from '../../functions/notice-content.mjs';
 import { doc, getDoc, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
@@ -16,6 +17,8 @@ export interface PaymentNotice {
 }
 
 export interface AdminNotice {
+  content?: Content;
+  choice?: number;
   file?:{id:string;name:string};
   createdAt?: number;
   id: string;
@@ -33,7 +36,9 @@ export interface ApprovalSnapshot {
 function parseNotice(raw: unknown): AdminNotice | null {
   const n = raw as Partial<AdminNotice> | null | undefined;
   if (!n || typeof n.id !== 'string' || typeof n.text !== 'string' || !n.text) return null;
-  return { id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt,file:n.file??undefined };
+  let content: Content | undefined;
+  try { if (n.content) content = parseContent(n.content); } catch { /* keep readable text */ }
+  return { content, id: n.id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt,file:n.file??undefined };
 }
 
 function parsePayment(raw: unknown): PaymentNotice | null {
@@ -91,7 +96,7 @@ export function subscribeApproval(
         state: snap.exists() ? parse(snap.data().status) : 'none',
         payment: snap.exists() ? parsePayment(snap.data().payment) : null,
         notice,
-        notices,
+        notices: notices.map(n => ({ ...n, choice: data?.noticeVotes?.[n.id] })),
       });
     },
     () => onUnavailable(),
