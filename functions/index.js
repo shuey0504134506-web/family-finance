@@ -441,8 +441,11 @@ exports.voteNotice = onCall({ region: REGION }, noticeVoteHandler({ getAuth, get
 const { noticePollResultsHandler } = require('./notice-poll-results');
 exports.adminNoticePolls = onCall({ region: REGION }, noticePollResultsHandler({ requireAdmin, getFirestore }));
 
+const { structuredNoticeDelivery } = require('./structured-notice-delivery');
+const deliverStructuredNotice = structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction });
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
   await requireAdmin(request);
+  if (request.data?.content != null) return deliverStructuredNotice(request);
   const { uid, uids, title, text } = request.data ?? {};
   const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const body = clean(text, 1000);

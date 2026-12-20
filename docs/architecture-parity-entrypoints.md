@@ -173,9 +173,9 @@ reconciled before declaring parity with current main:
 
 | Feature | Reference evidence | Acceptance needed in trial |
 | --- | --- | --- |
-| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Attach structured content to intentional sends and add the manual editor; verify parity, legacy text/file and partial delivery for all recipient modes. |
+| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Wire the manual editor and JSON import to intentional sends and verify legacy text/file; implement group/broadcast delivery and truthful partial outcomes. A single-recipient structured server path is present but not exposed by this trial editor. |
 | Notice buttons and destinations | Main has a shared menu of destinations and an HTTPS validator. Trial parses recipient actions and uses a scoped allowlist in the existing popup/list. | Compare admin send and preview with recipient rendering; complete installed Android/Windows routing. |
-| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Add authoring and delivery orchestration. Verify partial delivery and installed retry; no surveys currently authored by the trial. |
+| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Wire authoring to the tested single-recipient transaction; add group/broadcast orchestration and verify partial delivery and installed retry. No trial surveys have been sent. |
 | Browser and installed clients | The actual link component passed isolated Chromium checks in Hebrew/English at 240/390/1200 px, with active-space and default-space routing and keyboard activation. | Full popup/list interactions including read state, old-client compatibility and installed-device external handoff; no real message or poll delivery. |
 
 The recipient link slice changes rendering only. Synthetic approval snapshots confirm
@@ -201,7 +201,21 @@ instruction source matches current main byte for byte. Preview-only checks
 preserve the existing send form; editing invalid JSON clears the preview while
 text, links and polls already delivered continue to be read independently. The
 preview cannot open a destination or submit a poll, and no sending endpoint was
-changed. Local server delivery validation should reuse the same parser.
+changed in that preview-only slice.
+
+The next trial slice adds an intentional structured path to the existing callable
+for one recipient after the existing fresh administrator check. It validates via
+the same parser. The recipient notice and history, optional attachment and poll
+and a server-only operation receipt are saved in one transaction. A caller must
+bind the visible administrator account and reuse a unique operation ID only
+for retrying that same send. A retry does not replace the latest notice or
+reset poll counts; a reused ID bound to a different recipient is rejected.
+The six added mocked server tests cover these outcomes, an interrupted commit,
+and validation/recipient lookup before storage. Requests without structured
+content still take the existing legacy path. No UI sends, live notices, Rules
+changes, deploys or full admin flow checks. Future scope: group/broadcast with
+honest partial delivery, UI operation ID lifecycle and native acceptance;
+review deletion/retention of delivery receipts before release.
 
 ### Category merge and budget acceptance, Dec 20
 
