@@ -28,7 +28,7 @@ it('generates a local ID and uses the same immutable payload on intentional retr
   call.mockRejectedValueOnce(Error('no response'));
   await expect(sendStructuredNotice(attempt)).rejects.toThrow('no response');
   expect(call).toHaveBeenCalledTimes(1);
-  await expect(sendStructuredNotice(attempt)).resolves.toBeUndefined();
+  await expect(sendStructuredNotice(attempt)).resolves.toEqual({ requested: 1, sent: 1, skipped: 0 });
   expect(functions).toHaveBeenCalledWith('fixture-app', 'europe-west1');
   expect(create).toHaveBeenCalledWith(undefined, 'adminSendNotice', { timeout: 30_000 });
   expect(call.mock.calls).toEqual([[attempt], [attempt]]);
@@ -50,4 +50,28 @@ it('does not confirm absent, zero, or unexpected recipient counts', async () => 
     call.mockResolvedValueOnce({ data });
     await expect(sendStructuredNotice(attempt)).rejects.toThrow('Delivery unconfirmed');
   }
+});
+
+it('accepts a group result only when all counts account for the same explicit audience', async () => {
+  const { uid: _uid, ...fields } = attempt;
+  expect(_uid).toBe('recipient');
+  const group = { ...fields, uids: ['one', 'two', 'three'] };
+  const counted = { requested: 3, sent: 2, skipped: 1 };
+  call.mockResolvedValueOnce({ data: counted });
+  await expect(sendStructuredNotice(group)).resolves.toEqual(counted);
+  expect(call).toHaveBeenCalledWith(group);
+  for (const data of [{ requested: 2, sent: 1, skipped: 1 }, { ...counted, skipped: 0 },
+    { requested: 3, sent: 0, skipped: 3 }, { requested: 3, sent: 1.5, skipped: 1.5 }]) {
+    call.mockResolvedValueOnce({ data });
+    await expect(sendStructuredNotice(group)).rejects.toThrow('Delivery unconfirmed');
+  }
+});
+
+it('blocks empty, duplicate, and over-limit group scopes locally', async () => {
+  const { uid: _uid, ...fields } = attempt;
+  expect(_uid).toBe('recipient');
+  for (const uids of [[], ['duplicate', 'duplicate'], Array.from({ length: 251 }, (_, i) => `test-${i}`)]) {
+    await expect(sendStructuredNotice({ ...fields, uids })).rejects.toThrow('Invalid selected group');
+  }
+  expect(create).not.toHaveBeenCalled();
 });

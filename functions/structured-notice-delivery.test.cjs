@@ -190,7 +190,7 @@ test('group retry reports the committed outcome without rechecking or widening t
 
 test('empty, failed and interrupted group delivery do not leave a poll, file, receipt or audit', async () => {
   for (const [opts, code] of [
-    [{}, { code: 'failed-precondition' }],
+    [{}, { code: 'failed-precondition', details: { reason: 'no-eligible-recipients' } }],
     [{ failLookup: true }, { code: 'unavailable' }],
     [{ rejectCommit: true, groupUsers: new Map([['one', selectable('one')]]) }, /interrupted commit/],
   ]) {

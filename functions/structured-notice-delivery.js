@@ -3,9 +3,6 @@ const { createHash } = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { validateFile } = require('./notice-files');
 
-// Keep the entire pilot group in one transaction, including poll, file and receipt.
-const MAX_ATOMIC_GROUP = 250;
-const MAX_GROUP_INPUT = 500;
 const AUTH_LOOKUP_BATCH = 100;
 
 function isRecipient(uid) {
@@ -13,15 +10,15 @@ function isRecipient(uid) {
     uid !== '.' && uid !== '..' && uid !== 'all' && !uid.includes('/');
 }
 
-function groupAudience(uid, uids) {
+function groupAudience(uid, uids, maxGroupInput, maxAtomicGroup) {
   if (uids === undefined) return null;
-  if (uid !== undefined || !Array.isArray(uids) || !uids.length || uids.length > MAX_GROUP_INPUT ||
+  if (uid !== undefined || !Array.isArray(uids) || !uids.length || uids.length > maxGroupInput ||
       !Array.from(uids).every(isRecipient)) {
     throw new HttpsError('invalid-argument', 'נדרשת רשימת נמענים תקינה');
   }
   const ids = [...new Set(uids)].sort();
-  if (ids.length > MAX_ATOMIC_GROUP) {
-    throw new HttpsError('invalid-argument', 'אפשר לשלוח לקבוצה של עד 250 חשבונות');
+  if (ids.length > maxAtomicGroup) {
+    throw new HttpsError('invalid-argument', `אפשר לשלוח לקבוצה של עד ${maxAtomicGroup} חשבונות`);
   }
   // Compare retry scope without storing the selected group in the operation receipt.
   return { ids, key: createHash('sha256').update(JSON.stringify(ids)).digest('hex') };
@@ -64,7 +61,8 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
   return async request => {
     const { uid, uids, title = '', text, content, operationId, adminUid, file: input } = request.data;
     if (adminUid !== request.auth.uid) throw new HttpsError('permission-denied', 'החשבון התחלף');
-    const audience = groupAudience(uid, uids);
+    const { parseContent, MAX_ATOMIC_NOTICE_GROUP, MAX_NOTICE_GROUP_SELECTION } = await import('./notice-content.mjs');
+    const audience = groupAudience(uid, uids, MAX_NOTICE_GROUP_SELECTION, MAX_ATOMIC_NOTICE_GROUP);
     if ((!audience && !isRecipient(uid)) ||
         typeof operationId !== 'string' || !/^[a-zA-Z0-9]{20}$/.test(operationId) ||
         typeof title !== 'string' || title.length > 80 ||
@@ -72,7 +70,6 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
       throw new HttpsError('invalid-argument', 'נדרשת הודעה תקינה');
     }
 
-    const { parseContent } = await import('./notice-content.mjs');
     let parsed;
     try { parsed = parseContent(content); }
     catch { throw new HttpsError('invalid-argument', 'תוכן הודעה לא תקין'); }
@@ -108,7 +105,8 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
       const { result, created } = await db.runTransaction(async tx => {
         const existing = groupResult((await tx.get(receipt)).data(), audience, adminUid);
         if (existing) return { result: existing, created: false };
-        if (!targets.length) throw new HttpsError('failed-precondition', 'אין נמענים זמינים בקבוצה');
+        if (!targets.length) throw new HttpsError('failed-precondition', 'אין נמענים זמינים בקבוצה',
+          { reason: 'no-eligible-recipients' });
         const sent = targets.length;
         const requested = audience.ids.length;
         writeDelivery(tx, targets, { kind: 'group', audienceKey: audience.key, sent });

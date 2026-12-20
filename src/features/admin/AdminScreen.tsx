@@ -714,7 +714,9 @@ function AdminContent({ uid }: { uid: string }) {
                   </div>
                   {noticeFor === 'group' ? (
                     <NoticeForm
+                      key={uid}
                       target="group"
+                      adminUid={uid}
                       groupUids={filteredUsers.filter((u) => !isAdminEmail(u.email)).map((u) => u.uid)}
                       onCancel={() => setNoticeFor(null)}
                       onDone={(m) => {
