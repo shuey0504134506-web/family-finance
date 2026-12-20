@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { businessSpace, HOUSEHOLD_SPACE } from '../domain/spaces';
-import type { Category } from '../domain/types';
+import { budgetDocId, effectiveMonthly, splitBudgets } from '../domain/budget';
+import type { Budget, Category } from '../domain/types';
 import { renameTransactionCategory } from './renameTransactionCategory';
 
 const fixture = vi.hoisted(() => {
@@ -143,4 +144,31 @@ it('renames home records without updating a business record with the same catego
   expect(read('standingOrders/home')?.categoryName).toBe('Home materials');
   expect(read('businessTransactions/studio')?.categoryName).toBe('Old name');
   expect(read('standingOrders/studio')?.categoryName).toBe('Old name');
+});
+
+it('keeps business monthly and annual budget projections stable across a rename', async () => {
+  const inputs = [[undefined, 579], ['2026-12', 0], ['2026', 16665]] as const;
+  const rows = inputs.map(([period, amountAgorot]): Budget => ({
+    id: budgetDocId('target', period), categoryId: 'target', amountAgorot,
+    scope: 'business', businessId: 'studio', createdAt: 3, updatedAt: 5,
+    ...(period ? { period } : {}),
+  }));
+  for (const row of rows) put('budgets/' + row.id, { ...row });
+  const otherOwnerPath = 'users/other-demo-owner/businessTransactions/history';
+  fixture.docs.set(otherOwnerPath, { id: 'history', ...refData });
+  seed('businessTransactions/history');
+
+  await renameTransactionCategory(owner, false, space, starter, 'Materials');
+
+  const actual = rows.map(({ id }) => {
+    const saved = read('budgets/' + id);
+    if (!saved) throw Error('Budget missing after category rename');
+    return saved as Budget & Record<string, unknown>;
+  });
+  expect(actual).toEqual(rows);
+  expect(effectiveMonthly(actual, 'business', 'studio', '2026-11').byCategory.get('target')).toBe(579);
+  expect(effectiveMonthly(actual, 'business', 'studio', '2026-12').byCategory.get('target')).toBe(0);
+  expect(splitBudgets(actual, 'business', 'studio', '2026').byCategory.get('target')).toBe(16665);
+  expect(read('businessTransactions/history')?.categoryName).toBe('Materials');
+  expect(fixture.docs.get(otherOwnerPath)).toEqual({ id: 'history', ...refData });
 });

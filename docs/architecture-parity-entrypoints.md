@@ -179,3 +179,21 @@ must be reconciled before declaring parity with current main:
 This checkpoint does not alter notices, recipient data, authorization rules,
 or the running app. Treat checks of account state and notification delivery
 as separate from a parser/component pass.
+
+### Category merge and budget acceptance, Dec 20
+
+Pinned reference main `01970bd0b918104e080cbcdad257b0b11bf5e686`:
+the nine existing manager service tests and four additional isolated budget
+cases passed. When keeping either category ID, monthly overrides replace
+only their original category's regular amount, annual limits stay separate,
+and results retain integer minor units in the selected business. Reject
+mixed currencies (including a conflict introduced only by a monthly override)
+and amounts above the persisted limit; accept the limit itself. These are
+reference behaviors, not yet ported merge functionality.
+
+The trial rename test checks that the existing account-scoped form service
+leaves regular, explicit zero monthly, and annual budgets byte-for-value
+unchanged along with a second account's same-ID transaction. Do not mark
+the category manager, debt edits, or merges as complete. The next service
+slice should preserve these behaviors without claiming protection against
+new records created after the initial discovery.
