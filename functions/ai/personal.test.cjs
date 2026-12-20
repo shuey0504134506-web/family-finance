@@ -51,3 +51,73 @@ test('session keys belong to one uid, never touch storage and never use the owne
   await assert.rejects(personalConfig(db,'one',{...input,sessionKeys:{groq:null}}));
   await assert.rejects(personalConfig(db,'one'));
 });
+
+const accountA='a'.repeat(32), accountB='b'.repeat(32);
+const cloudflareBase='https://api.cloudflare.com/client/v4/accounts';
+const providerReply=(result,more={})=>({ok:true,status:200,json:async()=>({success:true,result,...more})});
+
+test('Cloudflare checks metadata for a unique discovered account without running inference',async t=>{
+  const stub=t.mock.method(globalThis,'fetch',async url=>{
+    if(url===cloudflareBase+'?per_page=50')return providerReply([{id:accountA,name:'Synthetic workspace'}]);
+    if(url===cloudflareBase+'/'+accountA+'/ai/models/search?per_page=1')return providerReply([]);
+    throw Error('unexpected endpoint');
+  });
+  const patch=await changes({cloudflare:sample});
+  assert.equal(patch.cloudflare.accountId,accountA);
+  assert.equal(stub.mock.callCount(),2);
+  for(const {arguments:[,options]} of stub.mock.calls){
+    assert.equal(options.redirect,'error');
+    assert.equal(options.body,undefined);
+    assert.equal(options.headers.Authorization,'Bearer '+sample);
+  }
+});
+
+test('Cloudflare reports safe choices without guessing, even if a later page exists',async t=>{
+  const stub=t.mock.method(globalThis,'fetch',async()=>providerReply([
+    {id:accountA,name:'Demo',privateField:'does not belong in choices'},
+  ],{result_info:{total_count:2}}));
+  await assert.rejects(changes({cloudflare:sample}),e=>{
+    assert.equal(e.code,'invalid-argument');
+    assert.deepEqual(e.details,{reason:'choose',accounts:[{id:accountA,name:'Demo'}]});
+    return true;
+  });
+  assert.equal(stub.mock.callCount(),1);
+});
+
+test('Explicit Cloudflare account stays in the temporary provider config for its owner only',async t=>{
+  const db=store();
+  const stub=t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(url,cloudflareBase+'/'+accountB+'/ai/models/search?per_page=1');
+    return providerReply([]);
+  });
+  const input={sessionOwner:'one',sessionKeys:{cloudflare:sample},sessionRevision:32,cloudflareAccountId:accountB};
+  assert.equal((await personalConfig(db,'one',input)).providers.cloudflare.accountId,accountB);
+  assert.equal(db.docs.size,0);
+  await assert.rejects(personalConfig(db,'two',input),{code:'permission-denied'});
+  assert.equal(stub.mock.callCount(),1);
+});
+
+test('Cloudflare invalid selection and rejected metadata access leave configuration unchanged',async t=>{
+  const db=store();
+  const stub=t.mock.method(globalThis,'fetch',async()=>({ok:false,status:403}));
+  await assert.rejects(savePersonal(db,'one',{revision:0,keys:{cloudflare:sample},cloudflareAccountId:'not-an-id'}),
+    e=>e.details?.reason==='id');
+  assert.equal(stub.mock.callCount(),0);
+  await assert.rejects(savePersonal(db,'one',{revision:0,keys:{cloudflare:sample},cloudflareAccountId:accountB}),
+    e=>e.details?.reason==='workers');
+  assert.equal(stub.mock.callCount(),1);
+  assert.equal(db.docs.size,0);
+});
+
+test('Cloudflare uses the exact selected account for a normal persistent save',async t=>{
+  const db=store();
+  const stub=t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(url,cloudflareBase+'/'+accountB+'/ai/models/search?per_page=1');
+    return providerReply([]);
+  });
+  const status=await savePersonal(db,'one',{revision:0,keys:{cloudflare:sample},cloudflareAccountId:accountB});
+  assert.deepEqual(status.providers,['cloudflare']);
+  assert.equal(status.cloudflareAccountId,undefined);
+  assert.equal((await personalConfig(db,'one')).providers.cloudflare.accountId,accountB);
+  assert.equal(stub.mock.callCount(),1);
+});

@@ -350,3 +350,14 @@ synthetic transfer drops the first commit's reply; the next read presents
 only the uncommitted row, with no duplicate amounts or IDs after completion.
 The transfer layout and confirmation flow are unchanged. These service
 checks use an in-memory store, not installed devices or a live connection.
+
+## Cloudflare account selection: server contract
+
+The existing save and temporary configuration routes accept an explicitly
+selected account ID. Discovery only auto-selects a unique complete result.
+Several results or evidence of further results prompt a choice instead of
+assuming an account. The server verifies Workers AI model metadata access;
+this does not send financial data or verify that inference can run. The saved
+credential format and provider-independent batching are unchanged. The trial
+client's picker, manual entry, and temporary selection state are a follow-up
+and have not yet been brought to parity.

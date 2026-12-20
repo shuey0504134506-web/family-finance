@@ -2,6 +2,7 @@
 const {randomBytes,createCipheriv,createDecipheriv}=require('node:crypto');
 const {HttpsError}=require('firebase-functions/v2/https');
 const {FREE_MODELS}=require('./routing');
+const {resolveCloudflareAccount}=require('./cloudflare-account');
 
 function encryptionKey(){
   const key=Buffer.from(process.env.AI_VAULT_KEY || '', 'base64');
@@ -21,7 +22,7 @@ function open(uid,record){
   cipher.setAuthTag(Buffer.from(record.tag,'base64'));
   return JSON.parse(Buffer.concat([cipher.update(Buffer.from(record.data,'base64')),cipher.final()]).toString());
 }
-async function changes(input){
+async function changes(input,accountId){
   if(!input || typeof input!=='object'||Array.isArray(input)||!Object.keys(input).length)
     throw new HttpsError('invalid-argument','יש להזין מפתח או לבחור הסרה.');
   const patch={};
@@ -30,21 +31,11 @@ async function changes(input){
       throw new HttpsError('invalid-argument','יש לבדוק את פורמט המפתח.');
     patch[id]=key===null?null:{apiKey:key,model:'auto',enabled:true,freeConfirmed:true};
   }
-  // Resolve one scoped account without asking for its identifier in the form.
-  if(patch.cloudflare){
-    try{
-      const res=await fetch('https://api.cloudflare.com/client/v4/accounts?per_page=2',{
-        headers:{Authorization:'Bearer '+patch.cloudflare.apiKey},redirect:'error',signal:AbortSignal.timeout(8000)
-      });
-      const data=res.ok?await res.json():null;
-      if(!data?.success||data.result.length!==1||!/^[a-f0-9]{32}$/i.test(data.result[0].id)) throw Error();
-      patch.cloudflare.accountId=data.result[0].id;
-    }catch{throw new HttpsError('invalid-argument','Cloudflare דורש מפתח לחשבון אחד עם הרשאת קריאת פרטי חשבון. אפשר להשאיר אותו ריק.');}
-  }
+  if(patch.cloudflare)patch.cloudflare.accountId=await resolveCloudflareAccount(patch.cloudflare.apiKey,accountId);
   return patch;
 }
 async function savePersonal(db,uid,input){
-  const patch=await changes(input.keys);
+  const patch=await changes(input.keys,input.cloudflareAccountId);
   const ref=db.collection('aiVault').doc(uid);
   const access=db.collection('aiAccess').doc(uid);
   return db.runTransaction(async tx=>{
@@ -68,7 +59,7 @@ async function savePersonal(db,uid,input){
 async function personalConfig(db,uid,input){
   if(input?.sessionKeys){
     if(input.sessionOwner!==uid)throw new HttpsError('permission-denied','החשבון התחלף.');
-    const providers=await changes(input.sessionKeys);
+    const providers=await changes(input.sessionKeys,input.cloudflareAccountId);
     if(Object.values(providers).some(v=>!v))throw new HttpsError('invalid-argument','מפתח לא תקין.');
     return {providers,updatedAt:Number(input.sessionRevision)||0,model:'auto',perUserDaily:200,reviewCacheEnabled:false};
   }
