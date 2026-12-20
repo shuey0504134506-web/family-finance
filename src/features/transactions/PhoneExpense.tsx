@@ -1,19 +1,23 @@
 import {phoneDefaults} from '../../services/phoneDefaults';
 import {useCategories} from '../../hooks/useCategories';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {getFunctions, httpsCallable} from 'firebase/functions';
 import {app,auth} from '../../firebase/config';
 import type {Category} from '../../domain/types';
 import {useEngines} from '../settings/AiEngines';
 import {useReadyAuth} from '../auth/AuthContext';
+import {pairingStillPending,reconcilePairingStatus,withoutPairingCode} from './phonePairingStatus';
 
 type Ticket={pending?:boolean;lines?:{id:string;last:string;phone?:string}[];pin?:string;did:string;until?:number;dry?:boolean;linked?:boolean;last?:string;guided?:boolean;audio?:string};
-const call=async (uid:string,data:unknown)=>{
+const call=async (uid:string,data:unknown,timeout?:number)=>{
   if(auth.currentUser?.uid!==uid)throw Error();
-  const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket')(data);
+  const result=await httpsCallable<unknown,Ticket>(getFunctions(app,'europe-west1'),'phoneTicket',timeout===undefined?undefined:{timeout})(data);
   if(auth.currentUser?.uid!==uid)throw Error();
   return result.data;
 };
+const readPairingStatus=(uid:string)=>call(uid,{status:true},15_000);
+const pairingStatusError='לא ניתן לאמת את מצב הקו.';
+
 export function PhoneSettings({uid}:{uid:string}){
   return <PhoneExpense key={uid} uid={uid}/>;
 }
@@ -36,42 +40,59 @@ export function PhoneExpense({uid}:{uid:string}) {
   const [message,notify]=useState('');
   const [consent,approve]=useState(false);
   const [disconnect,setDisconnect]=useState('');
+  const requestInFlight=useRef(false);
+  const expiry=ticket?.pending?ticket.until:undefined;
+  useEffect(()=>{
+    if(!expiry)return;
+    const expire=()=>setTicket(old=>old?.until===expiry?withoutPairingCode(old):old);
+    const timer=window.setTimeout(expire,Math.max(0,expiry-Date.now()));
+    return ()=>window.clearTimeout(timer);
+  },[expiry]);
   useEffect(()=>{
     if(busy)return;
     let active=true;
     let timer:number|undefined;
+    function schedule(){
+      if(!pairingStillPending(ticket,Date.now()))return;
+      timer=window.setTimeout(refresh,7_000);
+    }
     async function refresh(){
       try{
-        const r=await call(uid,{status:true});
+        const r=await readPairingStatus(uid);
         if(!active)return;
-        setTicket(old=>r.pending&&old?.pin&&old.until===r.until?{...r,pin:old.pin}:r);
-        if(r.pending)timer=window.setTimeout(refresh,7000);
+        setTicket(old=>reconcilePairingStatus(old,r,Date.now()));
+        notify(old=>old===pairingStatusError?'':old);
       }catch{
-        if(active)notify('לא ניתן לאמת את מצב הקו.');
+        if(!active)return;
+        notify(pairingStatusError);
+        schedule();
       }
     }
     if(!ticket)void refresh();
-    else if(ticket.pending)timer=window.setTimeout(refresh,Math.min(7000,Math.max(500,(ticket.until??Date.now()+7000)-Date.now())));
+    else schedule();
     return ()=>{active=false;window.clearTimeout(timer);};
   },[busy,ticket,uid]);
   async function request(mode:'issue'|'cancelCode'|'disconnect'|'refresh'){
-    if(busy)return;
+    if(requestInFlight.current)return;
+    requestInFlight.current=true;
     setBusy(true);notify('');
     try{
       if(mode==='issue'){
         const r=await call(uid,{consent,additional:true,defaults:phoneDefaults()});
-        setTicket(r);approve(false);
+        setTicket(pairingStillPending(r,Date.now())?r:withoutPairingCode(r));
+        approve(false);
       }else{
         if(mode==='disconnect')await call(uid,{cancel:true,lineId:disconnect});
         if(mode==='cancelCode')await call(uid,{cancelCode:true});
-        const r=await call(uid,{status:true});
-        setTicket(old=>r.pending&&old?.pin&&old.until===r.until?{...r,pin:old.pin}:r);
+        if(mode!=='refresh')setTicket(old=>old&&withoutPairingCode(old));
+        const r=await readPairingStatus(uid);
+        setTicket(old=>reconcilePairingStatus(old,r,Date.now()));
         if(mode==='disconnect')notify('המספר נותק והקוד בוטל.');
       }
       setDisconnect('');
     }catch{
-      notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':'לא ניתן לאמת את מצב הקו.');
-    }finally{setBusy(false);}
+      notify(mode==='issue'?'לא ניתן להפיק קוד כעת.':pairingStatusError);
+    }finally{requestInFlight.current=false;setBusy(false);}
   }
   return <div className="stack">
     <a className="btn btn-secondary" href="tel:0772293354"><bdi>077-229-3354</bdi></a>

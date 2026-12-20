@@ -381,3 +381,15 @@ business, and rejecting stale or failed edits without a partial write. New
 records created concurrently after discovery and installed devices were not
 covered. The full category manager route, create/merge and debt-specific rename
 remain separate work.
+
+## Phone pairing status
+
+Phone pairing status reads have a bounded timeout. A failed status probe during
+an unexpired pairing can retry, but an expired pairing stops polling. The
+existing one-time code is shown only for the same valid request and disappears
+when it expires or a cancellation is acknowledged, even if the follow-up read
+fails. No provider calls, phone linking rules, linked-account access, or
+recording and draft behavior changed.
+The actual pairing view was checked with a fake callable and a simulated
+clock in Chromium, in Hebrew and English at 240/390/1200px. The check did
+not call, link, or disconnect a real phone number.
