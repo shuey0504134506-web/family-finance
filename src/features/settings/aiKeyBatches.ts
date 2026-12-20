@@ -12,7 +12,7 @@ export async function saveAiKeyBatches(
   const batches = [entries.filter(([id]) => id !== 'cloudflare'), entries.filter(([id]) => id === 'cloudflare')];
   const pending = { ...keys };
   let saved: SavedBatch | undefined;
-  let failure: { cause: unknown } | undefined;
+  let failure: { cause: unknown; phase: 'general' | 'cloudflare' } | undefined;
   for (const batch of batches) {
     if (!isCurrent()) return;
     if (!batch.length) continue;
@@ -22,7 +22,7 @@ export async function saveAiKeyBatches(
       for (const [id] of batch) delete pending[id];
     } catch (cause) {
       if (!isCurrent()) return;
-      failure = { cause };
+      failure = { cause, phase: batch.some(([id]) => id === 'cloudflare') ? 'cloudflare' : 'general' };
       break;
     }
   }

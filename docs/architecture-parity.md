@@ -358,6 +358,13 @@ selected account ID. Discovery only auto-selects a unique complete result.
 Several results or evidence of further results prompt a choice instead of
 assuming an account. The server verifies Workers AI model metadata access;
 this does not send financial data or verify that inference can run. The saved
-credential format and provider-independent batching are unchanged. The trial
-client's picker, manual entry, and temporary selection state are a follow-up
-and have not yet been brought to parity.
+credential format and provider-independent batching are unchanged.
+
+The trial client shows a picker after ambiguous discovery and supports manual
+ID entry. It clears a previous choice when the Cloudflare key changes. Temporary
+mode retains the server-confirmed ID only for the same account and key, while
+saving another provider does not reset that selection. In the mocked settings
+screen, Google saves first, a Cloudflare retry submits only the remaining key,
+and invalid or missing choices do not trigger another call. Chromium covered
+240, 390, and 1200px in both languages, in temporary and persistent modes.
+These are mocked application flows, not live provider or release checks.

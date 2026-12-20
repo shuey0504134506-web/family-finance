@@ -8,6 +8,8 @@ import {describeAiError} from '../../services/aiService';
 import {isLocalAccount} from '../../services/localAccount';
 import {useReadyAuth} from '../auth/AuthContext';
 import {saveAiKeyBatches} from './aiKeyBatches';
+import {CloudflareAccountFields} from './CloudflareAccountFields';
+import {cloudflareSelectionPayload,initialCloudflareSelection,recoverCloudflareSelection} from './cloudflareSelection';
 
 const engines=[
   ['google','Google Gemini','https://aistudio.google.com/apikey'],
@@ -54,12 +56,14 @@ function EngineFields({onBusy}:EngineProps){
     return ()=>{live=false;};
   },[user.uid,local]);
   const [patch,set]=useState<Patch>({});
+  const [cloudflare,setCloudflare]=useState(initialCloudflareSelection);
   const [revision,start]=useState<number>();
   const [busy,wait]=useState(false);
   const [error,fail]=useState('');
   const [success,done]=useState('');
   if(isLocalAccount(user))return <p>בחשבון מנותק הנתונים נשארים במכשיר. מנועי AI והקו הטלפוני זמינים בחשבון מקוון בלבד.</p>;
   function change(id:string,value:string|null){
+    if(id==='cloudflare')setCloudflare(initialCloudflareSelection);
     start(revision??status?.revision);
     set({...patch,[id]:value});fail('');done('');
   }
@@ -68,20 +72,26 @@ function EngineFields({onBusy}:EngineProps){
     if(busy||!status||persistent===undefined||auth.currentUser?.uid!==user.uid)return;
     wait(true);onBusy?.(true);fail('');done('');
     try{
-      const call=httpsCallable<unknown,Status>(getFunctions(app,'europe-west1'),'saveAiKeys');
+      const call=httpsCallable<unknown,Status & {cloudflareAccountId?:string}>(getFunctions(app,'europe-west1'),'saveAiKeys');
       const isCurrent=()=>auth.currentUser?.uid===user.uid;
       const result=await saveAiKeyBatches(keys,revision??status.revision,isCurrent,async (batch,current)=>{
         const next=mergeSessionKeys(user.uid,batch);
-        const {data}=persistent?await call({uid:user.uid,revision:current,keys:batch}):
-          await call({uid:user.uid,temporary:true,keys:batch});
-        if(isCurrent())setSessionKeys(user.uid,persistent?{}:next);
+        const selected=cloudflareSelectionPayload(batch.cloudflare,cloudflare);
+        const {data}=persistent?await call({uid:user.uid,revision:current,keys:batch,...selected}):
+          await call({uid:user.uid,temporary:true,keys:batch,...selected});
+        if(isCurrent()){
+          setSessionKeys(user.uid,persistent?{}:next,batch.cloudflare?data.cloudflareAccountId:undefined);
+          if('cloudflare' in batch)setCloudflare(initialCloudflareSelection);
+        }
         return {revision:data.revision,enabled:(persistent?data.providers.length:Object.keys(next).length)>0};
       });
       if(!result||!isCurrent())return;
       set(result.pending);
       start(result.failure?(result.saved?.revision??revision??status.revision):undefined);
       if(result.failure){
-        fail(describeAiError(result.failure.cause));
+        const recovery=result.failure.phase==='cloudflare'&&result.pending.cloudflare ? recoverCloudflareSelection(result.failure.cause,cloudflare) : undefined;
+        if(recovery)setCloudflare(recovery);
+        else fail(describeAiError(result.failure.cause));
         if(result.saved)done(persistent?'חלק מהשינויים נשמרו. השלימו את השדות שנותרו או נקו אותם כדי להמשיך.':
           'חלק מהשינויים הופעלו זמנית. בדקו את השדות שנותרו.');
       }else if(result.saved){
@@ -100,7 +110,7 @@ function EngineFields({onBusy}:EngineProps){
     {persistent===false&&<p role="status" className="setup-tip">הפעלה זמנית בלבד. המפתחות יישמרו בזיכרון עד לרענון, לסגירת המסך בדפדפן או ליציאה מהחשבון. הם יישלחו לשרת עם כל בקשה לצורך הפעלת המנוע. הקו הטלפוני יהיה זמין רק לאחר הפעלת שמירה מוצפנת קבועה.</p>}
     <details><summary>מה חשוב לדעת לפני האישור?</summary>
       <p>בשמירה קבועה המפתחות נשמרים מוצפנים בשרת עבור החשבון שלך ואינם מוצגים שוב. לכל ספק תנאים ומכסות משלו. שימוש בחשבון בתשלום עלול לגרור חיובים ישירות אצל הספק. יש לבדוק את מסלול החיוב לפני השימוש.</p>
-      <p>האישור שומר את ההגדרות. הבדיקה מול המנוע מתבצעת בשימוש בפועל, אחרי אישור העברת הנתונים. ב־Cloudflare נבדקת גם גישה לחשבון בזמן השמירה. יש להגביל את המפתח לחשבון יחיד עם קריאת פרטי חשבון והרשאות קריאה ועריכה של Workers AI.</p>
+      <p>האישור שומר את ההגדרות. הבדיקה מול המנוע מתבצעת בשימוש בפועל, אחרי אישור העברת הנתונים. ב־Cloudflare נבדקת גם גישה לחשבון בזמן השמירה.</p>
       <p>כדי להחליף מפתח מדביקים חדש במקומו. להסרה בוחרים הסרה ואישור. לביטול המפתח עצמו נכנסים לאתר החברה. החלפה או הסרה של Groq מחייבת חיבור מחדש של הטלפון.</p>
     </details>
     {status===null?<p role="alert">לא ניתן לקרוא את הגדרות המנועים.</p>:!status?<p>טוען…</p>:engines.map(([id,name,url])=>{
@@ -109,6 +119,8 @@ function EngineFields({onBusy}:EngineProps){
         <div><strong dir="ltr">{name}</strong><a href={url} rel="noreferrer" target="_blank">קבלת מפתח ↗</a></div>
         <input className="input" aria-label={name} dir="ltr" type="password" autoComplete="new-password" spellCheck={false} maxLength={400} disabled={busy||removed} value={patch[id]??''}
           placeholder={removed?'יוסר באישור':saved?'מפתח שמור ••••':'הדבקת מפתח אישי'} onChange={e=>change(id,e.target.value)}/>
+        {id==='cloudflare'&&!!patch.cloudflare?.trim()&&
+          <CloudflareAccountFields selection={cloudflare} disabled={busy} onChange={setCloudflare} onClear={()=>change(id,'')} />}
         {saved&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(id,removed?'':null)}>{removed?'ביטול הסרה':'הסרה'}</button>}
       </div>;
     })}

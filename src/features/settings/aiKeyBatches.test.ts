@@ -20,7 +20,7 @@ describe('AI key save batches', () => {
     expect(apply.mock.calls).toEqual([[{ groq: 'groq-synthetic' }, 41], [{ cloudflare: 'new-synthetic' }, 42]]);
     expect(stored).toEqual({ groq: 'groq-synthetic', cloudflare: 'old-synthetic' });
     expect(first).toEqual({
-      pending: { cloudflare: 'new-synthetic' }, saved: { revision: 42, enabled: true }, failure: { cause: error },
+      pending: { cloudflare: 'new-synthetic' }, saved: { revision: 42, enabled: true }, failure: { cause: error, phase: 'cloudflare' },
     });
     rejectCloudflare = false;
     const retry = await saveAiKeyBatches(first!.pending, first!.saved!.revision, () => true, apply);
@@ -36,6 +36,7 @@ describe('AI key save batches', () => {
     expect(apply.mock.calls).toEqual([[{ groq: null }, 10]]);
     expect(result?.pending).toEqual(patch);
     expect(result?.saved).toBeUndefined();
+    expect(result?.failure?.phase).toBe('general');
   });
 
   it('does not send the second batch after the account changes', async () => {
