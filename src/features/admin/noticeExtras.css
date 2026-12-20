@@ -1,0 +1,8 @@
+.notice-extras { min-width: 0; overflow-wrap: anywhere; }
+.notice-extras .btn { height: auto; white-space: normal; padding-block: 10px; text-align: center; }
+.notice-extras small, .notice-extras progress { display: block; max-width: 100%; }
+.notice-extras progress { width: 100%; }
+.notice-extras summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.notice-extras .input { min-width: 0; max-width: 100%; }
+.notice-extras fieldset { margin: 0; padding: 10px; min-width: 0; border: 1px solid var(--control-border); border-radius: 14px; }
+.notice-extras pre, .notice-extras p { white-space: pre-wrap; }

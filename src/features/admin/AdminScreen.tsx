@@ -1,3 +1,7 @@
+import { tr } from "../../i18n/translate";
+import { NoticeEditor } from './NoticeEditor';
+import { PollResults } from './NoticeExtras';
+import { parseContent, type Content } from '../../../functions/notice-content.mjs';
 import {FilePicker,filePayload} from './NoticeFile';
 import { useCallback, useEffect, useState } from 'react';
 import { canVerifyAdminEmail, verifyAdminEmail } from '../../firebase/config';
@@ -153,6 +157,8 @@ function NoticeForm({
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
+  const [content,setContent] = useState<Content>({buttons:[]});
+  const [code,setCode] = useState<string|null>(null);
   const [file,choose]=useState<File>();
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -167,9 +173,10 @@ function NoticeForm({
     setBusy(true);
     setError(null);
     try {
+      const extra = !remove && (content.buttons.length || content.poll) ? parseContent(content) : undefined;
       const sent = groupUids
-        ? await sendNoticeToGroup(groupUids, title.trim(), text.trim(),await filePayload(file))
-        : await sendNotice(target, title.trim(), remove ? '' : text.trim(),remove?null:await filePayload(file));
+        ? await sendNoticeToGroup(groupUids, title.trim(), text.trim(),await filePayload(file),extra)
+        : await sendNotice(target, title.trim(), remove ? '' : text.trim(),remove?null:await filePayload(file),extra);
       onDone(remove ? 'ההודעה הוסרה.' : target === 'all' || groupUids ? `ההודעה נשלחה ל-${sent} חשבונות.` : 'ההודעה נשלחה. תקפוץ אצל המשתמש כשיפתח את האפליקציה.');
     } catch {
       setError('השליחה נכשלה. יש לבדוק חיבור ולנסות שוב.');
@@ -179,17 +186,25 @@ function NoticeForm({
 
   return (
     <div className="stack" role="group" aria-label="שליחת הודעה">
+      <fieldset className="stack" disabled={busy} style={{border:0,padding:0,minWidth:0,margin:0}}>
       <label className="field-label" htmlFor={`notice-title-${target}`}>כותרת (לא חובה)</label>
       <input id={`notice-title-${target}`} className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
       <label className="field-label" htmlFor={`notice-text-${target}`}>
         {target === 'all' ? 'הודעה לכל החשבונות המאושרים' : groupUids ? `הודעה ל-${groupUids.length} החשבונות המסוננים` : 'הודעה'}
       </label>
       <textarea id={`notice-text-${target}`} className="input" rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+      <NoticeEditor title={title} text={text} content={content} code={code} setCode={setCode}
+        change={draft=>{setTitle(draft.title);setText(draft.text);setContent(draft.content);setError(null);}}/>
       <FilePicker file={file} choose={choose} busy={busy}/>
+      </fieldset>
       <p className="muted small">ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.</p>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(false)}>שליחה</button>
+        <button type="button" className="btn btn-primary" disabled={busy || code !== null} onClick={() => {
+          try { parseContent(content); } catch(e) { setError((e as Error).message); return; }
+          if (text.trim() && (target === "all" || groupUids) && !window.confirm(tr(groupUids ? "לשלוח לקבוצה המסוננת?" : "לשלוח לכל החשבונות המאושרים?"))) return;
+          void run(false);
+        }}>שליחה</button>
         {existing ? (
           <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void run(true)}>הסרת ההודעה הקיימת</button>
         ) : null}
@@ -653,6 +668,7 @@ function AdminContent() {
 
               <SectionItem id="messages" title={`הודעות ממשתמשים${unanswered > 0 ? ` (${unanswered} ללא מענה)` : ''}`}>
                 <div className="stack">
+                <PollResults/>
                 {noticeFor === 'all' ? (
                   <NoticeForm
                     target="all"

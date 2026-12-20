@@ -1,3 +1,5 @@
+import { NoticeExtras } from '../admin/NoticeExtras';
+import type { Content } from '../../../functions/notice-content.mjs';
 import {NoticeDownload,type FileInfo} from '../admin/NoticeFile';
 import { PhoneCorrection, type PhoneDraft } from '../transactions/PhoneExpense';
 import { privateStorage } from '../../services/devicePrivacy';
@@ -27,6 +29,7 @@ import { useLang } from '../../i18n/useLang';
 import { tr } from '../../i18n/translate';
 
 interface Notice {
+  extras?: {id:string; content:Content; choice?:number};
   file?:FileInfo;
   id: string;
   title: string;
@@ -79,6 +82,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     const stopApproval = subscribeApproval(uid, ({ notices }) => setAdmin(notices.map(n => ({
+      extras: n.content ? {id:n.id,content:n.content,choice:n.choice} : undefined,
       id: 'admin-' + n.id, title: n.title || 'הודעה מהמנהל', body: n.text,file:n.file,
       date: n.createdAt ?? 0, admin: true, reply: true, popup: true,
     }))), () => setAdmin([]));
@@ -91,7 +95,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       setFlags(Object.fromEntries(snap.docs.map(d => [d.id, d.data() as Flags])));
     }, () => setFlagsReady(true));
     const stopEvents = onSnapshot(collection(db, 'users', uid, 'notificationEvents'), snap => {
-      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id, update: undefined })));
+      setEvents(snap.docs.map(d => ({ ...d.data() as Notice, id: d.id, extras: undefined, update: undefined })));
     }, () => setEvents([]));
     return () => { stopApproval(); stopReplies(); stopFlags(); stopEvents(); };
   }, [uid, reportFailure]);
@@ -224,6 +228,7 @@ function NotificationPopup({ uid, email, now }: { now: number; uid: string; emai
   return <NotificationDialog key={next.id} title={next.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):next.title} onClose={close}
     uid={uid} ids={[next.reminderKey ?? next.id]} onLater={() => refresh(n => n + 1)}>
       <p className="notification-body">{next.body}</p>
+      {next.extras && <NoticeExtras {...next.extras} onOpen={close}/>}
       {next.file&&<NoticeDownload file={next.file}/>}
       {next.phoneDraft && <Link className="btn btn-primary" to={"/notifications#"+next.id} onClick={close}>השלמת הפעולה</Link>}
       {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
@@ -257,6 +262,7 @@ export function NotificationsScreen() {
       {visible.map(n => <article className="card stack" id={n.id} key={n.id}>
         <h2 className="card-title">{n.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):n.title}</h2>
         <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
+        {n.extras && <NoticeExtras {...n.extras} onOpen={() => mark(n.id, 'read')}/>}
         {n.file&&<NoticeDownload file={n.file}/>}
         {n.phoneDraft&&<PhoneCorrection uid={user.uid} id={n.id} draft={n.phoneDraft}/>}
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}
