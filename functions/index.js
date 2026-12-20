@@ -436,6 +436,9 @@ exports.downloadNoticeFile=onCall({region:REGION},async request=>{
   const uid=await requireActiveAccount(request);
   return download(getFirestore(),uid,request.data?.id);
 });
+const { noticeVoteHandler } = require('./notice-polls');
+exports.voteNotice = onCall({ region: REGION }, noticeVoteHandler({ getAuth, getFirestore }));
+
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
   await requireAdmin(request);
   const { uid, uids, title, text } = request.data ?? {};
