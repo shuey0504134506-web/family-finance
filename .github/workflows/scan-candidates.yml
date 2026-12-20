@@ -1,0 +1,69 @@
+name: Private installer verification
+on:
+  push:
+    branches: [checks/notices-50583617071]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Confirm source and candidate status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 50583617071 50583618512; do
+            for n in {1..45}; do
+              meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run")
+              test "$(jq -r .status <<< "$meta")" = completed && break
+              sleep 10
+            done
+            jq -e '.head_sha == "01970bd0b918104e080cbcdad257b0b11bf5e686" and .head_branch == "main" and .conclusion == "success"' <<< "$meta"
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50583617071
+          name: family-finance-apk
+          path: android
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50583618512
+          name: finance-desktop-windows
+          path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50194712457
+          name: family-finance-apk
+          path: previous
+      - name: Verify digests and APK metadata
+        run: |
+          set -euo pipefail
+          echo "99653382d3ef91e2d88a4370af30adc5b46e8d2b1a6238f72539fa4ea060e18c  previous/family-finance-2.0.9.apk" | sha256sum -c
+          cd android
+          sha256sum -c SHA256SUMS
+          apk=family-finance-2.0.11.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk" | tee ../cert.txt
+          grep -F 'certificate SHA-256 digest: dbbe2528639ca171ce407587391aae3b46b9d3ea150fcbfbf29570d37fafddc4' ../cert.txt
+          "$tools/aapt" dump badging "$apk" > ../manifest.txt
+          grep -F "package: name='com.familyfinance.app' versionCode='111' versionName='2.0.11'" ../manifest.txt
+          grep 'uses-permission' ../manifest.txt
+          cd ..
+          sha256sum android/*.apk windows/finance-desktop-{,portable-}2.0.10-x64.exe | tee hashes
+      - name: Scan exact APK and both Windows binaries
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd || test -f /var/lib/clamav/daily.cld
+          clamscan --version
+          date -u
+          clamscan --fail-if-cvd-older-than=3 --max-filesize=512M --max-scansize=1600M --max-files=100000 --alert-exceeds-max=yes android/*.apk windows/*.exe previous/*.apk
+          sha256sum -c hashes
