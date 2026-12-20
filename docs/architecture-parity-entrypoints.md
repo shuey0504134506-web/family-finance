@@ -129,3 +129,34 @@ the new revision without resending the successful provider. They also cover a
 failed initial save and an account switch between batches. This does not
 reconcile main's manual/multiple Cloudflare account selection, validation
 messages or other new provider-settings UI; no real provider was contacted.
+
+## December 20 overnight checkpoint
+
+Reference main: `8bf13d64c41d7c3dd632a0e2bced552a1ec984fd`.
+Checked-in trial: `03ee527af045b3bf36f6e77fb9099718057d2cae`.
+New evidence updates the older rows above without implying live, installed, or
+complete parity. All checks used synthetic data. No release was made.
+
+| Area | Verified in trial | Still open |
+| --- | --- | --- |
+| App / phone action selector | Contextual instructions and keyboard/touch selection, Hebrew and English, 240/390/1200 px. | Actual capture, phone pairing entitlement, and installed-device routing. |
+| Linked-line setup | Mock checks for local code expiry/cancellation, read errors, and bounded retries. | Main's online-account access, direct signup linking, per-line business opt-in, and scoped correction. No live numbers tested. |
+| Cloudflare | Server contract plus settings picker/manual ID; mocked provider check, retry revision, and temporary key/account binding. | Real provider acceptance/inference, unrelated provider UI differences. |
+| Debt category settings | Legacy and scoped export/preview/restore, then isolated hide/re-add preserving other spaces. | Full category-manager route, create/merge and debt rename. Cloud configuration edits require connectivity, as on main. |
+| Transaction category rename | Actual form uses scope-specific history and standing-order labels, preserving IDs, dates and amounts across years. | Category manager and merge, concurrent new references after discovery, installed-client acceptance. |
+| Transfers | Mocked account switch and dropped commit reply; reload offers only uncommitted rows. | Installed-client and actual synchronization acceptance. |
+| Backup and native recovery | Earlier browser cache/version checks and synthetic restore behavior, plus the debt settings round trip above. | Clean-profile Android/Windows encrypted restore, receipt files, offline restart/update. |
+
+The 06:05 checkpoint had 702 app checks. The last server check had 132 tests
+at the 03:05 source. These are different checkpoints; do not represent them as
+one current full-system test run.
+
+### Unused-code maintenance
+
+Main still invokes `sumAgorot` from its summary module. Trial summaries
+already accumulate their totals via `addAgorot`, and the only trial caller
+of `sumAgorot` was its own test. The old wrapper was removed only in trial;
+its arithmetic checks now cover the active helper, including overflow.
+Test-specific language, lock and Windows authentication helpers still
+support active regression tests and were left in place. No rule, config,
+native entry point or money calculation caller changed.

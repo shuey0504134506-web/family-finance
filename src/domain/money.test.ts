@@ -5,7 +5,7 @@ import {
   formatShekels,
   mulDivRound,
   parseShekelsToAgorot,
-  sumAgorot,
+  addAgorot,
 } from './money';
 
 describe('parseShekelsToAgorot', () => {
@@ -73,15 +73,15 @@ describe('formatShekels', () => {
   });
 });
 
-describe('sumAgorot', () => {
-  it('מסכם במדויק, בלי שגיאות floating point', () => {
-    // 0.1 + 0.2 הוא הדוגמה הקלאסית לבעיה ב-floating point. באגורות: 10 + 20.
-    expect(sumAgorot([10, 20])).toBe(30);
-    expect(sumAgorot([])).toBe(0);
+describe('addAgorot', () => {
+  it('adds whole minor units exactly', () => {
+    expect(addAgorot(10, 20)).toBe(30);
+    expect(addAgorot(0, -5)).toBe(-5);
   });
 
-  it('זורק שגיאה אם אחד הערכים אינו שלם', () => {
-    expect(() => sumAgorot([100, 0.5])).toThrow();
+  it('rejects invalid input and values beyond the safe integer limit', () => {
+    expect(() => addAgorot(100, 0.5)).toThrow();
+    expect(() => addAgorot(Number.MAX_SAFE_INTEGER, 1)).toThrow();
   });
 });
 

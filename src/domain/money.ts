@@ -23,12 +23,6 @@ export function addAgorot(total: Agorot, value: Agorot): Agorot {
   return sum;
 }
 
-export function sumAgorot(values: readonly Agorot[]): Agorot {
-  let total = 0;
-  for (const value of values) total = addAgorot(total, value);
-  return total;
-}
-
 /**
  * ממיר טקסט שהמשתמש הקליד (למשל "1,250.50" או "100 ₪") לאגורות.
  * מחזיר null אם הטקסט אינו סכום תקין. לא מנחש במקרים עמומים:
