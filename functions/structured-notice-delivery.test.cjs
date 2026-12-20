@@ -19,12 +19,29 @@ function request(overrides = {}) {
   } };
 }
 
-function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failLookup = false } = {}) {
+function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failLookup = false,
+  approvals = {}, beforeTransaction } = {}) {
   const docs = new Map([[dst, { status: 'approved', notice: { id: 'old', oldField: true }, noticeHistory: [{ id: 'old' }] }]]);
+  for (const [uid, status] of Object.entries(approvals)) docs.set(`approvals/${uid}`, { status });
   const calls = [];
   const state = { staleGroupReceipt: false };
   const db = {
-    collection: name => ({ doc: key => {
+    collection: name => ({
+      where: (...predicate) => {
+        assert.equal(name, 'approvals');
+        assert.deepEqual(predicate, ['status', '==', 'approved']);
+        return { select: (...projection) => {
+          assert.deepEqual(projection, []);
+          return { limit: max => ({
+            get: async () => {
+              calls.push(['read-approved', max]);
+              return { docs: [...docs].filter(([path, data]) => path.startsWith('approvals/') && data.status === 'approved')
+                .slice(0, max).map(([path]) => ({ id: path.substring('approvals/'.length) })) };
+            },
+          }) };
+        } };
+      },
+      doc: key => {
       const path = `${name}/${key}`;
       return { path, get: async () => ({
         data: () => state.staleGroupReceipt && path === receipt ? undefined : docs.get(path),
@@ -32,9 +49,17 @@ function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failL
     } }),
     runTransaction: async callback => {
       calls.push('transaction');
+      beforeTransaction?.(docs);
       const writes = [];
       const result = await callback({
         get: async ({ path: key }) => ({ data: () => docs.get(key) }),
+        getAll: async (...args) => {
+          assert.deepEqual(args.pop(), { fieldMask: ['status'] });
+          calls.push(['recheck-approved', args.map(({ path }) => path)]);
+          return args.map(({ path }) => ({
+            id: path.substring('approvals/'.length), data: () => docs.has(path) ? { status: docs.get(path).status } : undefined,
+          }));
+        },
         set: ({ path: key }, data, opts) => {
           assert.deepEqual(opts.mergeFields, ['notice', 'noticeHistory']);
           writes.push(() => {
@@ -228,4 +253,94 @@ test('rechecks the receipt inside the transaction if a competing request committ
   assert.equal(docs.has('approvals/two'), false);
   assert.equal(docs.get('approvals/one').noticeHistory.length, 1);
   assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'notice:group').length, 1);
+});
+
+function broadcastRequest(more = {}) {
+  return request({ uid: undefined, broadcast: true, ...more });
+}
+
+test('broadcast scope is explicit, exclusive, and cannot be inferred from the legacy all alias', async () => {
+  const { docs, calls, deliver } = fixture();
+  for (const payload of [request({ uid: 'all' }), broadcastRequest({ uid: 'all' }),
+    broadcastRequest({ uids: ['one'] }), broadcastRequest({ broadcast: false }),
+    broadcastRequest({ broadcast: 'true' }), broadcastRequest({ content: undefined })]) {
+    await assert.rejects(deliver(payload), { code: 'invalid-argument' });
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual([...docs.keys()], [dst]);
+});
+
+test('broadcast uses the bounded approved directory, rechecks approval and excludes unavailable accounts', async () => {
+  const { docs, calls, deliver } = fixture({
+    approvals: { good: 'approved', pending: 'pending', blocked: 'blocked', disabled: 'approved',
+      administrator: 'approved', changed: 'approved', 'test-admin': 'approved' },
+    groupUsers: new Map([
+      ['test-recipient', selectable('test-recipient')],
+      ['good', selectable('good')], ['pending', selectable('pending')], ['blocked', selectable('blocked')],
+      ['disabled', selectable('disabled', { disabled: true })], ['changed', selectable('changed')],
+      ['administrator', selectable('administrator', { email: 'OTHER-ADMIN@example.test' })],
+    ]),
+    beforeTransaction(docs) {
+      docs.set('approvals/changed', { status: 'blocked' });
+      docs.set('approvals/pending', { status: 'approved' });
+    },
+  });
+  assert.deepEqual(await deliver(broadcastRequest({ file: attachment })), { requested: 6, sent: 2, skipped: 4 });
+  assert.deepEqual(calls, [['read-approved', 251],
+    ['lookup-group', ['test-recipient', 'good', 'disabled', 'administrator', 'changed']],
+    'transaction', ['recheck-approved', ['approvals/test-recipient', 'approvals/good', 'approvals/changed']],
+    ['notice:all', '', '', '2 חשבונות']]);
+  assert.equal(docs.get('approvals/good').notice.id, id);
+  assert.equal(docs.get(dst).notice.id, id);
+  for (const other of ['pending', 'blocked', 'changed', 'disabled', 'administrator', 'test-admin']) {
+    assert.equal(docs.get(`approvals/${other}`).notice, undefined);
+  }
+  assert.equal(docs.get(file).name, 'help-guide.pdf');
+  assert.deepEqual(docs.get(poll).counts, [0, 0]);
+  const stored = docs.get(receipt);
+  assert.deepEqual(Object.keys(stored).sort(), ['adminUid', 'createdAt', 'kind', 'requested', 'sent']);
+  assert.equal(stored.requested, 6);
+});
+
+test('broadcast retry returns original counts without another approval query or re-creating delivery', async () => {
+  const groupUsers = new Map([['test-recipient', selectable('test-recipient')]]);
+  const { docs, calls, deliver } = fixture({ groupUsers });
+  const original = { requested: 1, sent: 1, skipped: 0 };
+  assert.deepEqual(await deliver(broadcastRequest()), original);
+  docs.set('approvals/another', { status: 'approved' });
+  groupUsers.set('another', selectable('another'));
+  docs.get(poll).counts[0] = 2;
+  assert.deepEqual(await deliver(broadcastRequest()), original);
+  assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'read-approved').length, 1);
+  assert.equal(docs.get('approvals/another').notice, undefined);
+  assert.deepEqual(docs.get(poll).counts, [2, 0]);
+  await assert.rejects(deliver(groupRequest(['test-recipient'])), { code: 'already-exists' });
+  await assert.rejects(deliver(request()), { code: 'already-exists' });
+});
+
+test('broadcast above capacity or empty after eligibility writes no delivery artifacts', async () => {
+  const approvals = Object.fromEntries(Array.from({ length: 251 }, (_, i) => [`test-${i}`, 'approved']));
+  const oversized = fixture({ approvals });
+  await assert.rejects(oversized.deliver(broadcastRequest({ file: attachment })), {
+    code: 'resource-exhausted', details: { reason: 'broadcast-capacity', max: 250 },
+  });
+  assert.deepEqual(oversized.calls, [['read-approved', 251]]);
+  const unavailable = fixture();
+  await assert.rejects(unavailable.deliver(broadcastRequest({ file: attachment })), {
+    code: 'failed-precondition', details: { reason: 'no-eligible-recipients' },
+  });
+  for (const { docs } of [oversized, unavailable]) {
+    assert.equal(docs.has(poll) || docs.has(receipt) || docs.has(file), false);
+    assert.equal(docs.get(dst).notice.id, 'old');
+  }
+});
+
+test('interrupted broadcast leaves the previous notices and no new resources or audit', async () => {
+  const { docs, calls, deliver } = fixture({ rejectCommit: true, groupUsers: new Map([
+    ['test-recipient', selectable('test-recipient')],
+  ]) });
+  await assert.rejects(deliver(broadcastRequest({ file: attachment })), /interrupted commit/);
+  assert.deepEqual([...docs.keys()], [dst]);
+  assert.equal(docs.get(dst).notice.id, 'old');
+  assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'notice:all'), false);
 });

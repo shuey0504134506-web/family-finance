@@ -21,11 +21,11 @@ function groupAudience(uid, uids, maxGroupInput, maxAtomicGroup) {
     throw new HttpsError('invalid-argument', `אפשר לשלוח לקבוצה של עד ${maxAtomicGroup} חשבונות`);
   }
   // Compare retry scope without storing the selected group in the operation receipt.
-  return { ids, key: createHash('sha256').update(JSON.stringify(ids)).digest('hex') };
+  return { kind: 'group', ids, key: createHash('sha256').update(JSON.stringify(ids)).digest('hex') };
 }
 
-async function resolveGroupRecipients(auth, audience, administrator, adminEmails) {
-  const selected = audience.ids.filter(uid => uid !== administrator);
+async function resolveAvailableRecipients(auth, ids, administrator, adminEmails) {
+  const selected = ids.filter(uid => uid !== administrator);
   const recipients = [];
   for (let i = 0; i < selected.length; i += AUTH_LOOKUP_BATCH) {
     const chunk = selected.slice(i, i + AUTH_LOOKUP_BATCH);
@@ -43,15 +43,35 @@ async function resolveGroupRecipients(auth, audience, administrator, adminEmails
   return recipients;
 }
 
-function groupResult(original, audience, adminUid) {
+async function approvedBroadcastAudience(db, max) {
+  const found = await db.collection('approvals').where('status', '==', 'approved').select().limit(max + 1).get();
+  if (found.docs.length > max) {
+    throw new HttpsError('resource-exhausted', 'קבוצת החשבונות המאושרים גדולה מדי לשליחה אחת',
+      { reason: 'broadcast-capacity', max });
+  }
+  return found.docs.map(doc => doc.id).filter(isRecipient);
+}
+
+async function stillApproved(tx, db, targets) {
+  if (!targets.length) return targets;
+  const selected = new Set(targets);
+  const refs = targets.map(uid => db.collection('approvals').doc(uid));
+  const snapshot = await tx.getAll(...refs, { fieldMask: ['status'] });
+  return snapshot.flatMap(doc => doc.data()?.status === 'approved' && selected.delete(doc.id) ? [doc.id] : []);
+}
+
+function multiResult(original, scope, adminUid, max) {
   if (!original) return null;
-  if (original.kind !== 'group' || original.adminUid !== adminUid || original.audienceKey !== audience.key) {
+  if (original.kind !== scope.kind || original.adminUid !== adminUid ||
+      (scope.kind === 'group' && original.audienceKey !== scope.key)) {
     throw new HttpsError('already-exists', 'מזהה השליחה כבר בשימוש');
   }
-  if (!Number.isInteger(original.sent) || original.sent < 1 || original.sent > audience.ids.length) {
+  const requested = scope.kind === 'group' ? scope.ids.length : original.requested;
+  if (!Number.isInteger(requested) || requested < 1 || requested > max ||
+      !Number.isInteger(original.sent) || original.sent < 1 || original.sent > requested) {
     throw new HttpsError('failed-precondition', 'לא ניתן לאמת את תוצאת השליחה');
   }
-  return { requested: audience.ids.length, sent: original.sent, skipped: audience.ids.length - original.sent };
+  return { requested, sent: original.sent, skipped: requested - original.sent };
 }
 
 function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction, adminEmails = [] }) {
@@ -59,11 +79,15 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
 
   // Called only after the existing, fresh admin check in adminSendNotice.
   return async request => {
-    const { uid, uids, title = '', text, content, operationId, adminUid, file: input } = request.data;
+    const { uid, uids, broadcast, title = '', text, content, operationId, adminUid, file: input } = request.data;
     if (adminUid !== request.auth.uid) throw new HttpsError('permission-denied', 'החשבון התחלף');
     const { parseContent, MAX_ATOMIC_NOTICE_GROUP, MAX_NOTICE_GROUP_SELECTION } = await import('./notice-content.mjs');
-    const audience = groupAudience(uid, uids, MAX_NOTICE_GROUP_SELECTION, MAX_ATOMIC_NOTICE_GROUP);
-    if ((!audience && !isRecipient(uid)) ||
+    if (broadcast !== undefined && (broadcast !== true || uid !== undefined || uids !== undefined)) {
+      throw new HttpsError('invalid-argument', 'שליחה לכולם דורשת בחירה נפרדת');
+    }
+    const scope = broadcast === true ? { kind: 'broadcast' } :
+      groupAudience(uid, uids, MAX_NOTICE_GROUP_SELECTION, MAX_ATOMIC_NOTICE_GROUP);
+    if ((!scope && !isRecipient(uid)) ||
         typeof operationId !== 'string' || !/^[a-zA-Z0-9]{20}$/.test(operationId) ||
         typeof title !== 'string' || title.length > 80 ||
         typeof text !== 'string' || !text.trim() || text.trim().length > 1000) {
@@ -97,22 +121,27 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
       tx.create(receipt, { ...receiptFields, adminUid, createdAt });
     }
 
-    if (audience) {
-      // Completed retry uses the original count even when accounts later become ineligible.
-      const prior = groupResult((await receipt.get()).data(), audience, adminUid);
+    if (scope) {
+      // Completed retries acknowledge the original commit without re-resolving the audience.
+      const savedResult = original => multiResult(original, scope, adminUid, MAX_ATOMIC_NOTICE_GROUP);
+      const prior = savedResult((await receipt.get()).data());
       if (prior) return prior;
-      const targets = await resolveGroupRecipients(getAuth(), audience, adminUid, protectedEmails);
+      const ids = scope.kind === 'broadcast' ? await approvedBroadcastAudience(db, MAX_ATOMIC_NOTICE_GROUP) : scope.ids;
+      const candidates = await resolveAvailableRecipients(getAuth(), ids, adminUid, protectedEmails);
       const { result, created } = await db.runTransaction(async tx => {
-        const existing = groupResult((await tx.get(receipt)).data(), audience, adminUid);
+        const existing = savedResult((await tx.get(receipt)).data());
         if (existing) return { result: existing, created: false };
-        if (!targets.length) throw new HttpsError('failed-precondition', 'אין נמענים זמינים בקבוצה',
+        const targets = scope.kind === 'broadcast' ? await stillApproved(tx, db, candidates) : candidates;
+        if (!targets.length) throw new HttpsError('failed-precondition', 'אין נמענים זמינים',
           { reason: 'no-eligible-recipients' });
         const sent = targets.length;
-        const requested = audience.ids.length;
-        writeDelivery(tx, targets, { kind: 'group', audienceKey: audience.key, sent });
+        const requested = ids.length;
+        const receiptFields = scope.kind === 'group' ? { kind: 'group', audienceKey: scope.key, sent } :
+          { kind: 'broadcast', requested, sent };
+        writeDelivery(tx, targets, receiptFields);
         return { result: { requested, sent, skipped: requested - sent }, created: true };
       });
-      if (created) await logAction('notice:group', '', '', `${result.sent} חשבונות`);
+      if (created) await logAction(scope.kind === 'group' ? 'notice:group' : 'notice:all', '', '', `${result.sent} חשבונות`);
       return result;
     }
 

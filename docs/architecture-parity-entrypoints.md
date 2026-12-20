@@ -173,9 +173,9 @@ reconciled before declaring parity with current main:
 
 | Feature | Reference evidence | Acceptance needed in trial |
 | --- | --- | --- |
-| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Single-recipient form supports explicit JSON import and Send, with retry using the same immutable attempt. The same individual draft supports manual links and polls. The bounded selected-group form is wired with explicit confirmation and written/skipped counts. Add larger structured audiences and broadcast with truthful outcomes. Verify installed and full admin flows. |
+| Admin editor, preview and template | Trial has the released AI instruction file and a local JSON preview. The shared validator covers the released plain/structured shape and supplies reader validators. Preview links and poll controls are inert. | Single-recipient form supports explicit JSON import and Send, with retry using the same immutable attempt. The same individual draft supports manual links and polls. The bounded selected-group form is wired with explicit confirmation and written/skipped counts. The bounded broadcast server path exists but is not wired. Add its confirmation flow and larger structured audiences with truthful outcomes. Verify installed and full admin flows. |
 | Notice buttons and destinations | Main has a shared menu of destinations and an HTTPS validator. Trial parses recipient actions and uses a scoped allowlist in the existing popup/list. | Compare admin send and preview with recipient rendering; complete installed Android/Windows routing. |
-| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Extend selected-group orchestration past its atomic pilot limit, add broadcast, and verify full admin-to-recipient behavior, partial delivery and installed retry. No live trial surveys have been sent. |
+| Voting and results | Main's two mock tests cover one vote per approved recipient. Trial verifies current session and the displayed account before the voting transaction. Recipient controls restore a saved answer and display the server's original answer on a retry. | Extend group and broadcast orchestration past the atomic pilot limit; wire broadcast and verify full admin-to-recipient behavior, partial delivery and installed retry. No live trial surveys have been sent. |
 | Browser and installed clients | The actual link component passed isolated Chromium checks in Hebrew/English at 240/390/1200 px, with active-space and default-space routing and keyboard activation. | Full popup/list interactions including read state, old-client compatibility and installed-device external handoff; no real message or poll delivery. |
 
 The recipient link slice changes rendering only. Synthetic approval snapshots confirm
@@ -242,8 +242,8 @@ leaves no poll, attachment or operation receipt. A successful repeat returns
 the saved count even if recipient eligibility has since changed; an ID cannot be
 reused for another audience or sender. The server-only group receipt stores
 counts and an audience fingerprint rather than the raw recipient list.
-The pilot cap is below the legacy 500-selection cap: larger groups and
-broadcast still need a validated strategy.
+The pilot cap is below the legacy 500-selection cap: audiences above the atomic limit
+still need a validated strategy that cannot silently truncate a send.
 
 The selected-group form freezes the unique audience when it opens. Changing
 filters cannot alter that draft or an in-flight retry. A separate confirmation
@@ -253,8 +253,21 @@ skipped. A group with no eligible recipients opens the draft for editing, not
 retrying a presumed delivery. Above 250 accounts, the editor explicitly offers
 only legacy text/attachment; selections above 500 are blocked so the legacy
 500 limit cannot silently truncate an intended group. Count labels deliberately
-do not claim that recipients opened or saw the message. No structured broadcast,
-live sends, installed-client or full admin-to-recipient checks in this slice.
+do not claim that recipients opened or saw the message. No structured broadcast UI,
+live sends, installed-client or full admin-to-recipient checks in these slices.
+
+The trial callable now accepts an explicit structured broadcast mode, separate from
+the legacy all alias and incompatible with explicit recipients. It first reads
+approved account IDs only; if it sees more than 250 candidates it refuses the
+entire broadcast, not a truncated subset. Within that limit it excludes
+unavailable accounts and administrators, and rechecks approval inside the
+transaction before writing. Newly approved accounts outside the initial
+snapshot are not added. The existing transaction writes the notice, file/poll
+and receipt together. A committed retry checks the original count without
+starting a new audience scan. An attempt that has not committed has no receipt;
+a later retry may see a fresh approved snapshot, which the future UI must make
+clear or prevent through an explicit prepare/confirm scope. No broadcast UI,
+real delivery, live Firestore or release testing here.
 
 ### Category merge and budget acceptance, Dec 20
 

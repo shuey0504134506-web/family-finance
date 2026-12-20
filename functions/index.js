@@ -447,7 +447,7 @@ const deliverStructuredNotice = structuredNoticeDelivery({
 });
 exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
   await requireAdmin(request);
-  if (request.data?.content != null) return deliverStructuredNotice(request);
+  if (request.data?.content != null || request.data?.broadcast !== undefined) return deliverStructuredNotice(request);
   const { uid, uids, title, text } = request.data ?? {};
   const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const body = clean(text, 1000);
