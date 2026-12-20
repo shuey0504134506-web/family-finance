@@ -1,22 +1,10 @@
-import { useEffect, useState } from 'react';
 import type { Category } from '../domain/types';
 import { subscribeCategories } from '../services/categoryService';
+import { useAccountSubscription } from './useAccountSubscription';
 
-export function useCategories(uid: string): { categories: Category[]; loading: boolean } {
-  const [state, setState] = useState<{ categories: Category[]; loading: boolean }>({
-    categories: [],
-    loading: true,
-  });
+const empty: Category[] = [];
 
-  useEffect(
-    () =>
-      subscribeCategories(
-        uid,
-        (categories) => setState({ categories, loading: false }),
-        () => setState({ categories: [], loading: false }),
-      ),
-    [uid],
-  );
-
-  return state;
+export function useCategories(uid: string): { categories: Category[]; loading: boolean; error: boolean } {
+  const { data, loading, error } = useAccountSubscription(uid, subscribeCategories);
+  return { categories: data ?? empty, loading, error };
 }

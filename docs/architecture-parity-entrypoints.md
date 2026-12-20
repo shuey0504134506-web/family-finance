@@ -36,7 +36,7 @@ record these as additions or changes to the reference, not trial regressions.
 
 | Feature | Main and experiment comparison | Acceptance still needed |
 | --- | --- | --- |
-| Category management by space | Main adds a dedicated route in shared web and Windows routing; trial still has existing category controls but not this route. | Exercise a synthetic household and two businesses, both income and expenses. Preserve access and history across rename and merge. |
+| Category management by space | Main adds a dedicated route in shared web and Windows routing; trial has the existing controls and shared scoped list/validation foundations, not the new route. | Exercise a synthetic household and two businesses, both income and expenses. Preserve access and history across rename and merge. |
 | Category reference changes | Main adds a service and tests spanning transactions, orders, settled debts and budgets. Trial contains separate category rules for the transaction editor, not the main migration service. | Compare cents, budgets, scope and identifiers, and verify interrupted operations leave data intact. Do not apply migrations to real records. |
 | First-run onboarding | Both have a first-run component; main displays it as a modal over the rendered app. Main exposes phone setup for an online account where trial can show a prerequisite message. | Compare first launch, keyboard focus, step navigation and skip/resume in isolated accounts. Mock pairing only. |
 | Wide header and month controls | Main changes header and sidebar presentation; both have month navigation and a return-to-current control in source. | Check search, previous/next month and return-to-current in Hebrew and English across web and Windows; verify reachability at supported widths. |
@@ -278,6 +278,24 @@ audience has a visible stop condition, never a plain-send fallback. If the
 result is uncertain, the retry explicitly reuses the submitted draft and scope
 rather than checking and sending to a new audience. Existing plain broadcast is
 unchanged. No real delivery, live Firestore or release testing here.
+
+### Scoped category reader, Dec 20
+
+The shared trial category model follows the main manager's list and validation
+contract for household, legacy first business and additional businesses.
+Management includes inactive categories; transaction entry keeps its existing
+active-only behavior and uses the same case-insensitive name conflict check.
+Debt labels combine the active space's history and scoped additions/hiding;
+the edit form still shows the selected historical category even when hidden.
+Goods debts cannot be treated as ordinary debt categories.
+
+The three subscriptions (transactions categories, debts and debt preferences)
+now share an account-tagged reader that masks the previous account immediately
+on UID change and ignores emissions after unsubscribing. Preferences keep only
+the same account's last good snapshot on error; errors and loading states are
+explicit. Isolated synthetic component callbacks verify account switch, late
+old events, scoped overrides, transient errors and recovery. This is a reader
+and validator slice, not the new manager route or create/merge/debt write flow.
 
 ### Category merge and budget acceptance, Dec 20
 

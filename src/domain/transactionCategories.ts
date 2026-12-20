@@ -1,4 +1,5 @@
 import { inSpace, type Space } from './spaces';
+import { categoryNameConflict, managedCategories } from './categoryManagement';
 import type { Category, Transaction, TransactionType } from './types';
 
 export type CategoryOption = Pick<Category, 'id' | 'name'>;
@@ -71,9 +72,7 @@ export function transactionCategoryNameError(
 ): string | null {
   const name = input.trim();
   if (!name || name.length > MAX_CATEGORY_NAME) return 'שם לא תקין.';
-  const taken = categories.some((category) =>
-    category.id !== current.id && inSpace(category, space) &&
-    category.type === current.type && category.name.trim().toLowerCase() === name.toLowerCase(),
-  );
+  const taken = categoryNameConflict(name, new Set([current.id]),
+    managedCategories(current.type, space, categories, [], { hidden: [], added: [] }));
   return taken ? 'כבר קיימת קטגוריה בשם הזה.' : null;
 }

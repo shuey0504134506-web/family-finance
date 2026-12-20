@@ -8,7 +8,6 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { CURRENCY_CODES, CURRENCY_SYMBOLS, currencyOf, getCurrency, LEGACY_CURRENCY, type CurrencyCode } from '../../domain/currency';
 import {
   balanceAgorot,
-  debtCategories,
   debtTotals,
   GOODS_AGOROT,
   GOODS_CATEGORY,
@@ -21,6 +20,7 @@ import {
   type Debt,
   type DebtDirection,
 } from '../../domain/debt';
+import { managedDebtCategoryNames } from '../../domain/categoryManagement';
 import { formatDisplayDate, todayIso } from '../../domain/dates';
 import { parseShekelsToAgorot } from '../../domain/money';
 import { choiceKey, choiceText, choicesFor, parseChoiceKey, paymentLabelOf, validateCustomMethod } from '../../domain/payment';
@@ -402,13 +402,14 @@ function DebtForm({
   const [errors, setErrors] = useState<ReturnType<typeof validateDebt>>({});
 
   const { reportFailure } = useSyncNotice();
-  const { key: spaceKey } = useSpace();
+  const space = useSpace();
+  const spaceKey = space.key;
   const { hidden: hiddenCategories, added } = useHiddenDebtCategories(user.uid, spaceKey);
   const [managing, setManaging] = useState<string | null>(null);
   const categories = useMemo(() => {
-    const base = debtCategories([...debts, ...added.map((category) => ({ category }))], hiddenCategories, initial?.category);
+    const base = managedDebtCategoryNames(space, debts, { hidden: hiddenCategories, added }, initial?.category);
     return [...base, ...extraCategories.filter((c) => !base.includes(c))];
-  }, [debts, hiddenCategories, added, initial?.category, extraCategories]);
+  }, [space, debts, hiddenCategories, added, initial?.category, extraCategories]);
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
   const choice = parseChoiceKey(payment);
   const methods = useMemo(() => choicesFor('expense', custom.expense, choice), [custom.expense, choice]);
