@@ -73,7 +73,7 @@ export function transactionCategoryNameError(
   if (!name || name.length > MAX_CATEGORY_NAME) return 'שם לא תקין.';
   const taken = categories.some((category) =>
     category.id !== current.id && inSpace(category, space) &&
-    category.type === current.type && category.name.trim() === name,
+    category.type === current.type && category.name.trim().toLowerCase() === name.toLowerCase(),
   );
   return taken ? 'כבר קיימת קטגוריה בשם הזה.' : null;
 }

@@ -42,6 +42,8 @@ import {
 import { useCategories } from '../../hooks/useCategories';
 import { createCategory, deleteCategory, updateCategory } from '../../services/categoryService';
 import { newId } from '../../services/ids';
+import { isLocalAccount } from '../../services/localAccount';
+import { renameTransactionCategory } from '../../services/renameTransactionCategory';
 import { getTransaction } from '../../services/transactionService';
 import { queueTransactionFormSave } from '../../services/transactionFormSave';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -403,8 +405,9 @@ function TransactionForm({
                 onClose={() => setManaging(null)}
                 nameError={(name) => transactionCategoryNameError(name, managed, categories, space)}
                 onRename={(n) => {
-                  updateCategory(user.uid, managed, { name: n }).catch(failCategory);
-                  setAdded((previous) => previous.map((x) => (x.id === managed.id ? { ...x, name: n } : x)));
+                  void renameTransactionCategory(user.uid, isLocalAccount(user), space, managed, n)
+                    .then(() => setAdded((previous) => previous.map((x) => (x.id === managed.id ? { ...x, name: n } : x))))
+                    .catch(failCategory);
                 }}
                 onDelete={() => {
                   if (draft.categoryId === managed.id) update('categoryId', '');

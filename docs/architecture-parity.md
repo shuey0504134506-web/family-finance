@@ -368,3 +368,16 @@ screen, Google saves first, a Cloudflare retry submits only the remaining key,
 and invalid or missing choices do not trigger another call. Chromium covered
 240, 390, and 1200px in both languages, in temporary and persistent modes.
 These are mocked application flows, not live provider or release checks.
+
+## Renaming a transaction category
+
+The existing transaction form's rename action now updates the category and
+the discovered transactions and standing orders in its space and type together,
+including previous years. Amounts, dates, IDs, receipts, and budgets are unchanged.
+Writes use a single transaction; the cloud flow requires a current connection
+and no pending writes in the discovery snapshots, like the main implementation.
+Mock-store tests cover both household and business scoping, the legacy default
+business, and rejecting stale or failed edits without a partial write. New
+records created concurrently after discovery and installed devices were not
+covered. The full category manager route, create/merge and debt-specific rename
+remain separate work.
