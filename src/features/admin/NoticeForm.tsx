@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { sendNotice, sendNoticeToGroup } from '../../services/adminService';
-import { makeStructuredNoticeId, sendStructuredNotice, type StructuredNoticeAttempt } from '../../services/structuredNoticeService';
+import {
+  makeStructuredNoticeId, prepareStructuredBroadcast, sendStructuredNotice,
+  type BroadcastPlan, type StructuredNoticeAttempt,
+} from '../../services/structuredNoticeService';
 import { auth } from '../../firebase/config';
 import { useLang } from '../../i18n/useLang';
 import { FilePicker, filePayload } from './NoticeFile';
@@ -33,8 +36,10 @@ export function NoticeForm({
   // Capture the explicit selection when the form opens; later filters cannot widen the send.
   const [group] = useState(() => groupUids ? [...new Set(groupUids)] : undefined);
   const [confirmGroup, setConfirmGroup] = useState(false);
+  const [broadcastPlan, setBroadcastPlan] = useState<{ operationId: string; audience: BroadcastPlan; account: typeof auth.currentUser }>();
+  const confirming = confirmGroup || Boolean(broadcastPlan);
   const confirmation = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (confirmGroup) confirmation.current?.focus(); }, [confirmGroup]);
+  useEffect(() => { if (confirming) confirmation.current?.focus(); }, [confirming]);
   const [draft, setDraft] = useState(emptyNoticeDraft);
   const [file, choose] = useState<File>();
   const [title, setTitle] = useState('');
@@ -43,10 +48,10 @@ export function NoticeForm({
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canCompose = Boolean(adminUid && target !== 'all' &&
-    (!group || (group.length > 0 && group.length <= MAX_ATOMIC_NOTICE_GROUP)));
+  const canCompose = Boolean(adminUid && (!group || (group.length > 0 && group.length <= MAX_ATOMIC_NOTICE_GROUP)));
+  const broadcast = target === 'all';
   const groupTooLarge = Boolean(group && group.length > MAX_NOTICE_GROUP_SELECTION);
-  const locked = busy || uncertain || confirmGroup;
+  const locked = busy || uncertain || confirming;
   const { content, error: invalidDraft } = checkNoticeDraft(draft);
 
   const run = async (remove: boolean, confirmed = false) => {
@@ -67,25 +72,40 @@ export function NoticeForm({
     }
     running.current = true;
     setConfirmGroup(false);
+    setBroadcastPlan(undefined);
     setBusy(true);
     setError(null);
     try {
       const account = auth.currentUser;
       if (adminUid && account?.uid !== adminUid) throw Error('Account changed');
       if (!remove && canCompose && adminUid && (content || retry.current)) {
+        if (broadcast && !confirmed && !retry.current) {
+          const operationId = makeStructuredNoticeId();
+          const audience = await prepareStructuredBroadcast(adminUid, operationId);
+          if (active.current && auth.currentUser === account) setBroadcastPlan({ operationId, audience, account });
+          return;
+        }
         if (!retry.current) {
           if (!content) throw Error('Invalid notice draft');
+          if (broadcast && broadcastPlan?.account !== account) throw Error('Account changed');
           const payload = await filePayload(file);
           if (!active.current || auth.currentUser !== account) throw Error('Account changed');
-          const audience = group ? { uids: group } : { uid: target };
-          retry.current = { ...audience, adminUid, operationId: makeStructuredNoticeId(),
-            title: title.trim(), text: text.trim(), content, file: payload };
+          const draftAttempt = { adminUid, title: title.trim(), text: text.trim(), content, file: payload };
+          if (broadcast) {
+            if (!broadcastPlan) throw Error('Broadcast not confirmed');
+            const { audienceKey, ...counts } = broadcastPlan.audience;
+            retry.current = { ...draftAttempt, broadcast: true, audienceKey, confirmation: counts,
+              operationId: broadcastPlan.operationId };
+          } else {
+            retry.current = { ...draftAttempt, ...(group ? { uids: group } : { uid: target }),
+              operationId: makeStructuredNoticeId() };
+          }
         }
         const result = await sendStructuredNotice(retry.current);
         if (!active.current || auth.currentUser !== account) return;
         retry.current = undefined;
         setUncertain(false);
-        onDone(group ? `ההודעה נשמרה ל-${result.sent} מתוך ${result.requested} חשבונות. דולגו ${result.skipped}.` :
+        onDone(group || broadcast ? `ההודעה נשמרה ל-${result.sent} מתוך ${result.requested} חשבונות. דולגו ${result.skipped}.` :
           'ההודעה נשלחה. תקפוץ אצל המשתמש כשיפתח את האפליקציה.');
         return;
       }
@@ -102,10 +122,16 @@ export function NoticeForm({
       const problem = err as { code?: string; details?: { reason?: string } } | null;
       const noRecipients = problem?.code === 'functions/failed-precondition' &&
         problem.details?.reason === 'no-eligible-recipients';
-      if (problem?.code === 'functions/invalid-argument' || noRecipients) retry.current = undefined;
-      if (noRecipients) setError('אין נמענים זמינים בקבוצה שנבחרה.');
+      const changedScope = problem?.code === 'functions/failed-precondition' &&
+        problem.details?.reason === 'broadcast-scope-changed';
+      const tooLarge = problem?.code === 'functions/resource-exhausted' &&
+        problem.details?.reason === 'broadcast-capacity';
+      if (problem?.code === 'functions/invalid-argument' || noRecipients || changedScope || tooLarge) retry.current = undefined;
       setUncertain(Boolean(retry.current));
-      if (!noRecipients) setError(retry.current ? 'לא התקבל אישור שליחה. אפשר לנסות שוב בלי ליצור הודעה כפולה.' :
+      if (changedScope) setError('הקהל השתנה. בדקו ואשרו אותו מחדש לפני השליחה.');
+      else if (tooLarge) setError('יותר מדי חשבונות להודעה אחת. בחרו קבוצה קטנה יותר.');
+      else if (noRecipients) setError(broadcast ? 'אין כרגע נמענים זמינים לשליחה לכולם.' : 'אין נמענים זמינים בקבוצה שנבחרה.');
+      else setError(retry.current ? 'לא התקבל אישור שליחה. אפשר לנסות שוב בלי ליצור הודעה כפולה.' :
         content && !remove ? 'השליחה נכשלה. יש לבדוק את הפרטים ולנסות שוב.' :
           'השליחה נכשלה. יש לבדוק חיבור ולנסות שוב.');
     } finally {
@@ -147,14 +173,16 @@ export function NoticeForm({
       <p className="muted small">ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.</p>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="form-actions">
-        {confirmGroup && group ? <div className="stack" role="group" aria-label="אישור קבוצה">
-          <p ref={confirmation} tabIndex={-1}>{`לשלוח לקבוצה שנבחרה (${group.length} חשבונות)? שינוי הסינון לא משנה את הקבוצה הזו.`}</p>
+        {confirming ? <div className="stack" role="group" aria-label={broadcastPlan ? 'אישור שליחה לכולם' : 'אישור קבוצה'}>
+          <p ref={confirmation} tabIndex={-1}>{broadcastPlan ?
+            `לשלוח לעד ${broadcastPlan.audience.eligible} מתוך ${broadcastPlan.audience.requested} חשבונות מאושרים? עדיין לא נשלחה הודעה.` :
+            `לשלוח לקבוצה שנבחרה (${group?.length ?? 0} חשבונות)? שינוי הסינון לא משנה את הקבוצה הזו.`}</p>
           <div className="form-actions">
             <button type="button" className="btn btn-primary" onClick={() => void run(false, true)}>אישור ושליחה</button>
-            <button type="button" className="btn btn-outline" onClick={() => setConfirmGroup(false)}>חזרה לעריכה</button>
+            <button type="button" className="btn btn-outline" onClick={() => { setConfirmGroup(false); setBroadcastPlan(undefined); }}>חזרה לעריכה</button>
           </div>
         </div> : <button type="button" className="btn btn-primary" disabled={busy || groupTooLarge || group?.length === 0}
-          onClick={() => void run(false)}>{uncertain ? 'ניסיון שליחה חוזר' : 'שליחה'}</button>}
+          onClick={() => void run(false)}>{uncertain ? 'ניסיון שליחה חוזר' : broadcast && (draft.buttons.length > 0 || draft.poll) ? 'בדיקת קהל לשליחה' : 'שליחה'}</button>}
         {existing ? (
           <button type="button" className="btn btn-outline" disabled={locked} onClick={() => void run(true)}>הסרת ההודעה הקיימת</button>
         ) : null}

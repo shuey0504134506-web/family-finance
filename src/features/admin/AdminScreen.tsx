@@ -596,7 +596,9 @@ function AdminContent({ uid }: { uid: string }) {
                 <div className="stack">
                 {noticeFor === 'all' ? (
                   <NoticeForm
+                    key={uid}
                     target="all"
+                    adminUid={uid}
                     onCancel={() => setNoticeFor(null)}
                     onDone={(m) => {
                       setNoticeFor(null);

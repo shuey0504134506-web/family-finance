@@ -9,7 +9,7 @@ vi.mock('firebase/functions', () => ({ getFunctions: functions, httpsCallable: c
 vi.mock('firebase/firestore', () => ({
   collection, doc: () => ({ id: 'A'.repeat(20) }),
 }));
-import { makeStructuredNoticeId, sendStructuredNotice } from './structuredNoticeService';
+import { makeStructuredNoticeId, prepareStructuredBroadcast, sendStructuredNotice } from './structuredNoticeService';
 
 const attempt = { uid: 'recipient', adminUid: 'admin', operationId: 'A'.repeat(20),
   title: '', text: 'Synthetic', content: { buttons: [] }, file: null };
@@ -74,4 +74,42 @@ it('blocks empty, duplicate, and over-limit group scopes locally', async () => {
     await expect(sendStructuredNotice({ ...fields, uids })).rejects.toThrow('Invalid selected group');
   }
   expect(create).not.toHaveBeenCalled();
+});
+
+it('prepares a read-only audience with validated counts and no recipient data in the result', async () => {
+  const expected = { requested: 4, eligible: 3, audienceKey: 'a'.repeat(64) };
+  call.mockResolvedValueOnce({ data: { ...expected, ids: ['not-for-display'] } });
+  await expect(prepareStructuredBroadcast('admin', attempt.operationId)).resolves.toEqual(expected);
+  expect(create).toHaveBeenCalledWith(undefined, 'adminPrepareNoticeBroadcast', { timeout: 30_000 });
+  expect(call).toHaveBeenCalledWith({ adminUid: 'admin', operationId: attempt.operationId });
+  for (const data of [{ ...expected, eligible: 0 }, { ...expected, eligible: 5 },
+    { ...expected, requested: 251 }, { ...expected, audienceKey: 'x' }]) {
+    call.mockResolvedValueOnce({ data });
+    await expect(prepareStructuredBroadcast('admin', attempt.operationId)).rejects.toThrow('Invalid broadcast audience');
+  }
+});
+
+it('does not prepare for an old account or return a plan after sign-in changed', async () => {
+  await expect(prepareStructuredBroadcast('old-admin', attempt.operationId)).rejects.toThrow('Account changed');
+  expect(create).not.toHaveBeenCalled();
+  call.mockImplementation(async () => {
+    auth.currentUser = { uid: 'admin' };
+    return { data: { requested: 1, eligible: 1, audienceKey: 'a'.repeat(64) } };
+  });
+  await expect(prepareStructuredBroadcast('admin', attempt.operationId)).rejects.toThrow('Account changed');
+});
+
+it('sends an explicit broadcast with the confirmed key and validates that it cannot exceed the approved preview', async () => {
+  const { uid, ...fields } = attempt;
+  expect(uid).toBe('recipient');
+  const wire = { ...fields, broadcast: true as const, audienceKey: 'a'.repeat(64) };
+  const confirmed = { ...wire, confirmation: { requested: 4, eligible: 3 } };
+  const result = { requested: 4, sent: 2, skipped: 2 };
+  call.mockResolvedValueOnce({ data: result });
+  await expect(sendStructuredNotice(confirmed)).resolves.toEqual(result);
+  expect(call).toHaveBeenCalledWith(wire);
+  call.mockResolvedValueOnce({ data: { requested: 4, sent: 4, skipped: 0 } });
+  await expect(sendStructuredNotice(confirmed)).rejects.toThrow('Delivery unconfirmed');
+  await expect(sendStructuredNotice({ ...confirmed, audienceKey: '' })).rejects.toThrow('Invalid broadcast audience');
+  expect(call).toHaveBeenCalledTimes(2);
 });
