@@ -15,16 +15,9 @@ import {
   orderContinuingAfter,
 } from '../../services/standingOrderService';
 import { useTransactionAttachments } from './useTransactionAttachments';
-import { useCustomMethods } from '../../hooks/useCustomMethods';
-import {
-  choiceKey,
-  choiceText,
-  choicesFor,
-  planCustomPaymentAdd,
-  planCustomPaymentRemoval,
-  type PaymentChoice,
-} from '../../domain/payment';
-import { saveCustomMethods } from '../../services/paymentMethodsService';
+import { usePaymentOptions } from '../../hooks/useCustomMethods';
+import { choiceKey, type PaymentChoice } from '../../domain/payment';
+import { PaymentOptions } from '../../components/PaymentOptions';
 import { CURRENCY_CODES, CURRENCY_SYMBOLS, currencySymbol, getCurrency } from '../../domain/currency';
 import { useNavigate } from 'react-router-dom';
 import { CategoryChip } from '../../components/CategoryChip';
@@ -110,30 +103,15 @@ export function TransactionForm({
   const [newCategoryName, setNewCategoryName] = useState('');
   const [categoryError, setCategoryError] = useState('');
 
-  // צורת תשלום / הכנסה: האפשרויות המובנות, אלה שהוספת, ובעריכה גם הערך השמור.
-  const custom = useCustomMethods(user.uid);
-  const [addingPayment, setAddingPayment] = useState(false);
-  const [managingMethod, setManagingMethod] = useState<string | null>(null);
-  const [newPayment, setNewPayment] = useState('');
-  const [paymentError, setPaymentError] = useState('');
-  const paymentChoices = useMemo(
-    () =>
-      choicesFor(draft.type, custom[draft.type], { method: initial.paymentMethod, label: initial.paymentLabel }),
-    [draft.type, custom, initial.paymentMethod, initial.paymentLabel],
-  );
-  const selectPayment = (choice: PaymentChoice) =>
-    setDraft((d) => ({ ...d, paymentMethod: choice.method, paymentLabel: choice.label ?? '' }));
-  const onAddPayment = () => {
-    const plan = planCustomPaymentAdd(newPayment, custom, draft.type);
-    if (plan.kind === 'invalid') return setPaymentError(plan.error);
-    saveCustomMethods(user.uid, plan.methods).catch(() =>
-      reportFailure('לא הצלחנו לשמור את האמצעי החדש. יש לנסות שוב.'),
-    );
-    selectPayment(plan.selection);
-    setNewPayment('');
-    setPaymentError('');
-    setAddingPayment(false);
-  };
+  const catalog = usePaymentOptions(user.uid, draft.type);
+  const selectedPayment = { method: draft.paymentMethod, label: draft.paymentLabel };
+  const selectedPaymentKey = choiceKey(selectedPayment);
+  const historicalPayment =
+    !!existing && selectedPaymentKey === choiceKey({ method: initial.paymentMethod, label: initial.paymentLabel });
+  function selectPayment(choice: PaymentChoice) {
+    setErrors((previous) => ({ ...previous, paymentMethod: undefined }));
+    setDraft((draft) => ({ ...draft, paymentMethod: choice.method, paymentLabel: choice.label ?? '' }));
+  }
 
   const options = useMemo(
     () => transactionCategoryOptions(categories, space, draft.type, existing, added),
@@ -197,6 +175,8 @@ export function TransactionForm({
       draft,
       options.map((c) => c.id),
     );
+    if (!historicalPayment && !catalog.has(selectedPaymentKey))
+      found.paymentMethod = 'יש לבחור או להוסיף אמצעי תשלום.';
     setErrors(found);
     if (found.date) setShowDetails(true);
     if (Object.keys(found).length > 0) return;
@@ -436,83 +416,15 @@ export function TransactionForm({
             <span className="field-label" id="tx-payment-label">
               {isIncome ? 'צורת הכנסה' : 'צורת תשלום'}
             </span>
-            <div
-              className={`chip-group${errors.paymentMethod ? ' chip-group-error' : ''}`}
-              role="radiogroup"
-              aria-labelledby="tx-payment-label"
-            >
-              {paymentChoices.map((choice) => {
-                const active =
-                  choiceKey(choice) === choiceKey({ method: draft.paymentMethod, label: draft.paymentLabel });
-                const mine =
-                  choice.method === 'other' && !!choice.label && custom[draft.type].includes(choice.label);
-                return (
-                  <CategoryChip
-                    key={choiceKey(choice)}
-                    label={choiceText(choice)}
-                    selected={active}
-                    onSelect={() => selectPayment(choice)}
-                    onManage={mine ? () => setManagingMethod(choice.label ?? null) : undefined}
-                    manageLabel="מחיקת אמצעי התשלום"
-                  />
-                );
-              })}
-            </div>
-            {errors.paymentMethod && <div className="field-error">{errors.paymentMethod}</div>}
-            {managingMethod && (
-              <CategoryDialog
-                title="ניהול אמצעי תשלום"
-                name={managingMethod}
-                onClose={() => setManagingMethod(null)}
-                deleteText="למחוק את האמצעי מהרשימה? פעולות שכבר נרשמו איתו נשארות עם שמו."
-                onDelete={() => {
-                  const plan = planCustomPaymentRemoval(managingMethod, custom, draft.type, {
-                    method: draft.paymentMethod,
-                    label: draft.paymentLabel,
-                  });
-                  saveCustomMethods(user.uid, plan.methods).catch(() =>
-                    reportFailure('לא הצלחנו לשמור את השינוי. יש לנסות שוב.'),
-                  );
-                  if (plan.replacement) selectPayment(plan.replacement);
-                }}
-              />
-            )}
-            {addingPayment ? (
-              <div className="inline-add">
-                <input
-                  className={`input${paymentError ? ' input-error' : ''}`}
-                  aria-label="שם האמצעי החדש"
-                  autoFocus
-                  value={newPayment}
-                  onChange={(e) => setNewPayment(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      onAddPayment();
-                    }
-                  }}
-                />
-                {paymentError && <div className="field-error">{paymentError}</div>}
-                <div className="inline-add-actions">
-                  <button type="button" className="btn btn-primary" onClick={onAddPayment}>
-                    הוספה
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => {
-                      setAddingPayment(false);
-                      setPaymentError('');
-                    }}
-                  >
-                    ביטול
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="link-btn" onClick={() => setAddingPayment(true)}>
-                <Icon name="plus" /> אמצעי חדש
-              </button>
+            <PaymentOptions
+              catalog={catalog}
+              selected={selectedPayment}
+              select={selectPayment}
+              historical={historicalPayment}
+              labelId="tx-payment-label"
+            />
+            {errors.paymentMethod && catalog.has(selectedPaymentKey) && (
+              <div className="field-error">{errors.paymentMethod}</div>
             )}
           </div>
 

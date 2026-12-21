@@ -26,11 +26,11 @@ import {
 import { managedDebtCategoryNames } from '../../domain/categoryManagement';
 import { formatDisplayDate, todayIso } from '../../domain/dates';
 import { parseShekelsToAgorot } from '../../domain/money';
-import { choiceKey, choiceText, choicesFor, parseChoiceKey, validateCustomMethod } from '../../domain/payment';
+import { choiceKey, parseChoiceKey } from '../../domain/payment';
+import { PaymentOptions } from '../../components/PaymentOptions';
 import { DEFAULT_BUSINESS_ID } from '../../domain/spaces';
-import { useCustomMethods } from '../../hooks/useCustomMethods';
+import { usePaymentOptions } from '../../hooks/useCustomMethods';
 import { useHiddenDebtCategories } from '../../hooks/useHiddenDebtCategories';
-import { saveCustomMethods } from '../../services/paymentMethodsService';
 import { setDebtHidden } from '../../services/debtCategoriesService';
 import { newId } from '../../services/ids';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -53,7 +53,7 @@ export function DebtForm({
   onCancel: () => void;
 }) {
   const { user } = useReadyAuth();
-  const custom = useCustomMethods(user.uid);
+  const catalog = usePaymentOptions(user.uid, 'expense');
   const [id] = useState(() => initial?.id ?? newId());
   const [goods, setGoods] = useState(initial ? isGoodsDebt(initial) : false);
   const [direction, setDirection] = useState<DebtDirection>(initial?.direction ?? 'owe');
@@ -67,10 +67,6 @@ export function DebtForm({
   const [addingCategory, setAddingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState('');
   const [extraCategories, setExtraCategories] = useState<string[]>([]);
-  const [addingPayment, setAddingPayment] = useState(false);
-  const [managingMethod, setManagingMethod] = useState<string | null>(null);
-  const [newPayment, setNewPayment] = useState('');
-  const [paymentError, setPaymentError] = useState('');
   const [payment, setPayment] = useState(
     choiceKey({ method: initial?.paymentMethod ?? 'cash', label: initial?.paymentLabel }),
   );
@@ -92,7 +88,8 @@ export function DebtForm({
   }, [space, debts, hiddenCategories, added, initial?.category, extraCategories]);
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
   const choice = parseChoiceKey(payment);
-  const methods = useMemo(() => choicesFor('expense', custom.expense, choice), [custom.expense, choice]);
+  const historicalPayment = !!initial && !isGoodsDebt(initial) &&
+    choiceKey({ method: initial.paymentMethod, label: initial.paymentLabel }) === payment;
   const chosenCategory = category;
 
   const onAddCategory = () => {
@@ -105,19 +102,6 @@ export function DebtForm({
     setNewCategory('');
     setCategoryError('');
     setAddingCategory(false);
-  };
-
-  const onAddPayment = () => {
-    const problem = validateCustomMethod(newPayment, custom.expense, 'expense');
-    if (problem) return setPaymentError(problem);
-    const name = newPayment.trim();
-    saveCustomMethods(user.uid, { ...custom, expense: [...custom.expense, name] }).catch(() =>
-      reportFailure('לא הצלחנו לשמור את האמצעי החדש. יש לנסות שוב.'),
-    );
-    setPayment(choiceKey({ method: 'other', label: name }));
-    setNewPayment('');
-    setPaymentError('');
-    setAddingPayment(false);
   };
 
   const submit = (e: FormEvent) => {
@@ -133,6 +117,8 @@ export function DebtForm({
       paymentLabel: choice.label,
       goods,
     });
+    if (!goods && !historicalPayment && !catalog.has(payment))
+      found.payment = 'יש לבחור או להוסיף אמצעי תשלום.';
     if (
       schedule &&
       (goods ||
@@ -353,74 +339,13 @@ export function DebtForm({
             <span className="field-label" id="debt-pay-label">
               {direction === 'owe' ? 'צורת קבלת ההלוואה' : 'צורת מתן ההלוואה'}
             </span>
-            <div className="chip-group" role="radiogroup" aria-labelledby="debt-pay-label">
-              {methods.map((m) => (
-                <CategoryChip
-                  key={choiceKey(m)}
-                  label={choiceText(m)}
-                  selected={choiceKey(m) === payment}
-                  onSelect={() => setPayment(choiceKey(m))}
-                  onManage={
-                    m.method === 'other' && !!m.label && custom.expense.includes(m.label)
-                      ? () => setManagingMethod(m.label ?? null)
-                      : undefined
-                  }
-                  manageLabel="מחיקת אמצעי התשלום"
-                />
-              ))}
-            </div>
-            {managingMethod && (
-              <CategoryDialog
-                title="ניהול אמצעי תשלום"
-                name={managingMethod}
-                onClose={() => setManagingMethod(null)}
-                deleteText="למחוק את האמצעי מהרשימה? פעולות וחובות שכבר נרשמו איתו נשארים עם שמו."
-                onDelete={() => {
-                  saveCustomMethods(user.uid, {
-                    ...custom,
-                    expense: custom.expense.filter((x) => x !== managingMethod),
-                  }).catch(() => reportFailure('לא הצלחנו לשמור את השינוי. יש לנסות שוב.'));
-                  if (parseChoiceKey(payment).label === managingMethod) setPayment(choiceKey({ method: 'cash' }));
-                }}
-              />
-            )}
-            {addingPayment ? (
-              <div className="inline-add">
-                <input
-                  className={`input${paymentError ? ' input-error' : ''}`}
-                  aria-label="שם האמצעי החדש"
-                  autoFocus
-                  value={newPayment}
-                  onChange={(e) => setNewPayment(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      onAddPayment();
-                    }
-                  }}
-                />
-                {paymentError && <div className="field-error">{paymentError}</div>}
-                <div className="inline-add-actions">
-                  <button type="button" className="btn btn-primary" onClick={onAddPayment}>
-                    הוספה
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => {
-                      setAddingPayment(false);
-                      setPaymentError('');
-                    }}
-                  >
-                    ביטול
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="link-btn" onClick={() => setAddingPayment(true)}>
-                <Icon name="plus" /> אמצעי חדש
-              </button>
-            )}
+            <PaymentOptions
+              catalog={catalog}
+              selected={choice}
+              select={(method) => setPayment(choiceKey(method))}
+              historical={historicalPayment}
+              labelId="debt-pay-label"
+            />
           </div>
         </>
       )}

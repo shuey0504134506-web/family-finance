@@ -14,7 +14,7 @@ import { choicesFor, choiceKey, choiceText } from '../../domain/payment';
 import { inSpace, type Space } from '../../domain/spaces';
 import { useSpaces } from '../spaces/SpacesContext';
 import type { Category } from '../../domain/types';
-import { useCustomMethods } from '../../hooks/useCustomMethods';
+import { hiddenMethods, useCustomMethods } from '../../hooks/useCustomMethods';
 import { newId } from '../../services/ids';
 import { DEFAULT_DEBT_CATEGORIES } from '../../domain/debt';
 import { validActionRow, type Row } from '../../domain/aiActionRows';
@@ -82,7 +82,7 @@ export function AiActionEntry({
   const available = categories.filter((c) => c.active && inSpace(c, space));
   const types = ['income', 'expense'] as const;
   const payments = types.flatMap((type) =>
-    choicesFor(type, methods[type]).map((choice) => ({ type, key: choiceKey(choice), name: choiceText(choice) })),
+    choicesFor(type, methods[type], undefined, hiddenMethods(uid, type)).map((choice) => ({ type, key: choiceKey(choice), name: choiceText(choice) })),
   );
   const reviewing = rows.length > 0 && !editingDescription;
   const stage = phoneMode ? 'phone' : showPermissions ? 'permissions' : reviewing ? 'review' : 'capture';

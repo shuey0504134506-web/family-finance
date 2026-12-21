@@ -19,13 +19,12 @@ describe('transaction custom payment plans', () => {
     }
   });
 
-  it('resets only the matching current choice and leaves historical labels available when editing', () => {
+  it('removes the custom entry without replacing the saved payment method', () => {
     const current = { method: 'other' as const, label: 'Voucher' };
     const expected = { income: ['Voucher'], expense: ['Card X'] };
-    expect(planCustomPaymentRemoval('Voucher', methods, 'expense', current))
-      .toEqual({ methods: expected, replacement: { method: 'cash' } });
-    expect(planCustomPaymentRemoval('Voucher', methods, 'expense', { method: 'credit' }))
-      .toEqual({ methods: expected });
+    expect(planCustomPaymentRemoval('Voucher', methods, 'expense')).toEqual(expected);
+    expect(methods.expense).toContain('Voucher');
+    expect(choicesFor('expense', expected.expense)).not.toContainEqual(current);
     expect(choicesFor('expense', expected.expense, current)).toContainEqual(current);
   });
 });

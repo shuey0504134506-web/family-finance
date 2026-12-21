@@ -34,3 +34,12 @@ describe('אמצעי תשלום', () => {
     expect(validateCustomMethod('ביט', [], 'income')).toBeNull();
   });
 });
+
+it('allows removing every built-in and preserving the original choice on edit', () => {
+  const hidden = ['cash', 'transfer', 'check', 'credit', 'direct'] as const;
+  for (const type of ['income', 'expense'] as const) {
+    expect(choicesFor(type, [], undefined, hidden)).toEqual([]);
+    expect(choicesFor(type, ['ביט'], undefined, hidden).map(choiceKey)).toEqual(['other:ביט']);
+    expect(choicesFor(type, [], { method: 'check' }, hidden)).toEqual([{ method: 'check' }]);
+  }
+});

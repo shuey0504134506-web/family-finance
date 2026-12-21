@@ -123,16 +123,16 @@ select.input:not(.input-error):not(:focus) {
   .app-header .header-row .month-nav .icon-btn{width:28px}
 }
 
-/* Category choices remain individual, wrapping pills in both layouts. */
-.category-bubbles,.chip-group:is([aria-labelledby="tx-category-label"],[aria-labelledby="debt-cat-label"]){
+/* Form choices remain individual, wrapping pills in both layouts. */
+.category-bubbles,.chip-group[role]{
   display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0;background:none;min-width:0;max-width:100%;
 }
-:is(.category-bubbles,.chip-group[aria-labelledby="tx-category-label"],.chip-group[aria-labelledby="debt-cat-label"]) > .chip-option {
+:is(.category-bubbles,.chip-group[role]) > .chip-option {
   flex:0 1 auto;max-width:100%;min-width:0;min-height:40px;border-radius:999px;
   border:1px solid #c7d6e3;background:#f6f9fc;color:#253f59;box-shadow:0 2px 5px #183c5910;
   white-space:normal;overflow-wrap:anywhere;
 }
-:is(.category-bubbles,.chip-group[aria-labelledby="tx-category-label"],.chip-group[aria-labelledby="debt-cat-label"]) > .chip-option:is(.is-active,[aria-pressed=true]){
+:is(.category-bubbles,.chip-group[role]) > .chip-option:is(.is-active,[aria-pressed=true]){
   border-color:#235e90;background:#235e90;color:white;font-weight:700;
 }
 .chip-group .chip-option.is-active :is(.chip-main,.chip-x){color:inherit}
