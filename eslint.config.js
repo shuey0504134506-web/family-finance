@@ -22,6 +22,7 @@ export default tseslint.config(
     languageOptions: { ecmaVersion: 2022, globals: globals.node },
     rules: {
       'no-unused-vars': ['error', { args: 'all', argsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }],
+      'no-undef': 'error',
       'no-unreachable': 'error',
       'no-dupe-keys': 'error',
       'no-dupe-args': 'error',
