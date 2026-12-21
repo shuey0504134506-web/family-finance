@@ -304,48 +304,10 @@
   gap: 8px;
   align-items: center;
 }
-.ai-action-screen .ai-action-method { padding-block-start: 16px; }
-.ai-action-method .setup-tip p:first-child { margin-block-start: 0; }
-/* Scope the active selector style to this screen instead of restyling other forms. */
-.ai-action-method .ai-action-method-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
-  min-width: 0;
-  gap: 8px;
-  margin: 0;
-  padding: 5px;
-  border-radius: 18px;
-  background: #e4efec;
-}
-.ai-action-method-choices > button {
-  min-width: 0;
-  min-height: 44px;
-  padding: 6px 8px;
-  border-radius: 14px;
-  color: var(--navy);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font: inherit;
-}
-.ai-action-method-choices > button[aria-pressed="true"] {
-  background: #fff;
-  font-weight: 700;
-  box-shadow: 0 2px 6px #1630401a;
-}
-.ai-action-method-choices > button:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
-@media (max-width: 380px) {
-  .ai-action-method .ai-action-method-choices {
-    gap: 4px;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
-  }
-  .ai-action-method-choices > button { padding-inline: 4px; }
-}
-@media (forced-colors: active) {
-  .ai-action-method-choices > button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
-}
+.ai-action-screen .ai-action-method { padding-block-start:16px; }
+.ai-action-method .setup-tip p:first-child { margin-block-start:0; }
 .ai-action-scroll { overflow-y: auto; overscroll-behavior: contain; }
 .ai-action-entry { padding-block: 16px max(16px, env(safe-area-inset-bottom)); }
-.ai-action-entry[hidden] { display: none; }
 .ai-action-entry fieldset { min-width: 0; max-width: 100%; }
 .ai-action-entry label { min-width: 0; overflow-wrap: anywhere; }
 .ai-action-entry .input { width: 100%; min-width: 0; }

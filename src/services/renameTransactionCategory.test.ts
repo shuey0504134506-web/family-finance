@@ -16,11 +16,13 @@ const fixture = vi.hoisted(() => {
     doc: path, collection: path,
     where: (field: string, _op: string, value: unknown) => ({ field, value }),
     query: (path: string, condition: Omit<Query, 'path'>): Query => ({ path, ...condition }),
-    getDocsFromServer: async (query: Query) => ({
+    getDocsFromServer: async (input: Query | string) => {
+      const query = typeof input === "string" ? {path:input,field:"",value:undefined} : input;
+      return ({
       metadata: { hasPendingWrites: state.pending },
       docs: [...docs].filter(([p, data]) => p.startsWith(query.path + '/') && data[query.field] === query.value)
         .map(([p]) => ({ id: p.slice(query.path.length + 1) })),
-    }),
+    }); },
     runTransaction: async (_db: unknown, run: (tx: {
       get: (p: string) => Promise<ReturnType<typeof missing>>;
       set: (p: string, data: Data) => void;
@@ -108,9 +110,9 @@ it('rejects stale and case-insensitive conflicting names without writing history
   seed('businessTransactions/old');
   put('categories/conflict', { ...starter, id: 'conflict', name: 'Supplies' });
   const before = new Map(fixture.docs);
-  await expect(renameTransactionCategory(owner, false, space, starter, 'supplies')).rejects.toThrow('Category changed');
+  await expect(renameTransactionCategory(owner, false, space, starter, 'supplies')).rejects.toThrow('stale');
   await expect(renameTransactionCategory(owner, false, space, { ...starter, name: 'Stale label' }, 'Materials'))
-    .rejects.toThrow('Category changed');
+    .rejects.toThrow('stale');
   await expect(renameTransactionCategory(owner, false, HOUSEHOLD_SPACE, starter, 'Materials')).rejects.toThrow('Invalid category change');
   expect(fixture.docs).toEqual(before);
 });
@@ -120,11 +122,11 @@ it('keeps category, history, and order unchanged on pending sync, account switch
   seed('standingOrders/incomplete', { scope: 'business' });
   const before = new Map(fixture.docs);
   fixture.state.pending = true;
-  await expect(renameTransactionCategory(owner, false, space, starter, 'Materials')).rejects.toThrow('Sync pending');
+  await expect(renameTransactionCategory(owner, false, space, starter, 'Materials')).rejects.toThrow('pending');
   expect(fixture.state.transactions).toBe(0);
   fixture.state.pending = false;
   fixture.state.changeAccountBeforeWrites = true;
-  await expect(renameTransactionCategory(owner, false, space, starter, 'Materials')).rejects.toThrow('Account changed');
+  await expect(renameTransactionCategory(owner, false, space, starter, 'Materials')).rejects.toThrow('account changed');
   fixture.state.changeAccountBeforeWrites = false;
   fixture.auth.currentUser = { uid: owner };
   fixture.state.failCommit = true;

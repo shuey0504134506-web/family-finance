@@ -287,10 +287,12 @@ exports.adminSetStatus = onCall({ region: REGION }, async (request) => {
   if (uid === request.auth.uid || ADMIN_EMAILS.includes(String(target.email ?? '').toLowerCase())) {
     throw new HttpsError('failed-precondition', 'אי אפשר לשנות את חשבון המנהל.');
   }
-  await getFirestore().collection('approvals').doc(uid).set(
-    { status, createdAt: Date.now(), decidedAt: Date.now() },
-    { merge: true },
-  );
+  const db = getFirestore(), ref = db.collection('approvals').doc(uid);
+  await db.runTransaction(async tx => {
+    if ((await tx.get(ref)).get('deletionPending') === true)
+      throw new HttpsError('failed-precondition','מחיקת החשבון החלה');
+    tx.set(ref,{status,createdAt:Date.now(),decidedAt:Date.now()},{merge:true});
+  });
   await getAuth().updateUser(uid, { disabled: status === 'blocked' });
   if (status === 'blocked') await getAuth().revokeRefreshTokens(uid);
   await logAction(`status:${status}`, uid, target.email, '');
@@ -398,8 +400,12 @@ exports.adminPendingCount = onCall({ region: REGION }, async (request) => {
 });
 
 /**
- * מחיקת חשבון סופית: כל הנתונים, רשומות האישור והשימוש, וההתחברות. אין שחזור.
+ * מחיקת חשבון משאירה רשומת חסימה מינימלית למניעת גישה מסשן ישן.
  */
+const {removeAccount,selfRemoval} = require('./account-removal');
+exports.deleteOwnAccount = onCall({region:REGION,timeoutSeconds:300}, request =>
+  selfRemoval(request,getAuth(),getFirestore(),ADMIN_EMAILS));
+
 exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
   await requireAdmin(request);
   const { uid } = request.data ?? {};
@@ -410,19 +416,7 @@ exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, asy
     throw new HttpsError('failed-precondition', 'אי אפשר למחוק את חשבון המנהל.');
   }
   const db = getFirestore();
-  await db.recursiveDelete(db.collection('users').doc(uid));
-  const msgs = await db.collection('messages').where('uid', '==', uid).get();
-  await Promise.all([
-    db.collection('approvals').doc(uid).delete(),
-    db.collection('usage').doc(uid).delete(),
-    // שאריות שנשמרות מחוץ לתיקיית המשתמש: הערת מנהל, גישת AI ושימוש ב-AI
-    db.collection('adminNotes').doc(uid).delete(),
-    db.collection('aiAccess').doc(uid).delete(),
-    db.collection('aiVault').doc(uid).delete(),
-    db.collection('aiUsage').doc(uid).delete(),
-    ...msgs.docs.map((d) => d.ref.delete()),
-  ]);
-  await getAuth().deleteUser(uid);
+  await removeAccount(db,getAuth(),uid);
   await logAction('delete-account', uid, target.email, '');
   return { ok: true };
 });
@@ -461,6 +455,22 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
   const db = getFirestore();
   
 
+  async function makeNotice() {
+    const id = db.collection('approvals').doc().id;
+    const notice = { id, title: clean(title, 80), text: body, createdAt: Date.now() };
+    if (request.data.content != null) {
+      const { parseContent } = await import('./notice-content.mjs');
+      try { notice.content = parseContent(request.data.content); }
+      catch { throw new HttpsError('invalid-argument', 'תוכן הודעה לא תקין'); }
+    }
+    notice.file = await attach(db, request.data.file);
+    const poll = notice.content?.poll;
+    if (poll) await db.collection('noticePolls').doc(id).create({
+      ...poll, createdAt: notice.createdAt, title: notice.title, counts: poll.options.map(() => 0)
+    });
+    return notice;
+  }
+
   // קבוצה נבחרת (למשל אחרי סינון ברשימת החשבונות): רשימת מזהים
   if (Array.isArray(uids)) {
     if (!body) throw new HttpsError('invalid-argument', 'יש לכתוב הודעה.');
@@ -471,10 +481,10 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       if (u) adminUids.add(u.uid);
     }
     const targets = list.filter((x) => !adminUids.has(x));
-    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
+    const notice = await makeNotice();
     for (let i = 0; i < targets.length; i += 400) {
       const batch = db.batch();
-      targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
+      targets.slice(i, i + 400).forEach((x) => batch.set(db.collection('approvals').doc(x), { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { mergeFields: ['notice', 'noticeHistory'] }));
       await batch.commit();
     }
     await logAction('notice:group', '', '', `${targets.length} חשבונות`);
@@ -490,8 +500,8 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       await ref.set({ notice: FieldValue.delete() }, { merge: true });
       return { sent: 0 };
     }
-    const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
-    await ref.set({ notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true });
+    const notice = await makeNotice();
+    await ref.set({ notice, noticeHistory: FieldValue.arrayUnion(notice) }, { mergeFields: ['notice', 'noticeHistory'] });
     await logAction('notice:one', uid, target.email, '');
     return { sent: 1 };
   }
@@ -503,11 +513,11 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
     if (u) adminUids.add(u.uid);
   }
   const snap = await db.collection('approvals').where('status', '==', 'approved').get();
-  const notice = { id: db.collection("approvals").doc().id, title: clean(title, 80), text: body, createdAt: Date.now(),file:await attach(db,request.data.file) };
+  const notice = await makeNotice();
   const docs = snap.docs.filter((d) => !adminUids.has(d.id));
   for (let i = 0; i < docs.length; i += 400) {
     const batch = db.batch();
-    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { merge: true }));
+    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { notice, noticeHistory: FieldValue.arrayUnion(notice) }, { mergeFields: ['notice', 'noticeHistory'] }));
     await batch.commit();
   }
   await logAction('notice:all', '', '', `${docs.length} חשבונות`);

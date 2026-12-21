@@ -1,3 +1,4 @@
+import {SetupCategories} from '../categories/CategoryScreen';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {doc,setDoc} from 'firebase/firestore';
 import {db} from '../../firebase/config';
@@ -12,13 +13,13 @@ import {parseShekelsToAgorot} from '../../domain/money';
 import {saveBudget,subscribeBudgets} from '../../services/budgetService';
 import type {Budget} from '../../domain/types';
 import {isLocalAccount} from '../../services/localAccount';
-import {AiEngines,useEngines} from './AiEngines';
+import {AiEngines} from './AiEngines';
 import {PhoneSettings} from '../transactions/PhoneExpense';
 import {HomeBackgroundControl} from './HomeBackgroundControl';
 import {LockSection} from './LockSection';
 import {useSyncNotice} from '../sync/SyncNotice';
 
-const steps=['רגע לפני שמתחילים','הבית והעסק','תקציב חודשי','מנועי AI','חיבור טלפוני','רקע למסך הבית','נעילת האפליקציה','החשבון שלך מוגדר!'];
+const steps=['רגע לפני שמתחילים','הבית והעסק','תקציב חודשי','בחירת קטגוריות','מנועי AI','חיבור טלפוני','רקע למסך הבית','נעילת האפליקציה','החשבון שלך מוגדר!'];
 export function FirstRun({children,disabled}:{children:ReactNode;disabled:boolean}){
   const {user}=useReadyAuth();
   const {reportFailure}=useSyncNotice();
@@ -36,10 +37,10 @@ export function FirstRun({children,disabled}:{children:ReactNode;disabled:boolea
 function Setup({finish}:{finish:()=>void}){
   const {user}=useReadyAuth(),local=isLocalAccount(user);
   const {businesses,householdName}=useSpaces();
-  const engines=useEngines();
   const [step,go]=useState(0);
-  const [name,rename]=useState('');
+  const [dirty,setDirty]=useState(false);
   const [separate,setSeparate]=useState(false);
+  const [name,rename]=useState('');
   const [draft,update]=useState<Record<string,string>>({});
   const [budgets,load]=useState<Budget[]>();
   const [busy,wait]=useState(false);
@@ -48,8 +49,7 @@ function Setup({finish}:{finish:()=>void}){
   useEffect(()=>subscribeBudgets(user.uid,load,()=>fail('לא ניתן לקרוא את התקציבים. אפשר לדלג.')),[user.uid]);
   const dialog=useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
-    const modal=dialog.current;
-    if(!modal)return;
+    const modal=dialog.current!;
     modal.showModal();
     return ()=>modal.close();
   },[]);
@@ -62,8 +62,7 @@ function Setup({finish}:{finish:()=>void}){
     const key=overallBudgetId(scope,s.id);
     return {...s,key,scope,old:budgets?.find(b=>b.id===key)};
   });
-  function change(next:number){fail('');go(next);}
-  function clearBusinessDraft(){rename('');setSeparate(false);}
+  function change(next:number){setDirty(false);fail('');go(next);}
   async function next(){
     if(busy)return;
     fail('');
@@ -74,7 +73,7 @@ function Setup({finish}:{finish:()=>void}){
         if(businesses.some(b=>b.name===name.trim()))return fail('כבר קיים עסק בשם הזה.');
         wait(true);
         await addBusiness(user.uid,name,Math.max(0,...businesses.map(b=>b.sortOrder))+1,separate).saved;
-        clearBusinessDraft();
+        rename('');setSeparate(false);
       }
       if(step===2){
         const amounts=spaces.filter(s=>draft[s.key]?.trim()).map(s=>({...s,amount:parseShekelsToAgorot(draft[s.key]!)}));
@@ -88,7 +87,7 @@ function Setup({finish}:{finish:()=>void}){
     finally{wait(false);}
   }
   return <dialog ref={dialog} className="first-run" aria-labelledby="setup-step" onCancel={event=>event.preventDefault()}><section className="stack">
-    {step>0&&step<7&&<><small>הגדרת החשבון · {step} מתוך 6</small><progress value={step} max={6}/></>}
+    {step>0&&step<8&&<><small>הגדרת החשבון · {step} מתוך 7</small><progress value={step} max={7}/></>}
     <h1 id="setup-step" tabIndex={-1} ref={heading}>{steps[step]}</h1>
     {step===0&&<><p>נשמח לעבור איתך על כמה הגדרות שיעזרו לך להתחיל. אפשר לדלג על כל שלב ולחזור אליו אחר כך דרך ההגדרות או מסך התקציב.</p>
     <div className="setup-tip">נתחיל בבית ובעסק, נגדיר תקציב ונכיר את מנועי ה־AI ואת הקו הטלפוני. בסוף נבחר רקע ואופן נעילה.</div></>}
@@ -106,17 +105,18 @@ function Setup({finish}:{finish:()=>void}){
       <p>כמה נרצה להוציא בכל חודש? קובעים מסגרת נפרדת לכל מסך. הסכומים חוזרים מדי חודש ואפשר לשנות אותם או לחלק לקטגוריות במסך התקציב. שדה ריק משאיר את המצב הקיים.</p>
       {spaces.map(s=><label key={s.key}>{s.name} ({currencySymbol()})<input className="input" type="text" inputMode="decimal" disabled={busy||!budgets} value={draft[s.key]??''} placeholder={s.old?String(s.old.amountAgorot/100):'סכום חודשי'} onChange={e=>update({...draft,[s.key]:e.target.value})}/></label>)}
     </>}
-    {step===3&&<><AiEngines onBusy={wait}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
-    {step===4&&<><p>אפשר לדווח על פעולות בשיחה גם בלי לפתוח את האפליקציה. מחברים כל מספר בנפרד בעזרת קוד חד־פעמי. לאחר החיבור הראשון אפשר לבחור ״חיבור מספר נוסף״. כל המספרים ידווחו לאותו משק בית.</p>
-      {local?<p>הקו זמין בחשבון מקוון בלבד.</p>:engines?.providers.includes('groq')?<PhoneSettings uid={user.uid}/>:<p className="setup-tip">לתמלול השיחות צריך מפתח Groq. אפשר לחזור שלב אחד או להגדיר אותו בהמשך.</p>}</>}
-    {step===5&&<><p>בחרו מראה נעים למסך הבית. הרקע נשמר במכשיר הזה מיד עם הבחירה.</p><HomeBackgroundControl/></>}
-    {step===6&&<><p>כדי להגן על הנתונים גם כשהמכשיר עובר לידיים אחרות, בחרו איך ומתי לנעול. בחירות שהושלמו נשמרות מיד במכשיר הזה.</p><LockSection/></>}
-    {step===7&&<p>בואו נתחיל! הוסיפו את ההוצאה או ההכנסה הראשונה ובחרו קטגוריה. הסיכום במסך הבית יתעדכן עם כל פעולה. גם את השלבים שדילגתם עליהם אפשר להשלים בהמשך.</p>}
+    {step===3&&<SetupCategories/>}
+    {step===4&&<><AiEngines onBusy={wait} onDirty={setDirty}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
+    {step===5&&<><p>אפשר לדווח על פעולות בשיחה גם בלי לפתוח את האפליקציה. אם מופיע שדה לחיבור מספר, הזינו את המספר וחייגו ממנו לאישור. אפשר גם להתחבר בקוד חד־פעמי. כל המספרים ידווחו לאותו משק בית.</p>
+      {local?<p>הקו זמין בחשבון מקוון בלבד.</p>:<PhoneSettings uid={user.uid}/>}</>}
+    {step===6&&<><p>בחרו מראה נעים למסך הבית. הרקע נשמר במכשיר הזה מיד עם הבחירה.</p><HomeBackgroundControl/></>}
+    {step===7&&<><p>כדי להגן על הנתונים גם כשהמכשיר עובר לידיים אחרות, בחרו איך ומתי לנעול. בחירות שהושלמו נשמרות מיד במכשיר הזה.</p><LockSection/></>}
+    {step===8&&<p>בואו נתחיל! הוסיפו את ההוצאה או ההכנסה הראשונה ובחרו קטגוריה. הסיכום במסך הבית יתעדכן עם כל פעולה. גם את השלבים שדילגתם עליהם אפשר להשלים בהמשך.</p>}
     {error&&<p role="alert" className="form-error">{error}</p>}
     <div className="setup-nav">
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>step===7?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=6?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
-      {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1)clearBusinessDraft();if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
-      {step>0&&step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
+      <button type="button" className="btn btn-primary" disabled={busy||dirty} onClick={()=>step===8?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=7?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
+      {step<8&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1){rename('');setSeparate(false);}if(step===2)update({});change(step?step+1:8);}}>{step?'דילוג':'דילוג על הכול'}</button>}
+      {step>0&&step<8&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
     </div>
   </section></dialog>;
 }

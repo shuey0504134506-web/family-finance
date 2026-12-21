@@ -1,4 +1,7 @@
-import { doc, getDocs, query, where, writeBatch } from 'firebase/firestore';
+import {readMode,queueCheque} from './cheques';
+import {cheque} from "../domain/cheque";
+import { getDocs, query, where, writeBatch } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { looksLikeHtml, parseCsv, parseHtmlTables, type Sheet } from '../domain/import/text';
 import type { ExistingTx } from '../domain/import/match';
@@ -90,16 +93,17 @@ export async function loadExistingForImport(uid: string, space: Space, from: str
   return out;
 }
 
-const BATCH_SIZE = 400;
+const BATCH_SIZE = 200;
 const IMPORT_ACK_WAIT_MS = 4_000;
 type ImportOutcome = 'synced' | 'queued';
 
-function queueImportBatches(uid: string, space: Space, transactions: readonly Transaction[]): Promise<void> {
+function queueImportBatches(uid: string, space: Space, transactions: readonly Transaction[], dates: Record<string,string>, immediate: boolean): Promise<void> {
   const commits: Promise<void>[] = [];
   for (let i = 0; i < transactions.length; i += BATCH_SIZE) {
     const batch = writeBatch(db);
     for (const t of transactions.slice(i, i + BATCH_SIZE)) {
-      batch.set(doc(transactionsCollection(uid, space.scope), t.id), t);
+      if(t.paymentMethod==='check')queueCheque(batch,uid,cheque(space.scope,t,dates[t.id]??t.date,immediate));
+      else batch.set(doc(transactionsCollection(uid, space.scope), t.id), t);
     }
     commits.push(batch.commit());
   }
@@ -123,8 +127,10 @@ export async function commitImport(
   uid: string,
   space: Space,
   transactions: readonly Transaction[],
+  dates: Record<string,string> = {},
 ): Promise<{ outcome: ImportOutcome; settled: Promise<void> }> {
-  const settled = queueImportBatches(uid, space, transactions);
+  const immediate = transactions.some(t => t.paymentMethod === 'check') && await readMode(uid) === 'immediate';
+  const settled = queueImportBatches(uid, space, transactions, dates, immediate);
   const outcome = await waitForImportAck(settled);
   return { outcome, settled };
 }

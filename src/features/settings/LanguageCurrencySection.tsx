@@ -1,3 +1,4 @@
+import {ChoiceSelector} from '../../components/ChoiceSelector';
 import { CURRENCY_CODES, CURRENCY_NAMES, CURRENCY_SYMBOLS, type CurrencyCode } from '../../domain/currency';
 import { changeLang, getLang, type Lang } from '../../i18n/lang';
 import { saveSettings } from '../../services/accountService';
@@ -29,33 +30,16 @@ export function LanguageCurrencySection() {
   return (
     <form className="settings-form" onSubmit={(e) => e.preventDefault()} noValidate>
       <div className="field">
-        <label htmlFor="app-lang">שפה</label>
-        <select
-          id="app-lang"
-          className="input"
-          value={getLang()}
-          onChange={(e) => changeLang(e.target.value as Lang)}
-        >
-          <option value="he">עברית</option>
-          <option value="en">English</option>
-        </select>
+        <ChoiceSelector<Lang> label="שפה" value={getLang()} options={['he','en']}
+          render={lang=>lang==='he'?<span lang="he">עברית</span>:<span lang="en">English</span>}
+          onChange={changeLang}/>
         <div className="field-hint">נשמר במכשיר הזה בלבד.</div>
       </div>
 
       <div className="field">
-        <label htmlFor="main-currency">מטבע ראשי</label>
-        <select
-          id="main-currency"
-          className="input"
-          value={settings.currency}
-          onChange={(e) => changeMainCurrency(e.target.value as CurrencyCode)}
-        >
-          {CURRENCY_CODES.map((code) => (
-            <option key={code} value={code}>
-              {`${CURRENCY_NAMES[code]} (${CURRENCY_SYMBOLS[code]})`}
-            </option>
-          ))}
-        </select>
+        <ChoiceSelector label="מטבע ראשי" value={settings.currency} options={CURRENCY_CODES}
+          render={code=><>{CURRENCY_NAMES[code]} ({CURRENCY_SYMBOLS[code]})</>}
+          onChange={changeMainCurrency}/>
         <div className="field-hint">
           בו מוצגים היתרה המרכזית, התקציב והמעשרות. פעולות במטבע אחר מומרות אליו אוטומטית לפי שער יום הפעולה,
           וגם נתונים מהעבר.
@@ -63,10 +47,7 @@ export function LanguageCurrencySection() {
       </div>
 
       <p className="muted small">
-        כלל יסוד: כל הכנסה והוצאה נשמרות תמיד בסכום ובמטבע שבהם הוזנו, וההמרה נעשית רק לתצוגה. החלפת המטבע הראשי
-        לא משנה שום פעולה שמורה, ואפשר לחזור אחורה בכל רגע. מטבע ההזנה הרגיל נקבע בנפרד, בהגדרות ברירות המחדל של
-        הטפסים, כך שאפשר להזין בשקלים ולראות הכול בדולרים. ברשימות מופיע הסכום המקורי, ומתחתיו ההמרה. כשיש פעולות
-        ביותר ממטבע אחד, מופיע בבית סיכום לפי מטבע, עם כפתור המרה לפי השער העדכני.
+        החלפת המטבע משנה רק את התצוגה. הסכום והמטבע המקוריים נשמרים. את מטבע ההזנה קובעים בברירות המחדל להוספה.
       </p>
       {manualRate.dialog}
     </form>

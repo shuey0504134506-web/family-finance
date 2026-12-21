@@ -1,3 +1,5 @@
+import {ProfileButton} from "../../components/ProfileButton";
+import {useNavigate} from "react-router-dom";
 import {googleOnly} from '../../firebase/config';
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
@@ -14,6 +16,7 @@ import { useSyncNotice } from '../sync/SyncNotice';
  */
 export function AccountSection() {
   const { user, profile } = useReadyAuth();
+  const navigate=useNavigate();
   const { signOutUser } = useAuth();
   const [editing, setEditing] = useState(false);
   const [sentTo, setSentTo] = useState('');
@@ -33,6 +36,7 @@ export function AccountSection() {
 
   return (
     <div className="stack">
+      <ProfileButton edit key={user.uid} />
       <Field label="שם פרטי" value={profile.firstName} readOnly />
       <Field label="שם משפחה" value={profile.lastName} readOnly />
       <Field label="כתובת מייל" value={user.email ?? ''} dir="ltr" readOnly />
@@ -49,6 +53,7 @@ export function AccountSection() {
       )}
 
       <hr className="divider" />
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={async()=>{if(!window.confirm("לצאת מהחשבון הנוכחי ולעבור לפתיחת חשבון חדש?"))return;try{await signOutUser();navigate("/signup",{replace:true});}catch(e){setError(describeError(e));}}}>פתיחת חשבון חדש</button>
       {error && (
         <div className="form-error" role="alert">
           {error}

@@ -469,10 +469,6 @@
   margin-bottom: 14px;
 }
 
-.spend-tabs button.is-active {
-  background: var(--navy);
-  color: #fff;
-}
 
 .spend-stack {
   display: flex;

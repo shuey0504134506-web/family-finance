@@ -180,3 +180,11 @@
 .home-clean :is(.recent-card, .spend-card, .tile-button):hover {
   transform: none;
 }
+
+.home-clean{touch-action:pan-y pinch-zoom}
+body:has(.home-clean[data-turn]){overflow-x:clip}
+.home-clean[data-turn],.space-preview{backface-visibility:hidden;will-change:transform;background-color:var(--bg,#f5f8fc);box-shadow:0 0 28px #14355335}
+.home-clean[data-turn=right]{transform-origin:left center}
+.home-clean[data-turn=left]{transform-origin:right center}
+.space-preview{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:50}
+.desktop-content:has(.space-preview){isolation:isolate;overflow-x:clip}

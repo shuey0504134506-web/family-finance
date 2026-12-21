@@ -1,3 +1,4 @@
+import {FutureScreen} from "../../../src/features/home/FutureScreen";
 import {FirstRun} from '../../../src/features/settings/FirstRun';
 import { useEffect, useState } from 'react';
 import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
@@ -20,6 +21,7 @@ import { ApprovalGate } from '../../../src/features/auth/ApprovalGate';
 import { useAuth } from '../../../src/features/auth/AuthContext';
 import { CompleteSetupScreen } from '../../../src/features/auth/CompleteSetupScreen';
 import { BudgetScreen } from '../../../src/features/budget/BudgetScreen';
+import { CategoryScreen } from '../../../src/features/categories/CategoryScreen';
 import { DebtsScreen } from '../../../src/features/debts/DebtsScreen';
 import { DesktopHelp } from './desktopHelp';
 import { HelpScreen } from '../../../src/features/help/HelpScreen';
@@ -81,7 +83,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                   <LockGate>
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
-                      <FirstRun disabled={phone}>
+                      <FirstRun disabled={false}>
                     <RemindersHost />
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />
@@ -142,9 +144,11 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           <Route path="/:scope/add/:type" element={<TransactionFormScreen mode="add" />} />
           <Route path="/:scope/edit/:id" element={<TransactionFormScreen mode="edit" />} />
           <Route path="/:scope/budget" element={<BudgetScreen />} />
+          <Route path="/:scope/categories" element={<CategoryScreen />} />
           <Route path="/:scope/menu" element={phone ? <PhoneMenu /> : <MenuToHome />} />
           <Route path="/:scope/import" element={<ImportScreen />} />
           <Route path="/:scope/debts" element={<DebtsScreen />} />
+          <Route path="/:scope/future" element={<FutureScreen />} />
           <Route path="/:scope/standing" element={<StandingOrdersScreen />} />
           <Route path="/:scope/tasks" element={<TasksScreen />} />
           <Route path="/:scope/shopping" element={<ShoppingScreen />} />

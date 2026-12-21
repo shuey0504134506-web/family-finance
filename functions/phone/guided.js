@@ -2,6 +2,8 @@
 
 const {end, payments, read, safe}=require('./core');
 
+const {belongs,matchesCategory}=require('./spaces');
+const {FieldPath}=require('firebase-admin/firestore');
 const actions=['הוצאה','הכנסה','חוב כספי','חוב מצרכים','משימה','קניות'];
 const kinds=['expense','income','debt','goods','task','shopping'];
 const paymentFields={
@@ -15,7 +17,7 @@ const fields={
   task:['title'],
   shopping:['title'],
 };
-const keys=['אחת','שתיים','שלוש','ארבע','חמש','שש'];
+const keys=['אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע'];
 
 function amount(agorot){
   const value=Math.abs(agorot);
@@ -37,12 +39,36 @@ function options(s,prefix=''){
   // A single read keeps DTMF active throughout playback and avoids a
   // timeout and HTTP round trip between consecutive menu choices.
   const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
+  if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
 }
 
+function selectSpace(s,page=0,prefix=''){
+  delete s.list;
+  delete s.draft;
+  delete s.categoryChoices;
+  delete s.business;
+  delete s.shekels;
+  s.page=page;
+  const start=page*5;
+  const labels=['למשק הבית',...s.businesses.slice(start,start+5).map((b,i)=>'לעסק '+(safe(b.name).replace(/ +/g,' ')||String(start+i+1))),
+    'לבירור יתרה משולבת'];
+  if(start+5<s.businesses.length)labels.push('לעסקים נוספים');
+  if(page>0)labels.push('לעמוד הקודם');
+  return play(s,'guidedSpaces',labels,prefix||'בחרו חשבון');
+}
+
+function begin(s,list){
+  if(!list.length)return main(s);
+  s.businesses=list;
+  return selectSpace(s,0,(s.dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים');
+}
+
 function main(s,prefix=''){
-  return play(s,'guidedMain',['להוספת פעולות','לבירור יתרת החודש','להוצאות אחרונות','להכנסות אחרונות'],
+  delete s.list;
+  return play(s,'guidedMain',['להוספת פעולות','לבירור יתרת החודש','להוצאות אחרונות','להכנסות אחרונות',
+    'לשמיעת רשימת הקניות','לשמיעת המשימות הפתוחות'],
     prefix||(s.dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים');
 }
 
@@ -60,19 +86,56 @@ function fieldPrompt(s,random){
   if(!field){
     const d=s.draft;
     const summary=[actions[kinds.indexOf(d.kind)],d.amountText&&amount(Math.round(Number(d.amountText)*100)),
-      d.direction==='owe'?'אני חייב':d.direction==='owed'?'חייבים לי':'',payments[d.payment]].filter(Boolean).join(' ');
+      d.direction==='owe'?'אני חייב':d.direction==='owed'?'חייבים לי':'',payments[d.payment],d.categoryLabel].filter(Boolean).join(' ');
     return play(s,'guidedConfirm',['לאישור תמלול ושמירה אוטומטית','לביטול'],summary);
   }
   if(field==='direction')return play(s,'guidedDirection',['אם אתם חייבים','אם חייבים לכם']);
+  if(field==='category')return {categories:true};
   if(field==='payment')return play(s,'guidedPayment',paymentKeys(s.draft.kind).map(key=>paymentFields[key]));
   s.phase='guidedField';
   const key=nextKey(s);
   if(field==='shekels')return 'read=t-הקישו סכום בשקלים שלמים וסיימו בסולמית='+key+',,6,1,12,No';
   if(field==='agorot')return 'read=t-הקישו אגורות בין אפס לתשעים ותשע וסיימו בסולמית אם אין אגורות הקישו אפס='+key+',,2,1,12,No';
-  const label=field==='counterparty'?'את שם העסק או האדם':field==='category'?'את שם הקטגוריה':
+  const label=field==='counterparty'?'את שם העסק או האדם':
     s.draft.kind==='shopping'?'את שם הפריט':s.draft.kind==='task'?'את המשימה':'את פרטי המצרכים';
   s.file=random();
   return 'read=t-הקליטו '+label+'.t-בסיום הקישו סולמית='+key+',,record,/9,'+s.file+',no,no,no,1,30';
+}
+
+// Cache the announced order for this call. Recheck the selected ID before posting.
+async function categoryPrompt(t,db,s,dry){
+  const base='users/'+s.uid+'/';
+  const id=s.business?.id;
+  const kind=s.draft.kind;
+  if(dry)s.categoryChoices=[{id:'demo',name:kind==='income'?'משכורת':'מזון'}];
+  else{
+    const cats=await t.get(db.collection(base+'categories'));
+    const eligible=cats.docs.map(d=>({...d.data(),id:d.id})).filter(c=>
+      c.active===true&&c.type===kind&&matchesCategory(c,id)&&typeof c.name==='string'&&safe(c.name));
+    const month=s.draft.date.slice(0,7);
+    const previous=new Date(Date.UTC(+month.slice(0,4),+month.slice(5)-2,1)).toISOString().slice(0,7);
+    const counts=new Map();
+    const rows=db.collection(base+(id?'businessTransactions':'householdTransactions'));
+    for(const period of [month,previous]){
+      const snap=await t.get(rows.where('yearMonth','==',period));
+      for(const d of snap.docs){
+        const row=d.data();
+        if(row.type===kind&&(!id||belongs(row,id)))counts.set(row.categoryId,(counts.get(row.categoryId)||0)+1);
+      }
+    }
+    s.categoryChoices=eligible.sort((a,b)=>(counts.get(b.id)||0)-(counts.get(a.id)||0)
+      ||(a.sortOrder||0)-(b.sortOrder||0)||(a.id<b.id?-1:1)).map(c=>({id:c.id,name:safe(c.name)}));
+  }
+  if(!s.categoryChoices.length)return post(s,'אין קטגוריות פעילות יש להוסיף קטגוריה באפליקציה הפעולה לא נשמרה');
+  return categoryPage(s,0);
+}
+function categoryPage(s,page){
+  s.categoryPage=page;
+  const start=page*7;
+  const labels=s.categoryChoices.slice(start,start+7).map(c=>'ל'+c.name);
+  if(start+7<s.categoryChoices.length)labels.push('לקטגוריות נוספות');
+  if(page)labels.push('לעמוד הקודם');
+  return play(s,'guidedCategory',labels,'בחרו קטגוריה');
 }
 
 function advance(s,random){
@@ -105,6 +168,7 @@ function guidedStep(s,b,random,date){
     }
     return advance(s,random);
   }
+  if(input==='0'&&s.businesses?.length)return selectSpace(s);
   if(input==='next'&&Object.hasOwn(s,'prefix')){
     delete s.prefix;
     // Calls started on the previous release may still send a timeout marker.
@@ -114,21 +178,54 @@ function guidedStep(s,b,random,date){
     return close(s,'לא נבחרה אפשרות');
   const choice=Number(input)-1;
   switch(s.phase){
+    case 'guidedSpaces':{
+      if(choice===0)return main(s,'משק הבית');
+      const offset=s.page*5;
+      const list=s.businesses.slice(offset,offset+5);
+      if(choice<=list.length){
+        s.business=list[choice-1];
+        return main(s,'עסק '+safe(s.business.name));
+      }
+      if(choice===list.length+1)return {account:4};
+      const forward=offset+5<s.businesses.length&&choice===list.length+2;
+      return selectSpace(s,s.page+(forward?1:-1));
+    }
+    case 'guidedCombined':
+      return choice===0?close(s,'תודה ולהתראות'):selectSpace(s);
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
+      if(choice>=4){
+        s.list={shopping:choice===4,starts:['']};
+        return {list:true};
+      }
       return {account:choice};
+    case 'guidedList':
+      if(choice===1)return main(s,'התפריט הראשי');
+      if(choice===2)return close(s,'תודה ולהתראות');
+      if(choice===3&&s.list.next)s.list.starts.push(s.list.next);
+      else if(choice>=3&&s.list.starts.length>1)s.list.starts.pop();
+      return {list:true};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
       return choice===1?actionMenu(s):main(s,'התפריט הראשי');
     case 'guidedAction':
       s.id='tel_'+random();
-      s.draft={kind:kinds[choice],date,text:actions[choice],amountText:'',counterparty:'',categoryId:'',
+      s.draft={...(s.business?{businessId:s.business.id,businessName:s.business.name}:{}),kind:kinds[choice],date,text:actions[choice],amountText:'',counterparty:'',categoryId:'',
         payment:'',title:'',direction:'',recordings:{}};
       s.field=0;
       return fieldPrompt(s,random);
     case 'guidedDirection':
       s.draft.direction=choice===0?'owe':'owed';
       return advance(s,random);
+    case 'guidedCategory':{
+      const start=s.categoryPage*7;
+      const selected=s.categoryChoices.slice(start,start+7)[choice];
+      if(!selected)return categoryPage(s,s.categoryPage+(choice===7&&start+7<s.categoryChoices.length?1:-1));
+      s.draft.categoryId=selected.id;
+      s.draft.categoryLabel=selected.name;
+      delete s.categoryChoices;
+      return advance(s,random);
+    }
     case 'guidedPayment':
       s.draft.payment=paymentKeys(s.draft.kind)[choice];
       return advance(s,random);
@@ -139,23 +236,91 @@ function guidedStep(s,b,random,date){
   }
 }
 
-async function accountMessage(t,db,uid,option,date){
-  const rows=db.collection('users/'+uid+'/householdTransactions');
-  if(option===1){
-    const snap=await t.get(rows.where('yearMonth','==',date.slice(0,7)));
-    const balance=snap.docs.reduce((sum,doc)=>{
+function combinedPost(s,message){
+  return play(s,'guidedCombined',['לסיום','לבחירת חשבון'],message);
+}
+
+// Keep only document cursors in the call state. Refresh open items on each page.
+async function listPrompt(t,db,s){
+  const {shopping,starts}=s.list;
+  const businessId=s.business?.id;
+  const size=5;
+  const items=[];
+  let cursor=starts.at(-1);
+  let query=db.collection('users/'+s.uid+(shopping?'/shoppingItems':'/tasks'))
+    .where('scope','==',businessId?'business':'household')
+    .where(shopping?'bought':'done','==',false);
+  // Older entries of the main business have no businessId.
+  if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
+  query=query.orderBy(FieldPath.documentId());
+  const batch=businessId==='main'?30:size+1;
+  while(items.length<=size){
+    const snap=await t.get((cursor?query.startAfter(cursor):query).limit(batch));
+    for(const doc of snap.docs){
       const row=doc.data();
-      if(!Number.isSafeInteger(row.amountAgorot))return sum;
-      return sum+(row.type==='income'?row.amountAgorot:row.type==='expense'?-row.amountAgorot:0);
-    },0);
-    return 'יתרת התנועות במשק הבית בחודש הנוכחי '+(balance<0?'מינוס ':balance>0?'פלוס ':'')+amount(balance);
+      if(!matchesCategory(row,businessId))continue;
+      const raw=shopping?row.name:row.title;
+      const title=typeof raw==='string'?safe(raw).replace(/ +/g,' ').trim():'';
+      if(title)items.push({id:doc.id,title});
+      if(items.length>size)break;
+    }
+    if(snap.docs.length<batch)break;
+    cursor=snap.docs.at(-1).id;
+  }
+  s.list.next=items.length>size?items[size-1].id:'';
+  const labels=['לשמיעה חוזרת','לתפריט הראשי','לסיום'];
+  if(s.list.next)labels.push('להמשך הרשימה');
+  if(starts.length>1)labels.push('לעמוד הקודם');
+  const message=items.length?
+    [shopping?'רשימת הקניות':'משימות פתוחות',...items.slice(0,size).map(item=>item.title)].join('.t-'):
+    starts.length>1?'אין פריטים נוספים':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
+  return play(s,'guidedList',labels,message);
+}
+
+async function monthly(t,rows,date,include){
+  const snap=await t.get(rows.where('yearMonth','==',date.slice(0,7)));
+  return snap.docs.reduce((sum,doc)=>{
+    const row=doc.data();
+    if(!include(row)||!Number.isSafeInteger(row.amountAgorot))return sum;
+    return sum+(row.type==='income'?row.amountAgorot:row.type==='expense'?-row.amountAgorot:0);
+  },0);
+}
+
+async function recent(t,rows,type,id){
+  const query=rows.where('type','==',type).orderBy('date','desc');
+  const results=[];
+  const size=id?40:3;
+  let cursor;
+  do{
+    const page=await t.get((cursor?query.startAfter(cursor):query).limit(size));
+    for(const doc of page.docs){
+      const row=doc.data();
+      if((!id||belongs(row,id))&&Number.isSafeInteger(row.amountAgorot))results.push(row);
+      if(results.length===3)return results;
+    }
+    cursor=page.docs.length===size&&id?page.docs.at(-1):null;
+  }while(cursor);
+  return results;
+}
+
+async function accountMessage(t,db,uid,option,date,s={}){
+  const base='users/'+uid+'/';
+  const id=s.business?.id;
+  const rows=db.collection(base+(id?'businessTransactions':'householdTransactions'));
+  if(option===1||option===4){
+    let balance=await monthly(t,rows,date,row=>!id||belongs(row,id));
+    let label=id?'בעסק '+safe(s.business.name):'במשק הבית';
+    if(option===4){
+      const included=new Set(s.businesses.filter(b=>b.include).map(b=>b.id));
+      if(included.size)balance+=await monthly(t,db.collection(base+'businessTransactions'),date,row=>included.has(row.businessId||'main'));
+      label='המשולבת במשק הבית ובעסקים הכלולים בסיכום';
+    }
+    return 'יתרת התנועות '+label+' בחודש הנוכחי '+(balance<0?'מינוס ':balance>0?'פלוס ':'')+amount(balance);
   }
   const type=option===2?'expense':'income';
   const label=option===2?'הוצאות':'הכנסות';
-  const snap=await t.get(rows.where('type','==',type).orderBy('date','desc').limit(3));
-  const entries=snap.docs.map(doc=>doc.data()).filter(row=>Number.isSafeInteger(row.amountAgorot))
-    .map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
+  const entries=(await recent(t,rows,type,id)).map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={main,post,guidedStep,accountMessage};
+module.exports={categoryPrompt,begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};

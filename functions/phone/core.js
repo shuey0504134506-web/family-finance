@@ -1,5 +1,6 @@
 'use strict';
 
+const {matchesCategory}=require('./spaces');
 const {randomBytes}=require('node:crypto');
 const {prepareActionInput}=require('../ai/action-drafts');
 const payments={direct:'דיירקט',cash:'מזומן',credit:'אשראי',transfer:'העברה',check:'שיק'};
@@ -27,12 +28,12 @@ function confirmation(summary,choice,round){
 function record(s){
   return 'read=t-הקליטו את הפעולות שברצונכם להוסיף.t-בסיום הקישו סולמית=clip'+s.round+',,record,/9,'+s.file+',no,no,no,1,45';
 }
-function expense(d,category,id,time){
+function expense(d,category,id,time,businessId){
   if(!d || !Object.hasOwn(payments,d.payment) || !safe(d.counterparty) ||
-     category?.active!==true || category.scope!=='household'||!['expense','income'].includes(category.type)||
+     category?.active!==true || !matchesCategory(category,businessId)||!['expense','income'].includes(category.type)||
      !safe(category.name)||category.name.length>60) fail();
   const [year,month]=d.date.split('-').map(Number);
-  return {id,type:category.type,currency:'ILS',amountAgorot:Math.round(+d.amountText*100),year,month,date:d.date,
+  return {id,...(businessId?{businessId}:{}),type:category.type,currency:'ILS',amountAgorot:Math.round(+d.amountText*100),year,month,date:d.date,
     yearMonth:d.date.slice(0,7),counterparty:d.counterparty,categoryId:category.id,
     categoryName:category.name,paymentMethod:d.payment,note:'',titheStatus:'liable',
     isTithePayment:false,createdAt:time,updatedAt:time};

@@ -1,6 +1,8 @@
+import {menuGroups} from '../menu/menuRows';
 import { useEffect, type ReactNode } from 'react';
 import { WideLayoutContext } from './WideLayoutContext';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { isEnglish } from '../../i18n/lang';
 import { Icon } from '../../components/Icon';
 import { SpaceLabel } from '../../components/SpaceLabel';
 import { isAdminEmail } from '../../config/admin';
@@ -34,7 +36,7 @@ export function WideShell({
   const loc = useLocation();
   const navigate = useNavigate();
   const first = loc.pathname.split('/')[1] ?? '';
-  const current = parseSpaceKey(first) ?? defaultSpace;
+  const current = parseSpaceKey(first) ?? spaces.find(s=>s.key===(loc.state as {spaceKey?:string}|null)?.spaceKey) ?? defaultSpace;
   const key = current.key;
   // List/search/form routes must use their actual history rather than redirecting home.
   useEffect(() => {
@@ -70,8 +72,10 @@ export function WideShell({
     ...(AI_SUPPORTED && aiAllowed ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
     ...(AI_SUPPORTED && actionsAllowed ? [{ to: `/${key}/ai-actions`, label: 'הוספת פעולות באמצעות AI' }] : []),
     { to: `/${key}/budget`, label: 'תקציב' },
+    { to: `/${key}/categories`, label: 'ניהול קטגוריות' },
     { to: '/summary', label: 'סיכומים והשוואות' },
     { to: `/${key}/debts`, label: 'חובות' },
+    { to: `/${key}/future`, label: 'הוצאות והכנסות עתידיות' },
     { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },
     { to: `/${key}/import`, label: 'ייבוא נתונים' },
     ...(current.scope === 'household' ? [{ to: '/tithes', label: 'מעשרות' }] : []),
@@ -93,7 +97,7 @@ export function WideShell({
         <img src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={36} height={36} draggable={false} />
         <div className="brand-copy">
           <span>ניהול כספים</span>
-          <span className="brand-tagline">הכסף שלכם השליטה שלכם</span>
+          <span className="brand-tagline">{isEnglish() ? 'Your money, your control' : 'הכסף שלכם השליטה שלכם'}</span>
         </div>
       </div>
       <aside className="side" aria-label="תפריט ראשי">
@@ -106,18 +110,19 @@ export function WideShell({
         </div>
 
         <nav className="side-nav" aria-label="מסכים">
-          {rows.map((r) => (
-            <NavLink key={r.to} to={r.to} end={r.end} onClick={e => {
+          {menuGroups(rows).map(g=><section key={g.title} className="menu-topic"><h2>{g.title}</h2>{g.items.map((r) => (
+            <NavLink key={r.to} to={r.to} state={r.to==='/summary'?{spaceKey:key}:undefined} end={r.end} onClick={e => {
               if (r.to === '/search' && (loc.state as { fromSearch?: boolean } | null)?.fromSearch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 navigate(-1);
               }
             }} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>{r.label}</NavLink>
-          ))}
+          ))}</section>)}
         </nav>
 
         <div className="side-bottom">
           <nav className="side-nav side-nav-minor" aria-label="כללי">
+            <h2 className="subhead">כללי</h2>
             {footer.map((r) => (
               <NavLink key={r.to} to={r.to} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>{r.label}</NavLink>
             ))}

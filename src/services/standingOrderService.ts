@@ -1,3 +1,5 @@
+import {readMode,queueCheque} from './cheques';
+import {cheque} from "../domain/cheque";
 import {
   collection,
   doc,
@@ -89,6 +91,7 @@ export function orderContinuingAfter(order: StandingOrder, lastDate: IsoDate, to
  * מחזיר כמה פעולות נוצרו.
  */
 export async function runDueOrders(uid: string, orders: readonly StandingOrder[], today: IsoDate, now: number): Promise<number> {
+  const immediate=orders.some(o=>o.paymentMethod==='check'&&o.nextDue<=today)&&await readMode(uid)==='immediate';
   let created = 0;
   const commits: Promise<void>[] = [];
   for (const order of orders) {
@@ -98,6 +101,12 @@ export async function runDueOrders(uid: string, orders: readonly StandingOrder[]
     const legacyBatch = writeBatch(db);
     for (const date of dates) {
       const tx = transactionFromOrder(order, date, now);
+      if(tx.paymentMethod==='check'){
+        const pending=cheque(order.scope,tx,date,immediate);
+        queueCheque(batch,uid,pending);
+        queueCheque(legacyBatch,uid,pending);
+        continue;
+      }
       const txRef = doc(transactionsCollection(uid, order.scope), tx.id);
       batch.set(txRef, tx);
       legacyBatch.set(txRef, tx);

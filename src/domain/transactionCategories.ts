@@ -29,13 +29,6 @@ export function transactionCategoryOptions(
   return [...visible, ...pending.filter(({ id }) => !visibleIds.has(id))];
 }
 
-export function prioritizeRecentCategory(
-  options: CategoryOption[],
-  recentId: string | null,
-): CategoryOption[] {
-  const recent = options.find(({ id }) => id === recentId);
-  return recent ? [recent, ...options.filter(({ id }) => id !== recent.id)] : options;
-}
 
 type CategoryAction =
   | { kind: 'invalid'; error: string }

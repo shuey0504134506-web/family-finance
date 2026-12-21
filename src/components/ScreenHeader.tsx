@@ -6,7 +6,7 @@ import { ChevronRight, SearchIcon } from './icons';
  * חזרה = חזרה לאחור בהיסטוריה, כמו כפתור Back של אנדרואיד. אם אין לאן
  * לחזור (פתיחה ישירה של המסך), חוזרים למסך הבית.
  */
-export function ScreenHeader({ title, backTo, search, onBack, backDisabled, titleId, titleRef }: { title: string; backTo?: string; search?: boolean; onBack?: () => void; backDisabled?: boolean; titleId?: string; titleRef?: React.Ref<HTMLHeadingElement> }) {
+export function ScreenHeader({ actions, rows, title, backTo, search, onBack, backDisabled, titleId, titleRef }: { actions?: React.ReactNode; rows?: string[][]; title: string; backTo?: string; search?: boolean | {type:"income"|"expense";scope:string}; onBack?: () => void; backDisabled?: boolean; titleId?: string; titleRef?: React.Ref<HTMLHeadingElement> }) {
   const navigate = useNavigate();
   const location = useLocation();
   const fromSearch = (location.state as { fromSearch?: boolean } | null)?.fromSearch === true;
@@ -30,8 +30,9 @@ export function ScreenHeader({ title, backTo, search, onBack, backDisabled, titl
           <ChevronRight />
         </button>
         <h1 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="screen-title">{title}</h1>
-        {search ? (
-          <button type="button" className="icon-btn" aria-label="חיפוש" onClick={() => fromSearch ? navigate(-1) : navigate('/search')}>
+        {actions}
+        {rows ? <ExportList rows={rows} title={title}/> : search ? (
+          <button type="button" className="icon-btn" aria-label="חיפוש" onClick={() => typeof search==='object' ? navigate('/search',{state:search}) : fromSearch ? navigate(-1) : navigate('/search')}>
             <SearchIcon />
           </button>
         ) : (
@@ -40,4 +41,17 @@ export function ScreenHeader({ title, backTo, search, onBack, backDisabled, titl
       </div>
     </header>
   );
+}
+
+function ExportList({rows,title}:{rows:string[][];title:string}){
+  async function download(){
+    try{
+      const {saveFile}=await import('../native/saveFile');
+      const content=[title,...rows.map(row=>row.join(' · '))].join('\r\n');
+      await saveFile(title.replace(/[^\p{L}\p{N} -]/gu,'_').slice(0,70)+'.txt','\uFEFF'+content,'text/plain');
+    }catch{window.alert('שמירת הרשימה נכשלה. נסו שוב.');}
+  }
+  return <button type="button" className="icon-btn" disabled={!rows.length} aria-label="ייצוא רשימה" title="ייצוא רשימה" onClick={download}>
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+  </button>;
 }

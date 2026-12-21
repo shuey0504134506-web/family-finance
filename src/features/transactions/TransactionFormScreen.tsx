@@ -1,4 +1,9 @@
-import { privateStorage } from '../../services/devicePrivacy';
+import {saveChequeEntry} from '../../services/saveChequeEntry';
+import { useMode, useCheques } from '../../hooks/useCheques';
+import {ChequeDialog} from "./ChequeDialog";
+import {renameTransactionCategory} from '../../services/renameTransactionCategory';
+import {isLocalAccount} from '../../services/localAccount';
+
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
 import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
@@ -29,7 +34,6 @@ import {
 import { businessIdOf, type Space } from '../../domain/spaces';
 import {
   planTransactionCategory,
-  prioritizeRecentCategory,
   transactionCategoryNameError,
   transactionCategoryOptions,
   type CategoryOption,
@@ -42,8 +46,6 @@ import {
 import { useCategories } from '../../hooks/useCategories';
 import { createCategory, deleteCategory, updateCategory } from '../../services/categoryService';
 import { newId } from '../../services/ids';
-import { isLocalAccount } from '../../services/localAccount';
-import { renameTransactionCategory } from '../../services/renameTransactionCategory';
 import { getTransaction } from '../../services/transactionService';
 import { queueTransactionFormSave } from '../../services/transactionFormSave';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -172,7 +174,7 @@ function TransactionForm({
   const month = useMonth();
   const scope = space.scope;
   const { reportFailure } = useSyncNotice();
-  const { categories, loading: categoriesLoading } = useCategories(user.uid);
+  const { categories, loading: categoriesLoading } = useCategories(user.uid,space);
   const canUseAi=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
   const [aiOpen,setAiOpen]=useState(false);
   const wide=useContext(WideLayoutContext);
@@ -230,18 +232,6 @@ function TransactionForm({
     [categories, space, draft.type, existing, added],
   );
 
-  // הקטגוריה האחרונה שבה השתמשו בסוג הזה מופיעה ראשונה (בלי לבחור אותה מראש)
-  const lastKey = `ff.lastCategory.v1.${space.key}.${draft.type}`;
-  const orderedOptions = useMemo(() => {
-    let last: string | null = null;
-    try {
-      last = privateStorage.getItem(lastKey);
-    } catch {
-      last = null;
-    }
-    return prioritizeRecentCategory(options, last);
-  }, [options, lastKey]);
-
   const [managing, setManaging] = useState<string | null>(null);
   const managed = managing ? categories.find((c) => c.id === managing) : undefined;
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
@@ -288,8 +278,11 @@ function TransactionForm({
     else navigate(`/${space.key}`, { replace: true });
   };
 
-  const onSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const mode=useMode(user.uid);
+  const checks=useCheques(user.uid);
+  const [chequeDate,ask]=useState('');
+  const onSubmit = async (event?: FormEvent, due?:string) => {
+    event?.preventDefault();
     if (submitted.current) return;
 
     const found = validateDraft(draft, options.map((c) => c.id));
@@ -299,10 +292,17 @@ function TransactionForm({
 
     const category = options.find((c) => c.id === draft.categoryId);
     if (!category) return;
-    if (!await manualRate.ensure(draft.date,draft.currency,getCurrency())) return;
+    const pending=draft.paymentMethod==='check'&&existing?.paymentMethod!=='check';
+    if(pending&&!due){ask(draft.date||todayIso());return;}
+    const editingCheck=existing?.paymentMethod==='check';
+    const tracked=checks?.rows.find(c=>c.scope===scope&&c.transaction.id===id&&c.kind==='postedCheque');
+    if((pending&&!mode)||(editingCheck&&(!checks||checks.error))){
+      reportFailure('הגדרות הצ׳קים לא נטענו. נסו שוב.');return;
+    }
+    if (!await manualRate.ensure(mode==='immediate'?draft.date:due??draft.date,draft.currency,getCurrency())) return;
     if (submitted.current) return;
 
-    const transaction = buildTransaction({ ...draft, standingOrder: !!draft.standingOrder && standingAllowed }, {
+    const transaction = buildTransaction({ ...draft, standingOrder: !!draft.standingOrder && standingAllowed && !pending }, {
       id,
       categoryName: category.name,
       now: Date.now(),
@@ -311,18 +311,18 @@ function TransactionForm({
       standingOrderId: existing?.standingOrderId ?? newOrderId,
     });
 
-    try {
-      privateStorage.setItem(lastKey, category.id);
-    } catch {
-      // אחסון חסום: רק הסדר לא ייזכר
-    }
     submitted.current = true;
+    const save = () => saveChequeEntry({
+      uid: user.uid, scope, transaction, trackedDate: tracked?.transaction.date,
+      due: pending ? due : undefined, mode, editing: !!existing,
+    });
     const newOrder = queueTransactionFormSave({
-      uid: user.uid, scope, transaction, existingOrderId: existing?.standingOrderId, reportFailure,
+      uid: user.uid, scope, transaction, existingOrderId: existing?.standingOrderId, reportFailure, save,
     });
     receipts.queueSave();
     if (!newOrder) {
-      leave(transaction.yearMonth);
+      if(pending&&mode!=='immediate')navigate('/'+space.key+'/future?checks=1',{replace:true});
+      else leave(transaction.yearMonth);
       return;
     }
     // מחפשים פעולות דומות בחודשים שאחרי, כדי להציע לקטלג גם אותן. לא מעכבים את המשתמש יותר מרגע.
@@ -356,6 +356,7 @@ function TransactionForm({
       <ScreenHeader title={`${title} · ${nameOf(space)}`} />
       <main className="content">
         {!existing && AI_SUPPORTED && canUseAi && <button type="button" className="card ai-card" disabled={categoriesLoading} onClick={()=>setAiOpen(true)}><span className="ai-card-icon" aria-hidden="true">✦</span><span className="ai-card-text"><b>יצירת פעולות באמצעות AI</b></span></button>}
+        {chequeDate&&<ChequeDialog initial={chequeDate} close={()=>ask('')} accept={date=>{ask('');void onSubmit(undefined,date);}}/>}
         {aiEditor}
         <form className="card form-card" onSubmit={onSubmit} noValidate>
           <Field
@@ -388,7 +389,7 @@ function TransactionForm({
               aria-invalid={errors.category ? true : undefined}
             >
               {categoriesLoading && options.length === 0 && <span className="muted small">טוען…</span>}
-              {orderedOptions.map((c) => (
+              {options.map((c) => (
                 <CategoryChip
                   key={c.id}
                   label={c.name}
@@ -405,8 +406,8 @@ function TransactionForm({
                 onClose={() => setManaging(null)}
                 nameError={(name) => transactionCategoryNameError(name, managed, categories, space)}
                 onRename={(n) => {
-                  void renameTransactionCategory(user.uid, isLocalAccount(user), space, managed, n)
-                    .then(() => setAdded((previous) => previous.map((x) => (x.id === managed.id ? { ...x, name: n } : x))))
+                  void renameTransactionCategory(user.uid,isLocalAccount(user),space,managed,n)
+                    .then(()=>setAdded(previous=>previous.map(x=>x.id===managed.id?{...x,name:n}:x)))
                     .catch(failCategory);
                 }}
                 onDelete={() => {
@@ -614,7 +615,7 @@ function TransactionForm({
             </label>
           )}
 
-          {standingAllowed && (
+          {standingAllowed && draft.paymentMethod!=='check' && (
           <label className="check-row">
             <input
               type="checkbox"

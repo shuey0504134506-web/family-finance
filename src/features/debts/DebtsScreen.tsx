@@ -1,3 +1,7 @@
+import {SchedulePicker} from './SchedulePicker';
+import {validSchedule,type Instalment} from '../../domain/repayment';
+import {addMonths} from '../../domain/dates';
+import {PencilIcon,TrashIcon} from '../../components/icons';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Amount } from '../../components/Amount';
 import { Icon } from '../../components/Icon';
@@ -67,7 +71,7 @@ export function DebtsScreen() {
 
   return (
     <div className={`app-shell scope-${space.scope}`}>
-      <ScreenHeader title={`חובות · ${nameOf(space)}`} />
+      <ScreenHeader rows={visible.map(d=>[d.name,d.direction==='owe'?'אני חייב':'חייבים לי',isGoodsDebt(d)?d.note:(balanceAgorot(d)/100)+' '+currencyOf(d),d.date])} title={`חובות · ${nameOf(space)}`} />
       <main className="content lists-page" aria-busy={loading}>
         {error && (
           <div className="card error-card" role="alert">
@@ -135,26 +139,14 @@ export function DebtsScreen() {
                   </div>
                 </dl>
               )}
-              <p className="muted small">החובות ותשלומיהם אינם נספרים בהכנסות, בהוצאות, בתקציב ובמעשרות.</p>
             </section>
 
-            <button type="button" className="btn btn-outline" onClick={() => setEditing('new')}>
+            <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>
               הוספת חוב
             </button>
 
-            <div className="segmented" role="group" aria-label="סינון חובות">
-              {(
-                [
-                  ['open', 'פתוחים'],
-                  ['settled', 'שולמו / הוחזרו'],
-                ] as const
-              ).map(([value, label]) => (
-                <button key={value} type="button" className={filter === value ? 'is-active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-                  {label}
-                </button>
-              ))}
-            </div>
 
+            <div className="setup-tip">כסף שמקבלים בהלוואה מחזירים בהמשך, ולכן הקרן והחזריה אינם הכנסה או הוצאה. בחוב כספי שאני חייב אפשר לצרף לוח סילוקין במקום תאריך יעד. הריבית בלוח נרשמת כהוצאה במועד התשלום עם פתיחת האפליקציה.</div>
             {loading ? (
               <div className="card notice-card" role="status">
                 טוען…
@@ -168,6 +160,7 @@ export function DebtsScreen() {
                 ))}
               </ul>
             )}
+            <button type="button" className="link-btn" onClick={()=>setFilter(filter==='open'?'settled':'open')}>{filter==='open'?`הצגת חובות ששולמו או הוחזרו (${debts.filter(isSettled).length})`:'חזרה לחובות פתוחים'}</button>
           </>
         )}
       </main>
@@ -193,6 +186,14 @@ function DebtCard({
   const [error, setError] = useState('');
   const code = currencyOf(debt);
   const balance = balanceAgorot(debt);
+  const plan=validSchedule(debt.schedule,debt.amountAgorot)?debt.schedule:[];
+  const posted=new Set(debt.payments.map(p=>p.id));
+  const paidInterest=plan.reduce((sum,r)=>sum+(posted.has('plan-'+r.date)?r.interest:0),0);
+  const future=balance>0?plan.filter(r=>!posted.has('plan-'+r.date)):[];
+  const next=addMonths(todayIso().slice(0,7),1);
+  const nextDue=future.filter(r=>r.date.startsWith(next)).reduce((n,r)=>n+r.principal+r.interest,0);
+  const total=debt.amountAgorot+paidInterest+future.reduce((n,r)=>n+r.interest,0);
+  const tone=debt.direction==='owe'?'tone-expense':'tone-income';
 
   const addPayment = (e: FormEvent) => {
     e.preventDefault();
@@ -224,7 +225,7 @@ function DebtCard({
             {debt.direction === 'owe' ? 'אני חייב' : 'חייבים לי'}
           </span>
         </div>
-        <p>{debt.note}</p>
+        <strong className={tone}>{debt.note}</strong>
         <div className="muted small">
           {GOODS_CATEGORY} · {formatDisplayDate(debt.date)}
           {debt.dueDate ? ` · יעד ${formatDisplayDate(debt.dueDate)}` : ''}
@@ -245,11 +246,11 @@ function DebtCard({
             <button type="button" className={returned ? 'btn btn-secondary' : 'btn btn-primary'} onClick={toggleReturned}>
               {returned ? 'ביטול ההחזרה' : 'סימון כהוחזר'}
             </button>
-            <button type="button" className="btn btn-secondary" onClick={onEdit}>
-              עריכה
+            <button type="button" className="txc-icon" aria-label={`עריכת חוב ${debt.name}`} onClick={onEdit}>
+              <PencilIcon />
             </button>
-            <button type="button" className="btn btn-danger-outline" aria-label={`מחיקת חוב: ${debt.name} · ${formatDisplayDate(debt.date)}`} onClick={() => setConfirming(true)}>
-              מחיקה
+            <button type="button" className="txc-icon" aria-label={`מחיקת חוב: ${debt.name} · ${formatDisplayDate(debt.date)}`} onClick={() => setConfirming(true)}>
+              <TrashIcon />
             </button>
           </div>
         )}
@@ -284,11 +285,16 @@ function DebtCard({
         </div>
         <div>
           <dt>יתרה</dt>
-          <dd>
+          <dd className={tone}>
             <Amount agorot={Math.max(0, balance)} currency={code} />
           </dd>
         </div>
       </dl>
+      {(plan.length>0||paidAgorot(debt)>0)&&<div className="stack">
+        <progress style={{width:'100%',accentColor:'var(--business)'}} aria-label="התקדמות פירעון" max={total} value={paidAgorot(debt)+paidInterest}/>
+        <small>שולם <Amount agorot={paidAgorot(debt)+paidInterest} currency={code}/> מתוך <Amount agorot={total} currency={code}/> {plan.length>0?'כולל ריבית':''} · נותר <Amount agorot={total-paidAgorot(debt)-paidInterest} currency={code}/></small>
+        {future.length>0&&<small>בחודש הבא צפוי לרדת <Amount agorot={nextDue} currency={code}/></small>}
+      </div>}
       {debt.note && <p className="muted small">{debt.note}</p>}
 
       {debt.payments.length > 0 && (
@@ -298,8 +304,8 @@ function DebtCard({
               <span>{formatDisplayDate(p.date)}</span>
               <span>
                 <Amount agorot={p.amountAgorot} currency={code} />{' '}
-                <button type="button" className="link-btn" aria-label={`מחיקת תשלום: ${debt.name} · ${formatDisplayDate(p.date)} · ${p.amountAgorot / 100}`} onClick={() => removePayment(p.id)}>
-                  מחיקה
+                <button type="button" hidden={!!plan.length} className="link-btn" aria-label={`מחיקת תשלום: ${debt.name} · ${formatDisplayDate(p.date)} · ${p.amountAgorot / 100}`} onClick={() => removePayment(p.id)}>
+                  <TrashIcon />
                 </button>
               </span>
             </li>
@@ -337,23 +343,26 @@ function DebtCard({
         </div>
       ) : (
         <div className="form-actions">
-          {balance > 0 && (
+          {balance>0&&!!plan.length&&<button type="button" className="btn btn-primary" disabled={future.some(r=>r.date<=todayIso())} onClick={()=>{
+            if(window.confirm('לרשום פירעון של יתרת הקרן ולהעביר לארכיון? ריבית עתידית ועמלות לא יירשמו.'))onChange({...debt,payments:[...debt.payments,{id:newId(),date:todayIso(),amountAgorot:balance}],updatedAt:Date.now()});
+          }}>פירעון מלא</button>}
+          {balance > 0 && !plan.length && (
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                setAmountText('');
+                setAmountText(String(balance/100));
                 setPaying(true);
               }}
             >
               רישום תשלום
             </button>
           )}
-          <button type="button" className="btn btn-secondary" onClick={onEdit}>
-            עריכה
+          <button type="button" className="txc-icon" aria-label={`עריכת חוב ${debt.name}`} onClick={onEdit}>
+            <PencilIcon />
           </button>
-          <button type="button" className="btn btn-danger-outline" aria-label={`מחיקת חוב: ${debt.name} · ${formatDisplayDate(debt.date)}`} onClick={() => setConfirming(true)}>
-            מחיקה
+          <button type="button" className="txc-icon" aria-label={`מחיקת חוב: ${debt.name} · ${formatDisplayDate(debt.date)}`} onClick={() => setConfirming(true)}>
+            <TrashIcon />
           </button>
         </div>
       )}
@@ -397,6 +406,8 @@ function DebtForm({
     choiceKey({ method: initial?.paymentMethod ?? 'cash', label: initial?.paymentLabel }),
   );
   const [date, setDate] = useState(initial?.date ?? todayIso());
+  const [picker,pick]=useState(false);
+  const [schedule,attach]=useState<Instalment[]|undefined>(initial?.schedule);
   const [dueDate, setDueDate] = useState(initial?.dueDate ?? '');
   const [note, setNote] = useState(initial?.note ?? '');
   const [errors, setErrors] = useState<ReturnType<typeof validateDebt>>({});
@@ -453,6 +464,10 @@ function DebtForm({
       paymentLabel: choice.label,
       goods,
     });
+    if(schedule&&(goods||direction!=='owe'||!validSchedule(schedule,amount)||initial&&currencyOf(initial)!==currency))
+      found.amount='לוח הסילוקין מחייב חוב כספי שאני חייב באותו סכום ומטבע.';
+    if(schedule&&goods)found.note='יש להסיר תחילה את לוח הסילוקין.';
+    if(!goods&&amount!==null&&initial&&amount<paidAgorot(initial))found.amount='הסכום נמוך ממה ששולם.';
     setErrors(found);
     if (Object.keys(found).length > 0 || amount === null) return;
     if (goods) {
@@ -490,6 +505,7 @@ function DebtForm({
       name: name.trim(),
       amountAgorot: amount,
       ...(currency !== LEGACY_CURRENCY ? { currency } : {}),
+      ...(schedule?{schedule}:{}),
       category: chosenCategory,
       paymentMethod: choice.method,
       ...(choice.method === 'other' && choice.label ? { paymentLabel: choice.label } : {}),
@@ -691,7 +707,10 @@ function DebtForm({
       )}
 
       <Field label="תאריך" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
-      <Field label="תאריך יעד לפירעון (לא חובה)" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} error={errors.dueDate} />
+      {!schedule&&<Field label="תאריך יעד לפירעון (לא חובה)" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} error={errors.dueDate} />}
+      {!goods&&direction==='owe'&&!initial?.payments.length&&<button className="btn btn-primary" type="button" onClick={()=>schedule?attach(undefined):pick(true)}>{schedule?'הסרת לוח סילוקין':'הוספת לוח סילוקין'}</button>}
+      {schedule&&<small>לוח סילוקין · {schedule.length} תשלומים עד {formatDisplayDate(schedule[schedule.length-1].date)}</small>}
+      {picker&&<SchedulePicker amount={parseShekelsToAgorot(amountText)??0} currency={currency} close={()=>pick(false)} onPick={rows=>{attach(rows);setDueDate('');pick(false);}}/>}
 
       <div className="field">
         <label htmlFor="debt-note">{goods ? 'מה נלקח או הושאל (למשל: 2 ליטר חלב, סולם)' : 'הערה'}</label>

@@ -1,3 +1,12 @@
+import {budgetDocId} from './budget';
+import {currencyOf} from './currency';
+import type {Budget} from './types';
+import {debtCatalogForSpace as catalog, isDebtCatalog as validCatalog, type DebtCatalogEntry as DebtEntry} from './debtCategoryCatalog';
+export { catalog, validCatalog, type DebtEntry };
+export type Kind = ManagedCategoryKind;
+export type Item = ManagedCategory;
+export type Change = {kind: Kind; items: Item[]; name: string};
+export const validChange = validCategoryChange;
 import { debtCategories, GOODS_CATEGORY, MAX_DEBT_CATEGORY, type Debt } from './debt';
 import { inSpace, type Space } from './spaces';
 import type { Category, TransactionType } from './types';
@@ -46,4 +55,34 @@ export function validCategoryChange({ kind, items, name }: CategoryChange, all: 
   }
   return items.every(item => all.some(current => current.id === item.id && current.name === item.name)) &&
     !categoryNameConflict(name, selected, all);
+}
+
+export function replaceCatalog(entries:DebtEntry[],next:ReturnType<typeof catalog>){
+  const result=[...entries.filter(x=>typeof x==='string'||x.space!==next.space),next];
+  if(!validCatalog(result))throw Error('catalog capacity');
+  return result;
+}
+export function editDebts(entries:DebtEntry[],space:string,{items,name}:Change){
+  const old=catalog(entries,space);
+  const names=items.map(x=>x.name);
+  return replaceCatalog(entries,{space,
+    hidden:[...new Set([...old.hidden,...names])].filter(x=>x!==name),
+    added:[...old.added.filter(x=>!names.includes(x)&&x!==name),name]});
+}
+
+// A monthly override replaces only its own category's regular amount.
+export function mergedBudgets(rows:Budget[],keep:string,remove:string,now:number){
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  const result:Budget[]=[];
+  for(const period of new Set(rows.map(row=>row.period))){
+    const id=budgetDocId(keep,period);
+    const existing=byId.get(id);
+    const parts=[keep,remove].map(key=>byId.get(budgetDocId(key,period))??
+      (period?.length===7?byId.get(key):undefined)).filter((x):x is Budget=>!!x);
+    const amountAgorot=parts.reduce((a,b)=>a+b.amountAgorot,0);
+    if(new Set(parts.map(currencyOf)).size>1||amountAgorot>100000000000)throw Error('budget-conflict');
+    const template=existing??byId.get(budgetDocId(remove,period))!;
+    result.push({...template,id,categoryId:keep,amountAgorot,updatedAt:now});
+  }
+  return result;
 }

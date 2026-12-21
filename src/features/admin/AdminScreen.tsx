@@ -1,3 +1,4 @@
+import {Directory} from '../settings/Directory';
 import {FilePicker,filePayload} from './NoticeFile';
 import { useCallback, useEffect, useState } from 'react';
 import { canVerifyAdminEmail, verifyAdminEmail } from '../../firebase/config';
@@ -479,7 +480,7 @@ function AdminContent({ uid }: { uid: string }) {
           </div>
         ) : data ? (
           <>
-            <div className="acc-list">
+            <Directory admin>
               <SectionItem id="summary" title="סיכום כללי">
                 <div className="stack">
               <dl className="detail-list">
@@ -690,9 +691,9 @@ function AdminContent({ uid }: { uid: string }) {
               <SectionItem id="accounts" title={`חשבונות (${data.users.length})`}>
                 <div className="stack">
                   <SearchBox value={accountSearch} onChange={setAccountSearch} label="חיפוש חשבון לפי אימייל או סטטוס" />
-                  <div className="form-actions" role="group" aria-label="סינון">
+                  <div className="segmented choice-grid" role="group" aria-label="סינון">
                     {(Object.keys(FILTER_LABEL) as AccountFilter[]).map((f) => (
-                      <button key={f} type="button" className={`btn btn-small ${filter === f ? 'btn-primary' : 'btn-outline'}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                      <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
                         {FILTER_LABEL[f]}
                       </button>
                     ))}
@@ -890,7 +891,7 @@ function AdminContent({ uid }: { uid: string }) {
             </ul>
                 </div>
               </SectionItem>
-            </div>
+            </Directory>
           </>
         ) : null}
       </main>

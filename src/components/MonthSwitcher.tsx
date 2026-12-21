@@ -9,15 +9,13 @@ import { ChevronLeft, ChevronRight } from './icons';
 export function MonthSwitcher({
   label,
   stepMonths = 1,
-  unit = 'חודש',
 }: {
   label: string;
   stepMonths?: number;
-  unit?: 'חודש' | 'שנה';
 }) {
   const month = useMonth();
-  const next = unit === 'חודש' ? 'לחודש הבא' : 'לשנה הבאה';
-  const previous = unit === 'חודש' ? 'לחודש הקודם' : 'לשנה הקודמת';
+  const next = stepMonths !== 12 ? 'לחודש הבא' : 'לשנה הבאה';
+  const previous = stepMonths !== 12 ? 'לחודש הקודם' : 'לשנה הקודמת';
   return (
     <div className="period-nav">
       <div className="month-nav">

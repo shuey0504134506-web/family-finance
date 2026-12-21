@@ -82,12 +82,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfileSnapshot(null);
       return;
     }
-    return subscribeUserProfile(
+    let active = true;
+    const unsubscribe = subscribeUserProfile(
       uid,
-      (snapshot) => setProfileSnapshot({ uid, snapshot }),
+      (snapshot) => { if (active) setProfileSnapshot({ uid, snapshot }); },
       // שגיאת קריאה אינה הוכחה שהחשבון חסר, ולכן "לא ידוע" ולא "חסר".
-      () => setProfileSnapshot({ uid, snapshot: { kind: 'unknown' } }),
+      () => { if (active) setProfileSnapshot({ uid, snapshot: { kind: 'unknown' } }); },
     );
+    return () => { active = false; unsubscribe(); };
   }, [uid]);
 
   const state: AuthState = useMemo(() => {

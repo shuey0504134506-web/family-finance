@@ -1,3 +1,4 @@
+import {ExcelButton} from './ExcelButton';
 import { CURRENCY_NAMES, foreignTotals } from '../../domain/currency';
 import { useMemo } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -78,7 +79,7 @@ function Content({ type }: { type: TransactionType }) {
 
   return (
     <div className={`app-shell scope-${scope}`}>
-      <ScreenHeader title={`${isIncome ? 'הכנסות' : 'הוצאות'} · ${nameOf(space)}`} search />
+      <ScreenHeader title={`${isIncome ? 'הכנסות' : 'הוצאות'} · ${nameOf(space)}`} search={{type,scope:space.key}} actions={<ExcelButton items={items} uid={user.uid} filename={type+'-'+month.selected} disabled={loading||!!main.error}/>} />
       <main className="content" aria-busy={loading}>
         <MonthSwitcher label={formatMonthYear(month.selected)} />
 

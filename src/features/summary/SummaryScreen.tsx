@@ -16,8 +16,8 @@ import { useMonth } from '../month/MonthContext';
 import { useSettings } from '../settings/SettingsContext';
 import { useSpaces } from '../spaces/SpacesContext';
 import { PeriodComparison, type ComparisonColumn } from './PeriodComparison';
-import { Icon } from '../../components/Icon';
-import { SpaceLabel } from '../../components/SpaceLabel';
+
+
 
 type Period = 'month' | 'year';
 
@@ -32,10 +32,7 @@ export function SummaryScreen() {
   const month = useMonth();
   const { spaces, countedIds, nameOf: spaceLabel } = useSpaces();
   const fromState = (useLocation().state as { spaceKey?: string } | null)?.spaceKey;
-  const [chosenKey, setChosenKey] = useState<string | null>(
-    fromState && spaces.some((s) => s.key === fromState) ? fromState : null,
-  );
-  const space = spaces.find((s) => s.key === chosenKey) ?? spaces[0];
+  const space = spaces.find((s) => s.key === fromState) ?? spaces[0];
   const scope = space.scope;
   const [period, setPeriod] = useState<Period>('month');
   const { categories } = useCategories(user.uid);
@@ -111,19 +108,10 @@ export function SummaryScreen() {
 
   return (
     <div className={`app-shell scope-${scope}`}>
-      <ScreenHeader title="סיכומים והשוואות" />
+      <ScreenHeader title={`סיכומים והשוואות · ${spaceLabel(space)}`} />
       <main className="content" aria-busy={loading}>
-        <MonthSwitcher label={periodLabel} stepMonths={period === 'month' ? 1 : 12} unit={period === 'month' ? 'חודש' : 'שנה'} />
+        <MonthSwitcher label={periodLabel} stepMonths={period === 'month' ? 1 : 12} />
 
-        {spaces.length > 1 && (
-          <div className="segmented segmented-spaces" role="group" aria-label="מרחב">
-            {spaces.map((s) => (
-              <button key={s.key} type="button" className={s.key === space.key ? 'is-active' : ''} aria-pressed={s.key === space.key} onClick={() => setChosenKey(s.key)}>
-                <Icon name={s.scope} /> <SpaceLabel name={spaceLabel(s)} />
-              </button>
-            ))}
-          </div>
-        )}
         <div className="segmented" role="group" aria-label="תקופה">
           {(
             [

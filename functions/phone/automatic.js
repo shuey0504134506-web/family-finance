@@ -1,5 +1,6 @@
 'use strict';
 
+const {matchesCategory}=require('./spaces');
 const {build,notice}=require('./actions');
 
 function normalized(text){
@@ -7,10 +8,10 @@ function normalized(text){
     .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
 
-function categoryFor(text,categories,kind){
+function categoryFor(text,categories,kind,businessId){
   const name=normalized(text);
   if(!name)return null;
-  const eligible=categories.filter(c=>c.active===true&&c.scope==='household'&&c.type===kind);
+  const eligible=categories.filter(c=>c.active===true&&matchesCategory(c,businessId)&&c.type===kind);
   const exact=eligible.filter(c=>normalized(c.name)===name);
   if(exact.length)return exact.length===1?exact[0]:null;
   const spoken=name.replace(/^(?:ב?קטגוריה|ב?קטגוריית|הקטגוריה היא) /u,'');
@@ -45,19 +46,24 @@ async function processJob({db,job,authorize,speech}){
     const allowed=canTranscribe&&await authorize(t,job);
     const data={...draft,counterparty:heard.counterparty||'',title:heard.title||''};
     let category=null;
-    if(allowed&&heard.category){
+    if(allowed&&draft.categoryId){
+      const cat=(await t.get(db.doc(base+'categories/'+draft.categoryId))).data();
+      if(cat?.active===true&&cat.type===data.kind&&matchesCategory(cat,draft.businessId))
+        category={...cat,id:draft.categoryId};
+      else data.categoryId='';
+    }else if(allowed&&heard.category){
       const snap=await t.get(db.collection(base+'categories'));
-      category=categoryFor(heard.category,snap.docs.map(d=>({...d.data(),id:d.id})),data.kind);
+      category=categoryFor(heard.category,snap.docs.map(d=>({...d.data(),id:d.id})),data.kind,draft.businessId);
       data.categoryId=category?.id||'';
     }
     const now=Date.now();
-    const row=allowed&&build(data,category,id,now);
+    const row=allowed&&build(data,category,id,now,draft.businessId);
     if(row){
       const {collection,event}=notice(data.kind,row,now);
       t.create(db.doc(base+collection+'/'+id),row);
       t.set(eventRef,event);
     }else{
-      const body=[data.text,data.amountText,data.counterparty,data.title,heard.category].filter(Boolean).join(' ').slice(0,450);
+      const body=[draft.businessName,data.text,data.amountText,data.counterparty,data.title,heard.category].filter(Boolean).join(' ').slice(0,450);
       t.set(eventRef,{title:'פעולה מהטלפון ממתינה להשלמה',body,date:now,popup:true,phoneDraft:data});
     }
   });

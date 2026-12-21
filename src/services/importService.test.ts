@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it('writes 400+1 in the requested business and reuses the same document ids on repeat', async () => {
+it('writes 200+200+1 in the requested business and reuses the same document ids on repeat', async () => {
   const space = businessSpace('synthetic-shop');
   const items = Array.from({ length: 401 }, (_, i): Transaction => ({
     ...row, id: importedTransactionId(space.key, `synthetic-row-${i}`), businessId: space.businessId,
@@ -58,7 +58,7 @@ it('writes 400+1 in the requested business and reuses the same document ids on r
     await expect(write.settled).resolves.toBeUndefined();
   }
   expect(vi.getTimerCount()).toBe(0);
-  expect(store.sizes).toEqual([400, 1, 400, 1]);
+  expect(store.sizes).toEqual([200, 200, 1, 200, 200, 1]);
   expect(store.docs.size).toBe(401);
   expect([...store.docs.keys()]).toEqual(items.map(t => `users/${uid}/businessTransactions/${t.id}`));
   expect(store.docs.get(`users/${uid}/businessTransactions/${items[0]!.id}`)).toEqual(items[0]);

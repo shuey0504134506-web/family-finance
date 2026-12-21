@@ -1,3 +1,4 @@
+import {Link} from 'react-router-dom';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { currencySymbol } from '../../domain/currency';
 import { Amount } from '../../components/Amount';
@@ -50,7 +51,7 @@ function BudgetContent({ space }: { space: Space }) {
   const { user } = useReadyAuth();
   const month = useMonth();
   const { reportFailure } = useSyncNotice();
-  const { categories } = useCategories(user.uid);
+  const { categories } = useCategories(user.uid,space);
   const { budgets, loading: budgetsLoading, error: budgetsError } = useBudgets(user.uid);
   const [mode, setMode] = useState<Mode>('monthly');
   const [editing, setEditing] = useState<string | null>(null);
@@ -126,7 +127,7 @@ function BudgetContent({ space }: { space: Space }) {
     });
 
   const rows = useMemo(() => {
-    const own = categories.filter((c) => inSpace(c, space));
+    const own = categories.filter((c) => inSpace(c, space) && (c.active || view.byCategory.has(c.id)));
     // הוצאות בקטגוריה שנמחקה: מופיעות כשורה בשם שנשמר בפעולה, כדי שהסכום לא ייעלם מהמסך
     const known = new Set(own.map((c) => c.id));
     const orphans: Category[] = [];
@@ -145,7 +146,9 @@ function BudgetContent({ space }: { space: Space }) {
         updatedAt: 0,
       });
     }
-    return buildBudgetRowsFromMap([...own, ...orphans], view.byCategory, expenseByCategory);
+    const ordered=[...own,...orphans];
+    const order=new Map(ordered.map((c,i)=>[c.id,i]));
+    return buildBudgetRowsFromMap(ordered,view.byCategory,expenseByCategory).sort((a,b)=>order.get(a.categoryId)!-order.get(b.categoryId)!);
   }, [categories, space, scope, periodItems, view.byCategory, expenseByCategory]);
   const categoriesUsed = useMemo(() => {
     let used = 0;
@@ -221,8 +224,8 @@ function BudgetContent({ space }: { space: Space }) {
   return (
     <div className={`app-shell scope-${scope}`}>
       <ScreenHeader title={`תקציב · ${nameOf(space)}`} />
-      <main className="content" aria-busy={loading}>
-        <p className="muted small">פעולות במטבע אחר נכללות אחרי המרה למטבע הראשי, לפי שער יום הפעולה.</p>
+      <main className="content budget-content" aria-busy={loading}>
+        <MonthSwitcher label={periodLabel} stepMonths={monthly ? 1 : 12} />
         <div className="segmented" role="group" aria-label="סוג תקציב">
           {(
             [
@@ -245,12 +248,15 @@ function BudgetContent({ space }: { space: Space }) {
           ))}
         </div>
 
-        <MonthSwitcher label={periodLabel} stepMonths={monthly ? 1 : 12} unit={monthly ? 'חודש' : 'שנה'} />
-        <p className="muted small">
-          {monthly
-            ? 'תקציב קבוע תקף לכל החודשים. אפשר לקבוע לחודש שנבחר תקציב מיוחד שדורס את הקבוע באותו חודש בלבד.'
-            : 'תקציב לשנה שנבחרה. הניצול מחושב מכל הוצאות השנה, ומעקב החודשים שנותרו מופיע בשנה הנוכחית.'}
-        </p>
+        <div className="setup-tip budget-tip">
+          {monthly ? (
+            <p><strong>תקציב לחודש אחד</strong> בחרו חודש למעלה ובעריכת התקציב בחרו ״לחודש זה בלבד״. התקציב הקבוע יישאר בשאר החודשים.</p>
+          ) : (
+            <p><strong>תקציב שנתי</strong> הניצול כולל את כל הוצאות השנה שנבחרה. בשנה הנוכחית מוצג גם מספר החודשים שנותרו.</p>
+          )}
+          <Link to="/settings?s=manage&panel=formulas">הגדרות חישוב השנה</Link>
+          <p><strong>פעולות במטבע אחר</strong> נכללות בתקציב לאחר המרה למטבע הראשי לפי שער יום הפעולה.</p>
+        </div>
 
         {budgetsError || transactions.error ? (
           <div className="card error-card" role="alert">
@@ -312,7 +318,10 @@ function BudgetContent({ space }: { space: Space }) {
               />
             )}
 
-            <h2 className="section-title">תקציב לפי קטגוריה</h2>
+            <div className="budget-section-heading">
+              <h2 className="section-title">תקציב לפי קטגוריה</h2>
+              <Link className="link-btn" to={`/${space.key}/categories`}>ניהול קטגוריות</Link>
+            </div>
 
             <ul className="budget-list">
               {rows.map((row) => (

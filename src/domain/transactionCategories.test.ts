@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { businessSpace, HOUSEHOLD_SPACE } from './spaces';
 import {
   planTransactionCategory,
-  prioritizeRecentCategory,
   transactionCategoryNameError,
   transactionCategoryOptions,
 } from './transactionCategories';
@@ -25,8 +24,6 @@ describe('transaction form category rules', () => {
     const pending = [{ id: 'visible', name: 'stale' }, { id: 'new', name: 'new' }];
     const result = transactionCategoryOptions(categories, household, 'expense', existing, pending);
     expect(result).toEqual(['visible', 'inactive', 'new'].map((id) => ({ id, name: id })));
-    expect(prioritizeRecentCategory(result, 'new').map(({ id }) => id)).toEqual(['new', 'visible', 'inactive']);
-    expect(prioritizeRecentCategory(result, 'missing')).toBe(result);
   });
 
   it('keeps the saved label of a deleted category in an edit, without duplicates when it is pending', () => {

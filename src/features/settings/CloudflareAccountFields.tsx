@@ -27,7 +27,7 @@ export function CloudflareAccountFields({ selection, disabled, onChange, onClear
     {manual && <label>מזהה חשבון Cloudflare (Account ID)
       <input className="input" type="text" dir="ltr" autoComplete="off" spellCheck={false}
         value={id} disabled={disabled} onChange={(event) => pick(event.target.value)} />
-      <small>אפשר להעתיק את מזהה החשבון מלוח הבקרה של Cloudflare.</small>
+      <small>במסך הבית של Cloudflare פתחו את התפריט ליד החשבון ובחרו Copy account ID. כך אפשר להשתמש במפתח Workers AI קיים בלי להוסיף הרשאת קריאת חשבון.</small>
     </label>}
     <button type="button" className="link-btn" disabled={disabled} onClick={onClear}>ניקוי השדה והמשך בלי שינוי ב־Cloudflare</button>
   </>;

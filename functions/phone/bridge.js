@@ -1,11 +1,16 @@
 'use strict';
 const {onCall,onRequest,HttpsError}=require('firebase-functions/v2/https');
+const {getAuth}=require('firebase-admin/auth');
 const {getFirestore}=require('firebase-admin/firestore');
 const {randomInt,randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
 const {linesOf,linkedState,seal,display}=require('./lines');
 const {extract,prepare,preview}=require('./batch');
 const {build,notice}=require('./actions');
 const {fail,step,end}=require('./core');
+const vaultEnabled=require('../ai/vault-mode');
+const {businesses,matchesCategory}=require('./spaces');
+// Household access is the default; access to businesses requires per-line approval.
+const allowsBusinesses=line=>line.businessAccess===true;
 const guided=require('./guided');
 const {processJob}=require('./automatic');
 async function download(file,token,send=fetch){
@@ -31,6 +36,7 @@ const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
+const {requirePhoneIdentity,checkBusinessSession}=require('./authorization');
 module.exports=function install({secrets=[],transcribe,region,draftActions}){
   const opts={region,maxInstances:2,minInstances:0,concurrency:8,timeoutSeconds:60};
   async function config(){
@@ -44,15 +50,25 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
     const a=await get('approvals/'+uid);
     if(!a||(a.status!=='approved'&&!(a.status==='pending'&&(await get('config/approval'))?.required!==true))||
        (a.payment&&!(a.payment.dueAt>Date.now())))fail();
+    // Older clients can remove Auth without removing approvals.
+    await requirePhoneIdentity(getAuth(),uid);
     if(!ai)return;
     const grant=await get('aiAccess/'+uid);
-    if(grant?.actionsEnabled!==true||grant.personal!==true||!grant.providers?.includes('groq'))fail();
+    if(grant?.actionsEnabled!==true)fail();
+    if(grant.personal===true){
+      if(!grant.providers?.includes('groq'))fail();
+    }else{
+      // Session-only deployments cannot store a key. Honor BOTH existing
+      // permissions and the original revocation epoch, only for guided IVR.
+      if(vaultEnabled||(await get('phoneConfig/paired'))?.guided===false||
+         (await get('aiConfig/main'))?.actionsEnabled!==true)fail();
+    }
     return grant.actionsAt||0;
   }
-  async function category(t,db,uid,id){
+  async function category(t,db,uid,id,businessId){
     if(typeof id!=='string'||!id||id.length>120||id.includes('/'))fail();
     const cat=(await t.get(db.doc('users/'+uid+'/categories/'+id))).data();
-    return catOK(cat)?{...cat,id}:null;
+    return matchesCategory(cat,businessId)&&cat.active===true&&['expense','income'].includes(cat.type)?{...cat,id}:null;
   }
   const phoneTicket=onCall(opts,async req=>{
     if(!req.auth)throw new HttpsError('unauthenticated','Sign in');
@@ -76,12 +92,27 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
     return db.runTransaction(async t=>{
       const old=(await t.get(owner)).data();
       const stored=linesOf(old);
+      // A direct invitation is indexed by the caller hash. An expired slot
+      // may already belong to another user; never delete its replacement.
+      const pendingRef=old?.pending?db.doc('phoneCodes/'+old.pending):null;
+      const ownedLinks=new Set();
+      if(b.cancel===true||b.consent===true){
+        for(const line of stored){
+          const link=(await t.get(db.doc('phoneLinks/'+line.number))).data();
+          if(link?.uid===uid&&link.epoch===old.epoch)ownedLinks.add(line.number);
+        }
+      }
+      let ownsPending=false;
+      if(pendingRef){
+        const invite=(await t.get(pendingRef)).data();
+        ownsPending=invite?.uid===uid&&invite.directId===old.directId;
+      }
       if(b.cancel===true){
         // Old clients can only see the primary number. Never remove hidden siblings.
         const target=b.lineId===undefined?stored[0]:stored.find(line=>display(line,uid,hash).id===b.lineId);
         if(b.lineId!==undefined&&!target)fail();
-        if(target)t.delete(db.doc('phoneLinks/'+target.number));
-        if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
+        if(target&&ownedLinks.has(target.number))t.delete(db.doc('phoneLinks/'+target.number));
+        if(ownsPending)t.delete(pendingRef);
         const keep=stored.filter(line=>line!==target);
         if(keep.length)t.set(owner,linkedState(keep,old.epoch,old.defaults||{}));
         else{
@@ -94,7 +125,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       }
       if(b.cancelCode===true){
         if(old?.pending){
-          t.delete(db.doc('phoneCodes/'+old.pending));
+          if(ownsPending)t.delete(pendingRef);
           if(stored.length)t.set(owner,linkedState(stored,old.epoch,old.defaults||{}));
           else t.delete(owner);
         }
@@ -107,9 +138,11 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         const n=(await t.get(ref)).data();
         if(!n?.phoneDraft)fail();
         if(b.discard!==true){
+          const businessId=n.phoneDraft.businessId;
+          if(businessId&&!(await businesses(t,db,uid)).some(item=>item.id===businessId))fail();
           const d={...b,kind:b.kind||n.phoneDraft.kind||'expense',date:n.phoneDraft.date};
-          const cat=d.categoryId?await category(t,db,uid,d.categoryId):null;
-          const row=build(d,cat,b.resolve,Date.now());
+          const cat=d.categoryId?await category(t,db,uid,d.categoryId,businessId):null;
+          const row=build(d,cat,b.resolve,Date.now(),businessId);
           if(!row)fail();
           const {collection,event}=notice(d.kind,row,Date.now());
           t.create(db.doc(base+collection+'/'+b.resolve),row);
@@ -118,7 +151,32 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         return {resolved:true};
       }
       const epoch=await access(t,db,uid);
+      if(b.businessAccess!==undefined){
+        if(typeof b.businessAccess!=='boolean'||old?.epoch!==epoch||c.guided===false)fail();
+        const line=stored.find(item=>display(item,uid,hash).id===b.lineId);
+        if(!line)fail();
+        const ref=db.doc('phoneLinks/'+line.number);
+        const link=(await t.get(ref)).data();
+        if(link?.uid!==uid||link.epoch!==epoch)fail();
+        line.businessAccess=b.businessAccess;
+        t.set(ref,{...link,businessAccess:b.businessAccess,version:random()});
+        t.set(owner,{...old,lines:stored});
+        return {updated:true};
+      }
       const defaults=old?.defaults||{};
+      const direct=b.addNumber!==undefined;
+      let number,slot;
+      if(direct){
+        if(b.consent!==true||b.additional!==true||b.status||typeof b.addNumber!=='string'||
+           !/^0(?:[57]\d{8}|[23489]\d{7})$/.test(b.addNumber)||b.addNumber===c.did)fail();
+        number=hash('number:'+b.addNumber);
+        slot=hash('invite:'+number);
+        const link=(await t.get(db.doc('phoneLinks/'+number))).data();
+        const current=(await t.get(db.doc('phoneCodes/'+slot))).data();
+        if((link&&(link.uid!==uid||link.epoch===epoch))||
+           (current?.until>Date.now()&&current.uid!==uid))
+          throw new HttpsError('failed-precondition','Number unavailable');
+      }
       if(b.defaults){
         for(const type of ['expense','income']){
           if(!Object.hasOwn(b.defaults,type)||(b.seed===true&&Object.hasOwn(defaults,type)))continue;
@@ -128,22 +186,31 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             (type==='income'&&!['cash','transfer','check'].includes(value)))fail();
           defaults[type]=value;
         }
-        if((old?.linked&&old.epoch===epoch)||old?.pending)t.set(owner,{...old,defaults});
+        if(!direct&&((old?.linked&&old.epoch===epoch)||old?.pending))t.set(owner,{...old,defaults});
       }
       const lines=old?.epoch===epoch?stored:[];
-      const info={linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
-        lines:lines.map(line=>display(line,uid,hash)),guided:c.guided!==false,dry:c.live!==true,pending:!!old?.pending&&old.until>Date.now(),until:old?.until||0};
+      const waiting=ownsPending&&old.epoch===epoch&&old.until>Date.now();
+      const info={directSupported:true,directLast:waiting&&old.directId?old.directLast:'',businessDefault:false,linked:lines.length>0,last:lines[0]?.last||'',did:c.did,
+        lines:lines.map(line=>({...display(line,uid,hash),businessAccess:allowsBusinesses(line)})),guided:c.guided!==false,transcription:vaultEnabled,dry:c.live!==true,pending:waiting,until:old?.until||0};
       if(b.status)return info;
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
-      if(old?.epoch!==epoch)for(const line of stored)t.delete(db.doc('phoneLinks/'+line.number));
+      if(old?.epoch!==epoch)for(const line of stored)if(ownedLinks.has(line.number))t.delete(db.doc('phoneLinks/'+line.number));
       if(old?.issued>Date.now()-10000)throw new HttpsError('resource-exhausted','Please wait');
-      const pin=String(randomInt(1000000000,10000000000)),until=Date.now()+300000;
+      const until=Date.now()+300000;
+      if(direct){
+        const directId=random(),directLast=b.addNumber.slice(-4);
+        if(ownsPending&&old.pending!==slot)t.delete(pendingRef);
+        t.set(db.doc('phoneCodes/'+slot),{uid,epoch,directId,until,expiresAt:new Date(until)});
+        t.set(owner,{...linkedState(lines,epoch,defaults),pending:slot,until,issued:Date.now(),directId,directLast});
+        return {...info,pending:true,directLast,until};
+      }
+      const pin=String(randomInt(1000000000,10000000000));
       const pending=hash('code:'+pin);
-      if(old?.pending)t.delete(db.doc('phoneCodes/'+old.pending));
+      if(ownsPending)t.delete(pendingRef);
       t.create(db.doc('phoneCodes/'+pending),{uid,epoch,until,expiresAt:new Date(until)});
       t.set(owner,{...linkedState(lines,epoch,defaults),pending,until,issued:Date.now()});
-      return {...info,pending:true,pin,until,dry:c.live!==true};
+      return {...info,directLast:'',pending:true,pin,until,dry:c.live!==true};
     });
   });
   const phoneExpense=onRequest({...opts,secrets},async(req,res)=>{
@@ -162,26 +229,45 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(!s||s.phone!==number||s.call!==call||s.until<=Date.now()||s.dry!==dry)fail();
         const link=(await t.get(linkRef)).data();
         if(link?.uid!==s.uid||link.version!==s.version||link.epoch!==await access(t,db,s.uid))fail();
+        checkBusinessSession(link,s);
         return true;
       }
       const outcome=await db.runTransaction(async t=>{
         const now=Date.now(),s=(await t.get(ref)).data();
         if(!s){
           let link=(await t.get(linkRef)).data();
+          let available=[];
           if(!link){
-            if(!b.pin)return 'read=t-ברוכים הבאים לניהול כספים.t-כדי לחבר את מספר הטלפון לחשבון שלכם פתחו באפליקציה את מסך הוספת פעולות באמצעות בינה מלאכותית ובחרו ברישום פעולות בטלפון.t-הפיקו קוד חד פעמי והקישו אותו כעת.t-בשיחות הבאות מהמספר הזה לא תצטרכו להקיש קוד נוסף=pin,,10,10,18,No';
-            const guard=db.doc('phoneAttempts/'+number),attempt=(await t.get(guard)).data();
-            const count=attempt?.until>now?attempt.count:0;
-            if(count>=5)return end('נסו שוב בעוד רבע שעה');
-            if(typeof b.pin!=='string'||!/^\d{10}$/.test(b.pin))fail();
-            const key=hash('code:'+b.pin),codeRef=db.doc('phoneCodes/'+key);
-            const code=(await t.get(codeRef)).data();
-            if(!code||code.until<=now){
-              t.set(guard,{count:count+1,until:now+900000,expiresAt:new Date(now+900000)});
-              return end('הקוד שגוי או פג תוקף');
+            const guard=db.doc('phoneAttempts/'+number);
+            let key,codeRef,code;
+            if(!b.pin){
+              key=hash('invite:'+number);
+              codeRef=db.doc('phoneCodes/'+key);
+              code=(await t.get(codeRef)).data();
+              if(code?.directId&&code.until>now){
+                const confirm='join'+hash(code.directId+':'+call).slice(0,12);
+                if(!Object.hasOwn(b,confirm))return read('אם ביקשתם באפליקציה לחבר את המספר הזה לחשבון שלכם בחמש הדקות האחרונות הקישו אחת לאישור.t-אם לא ביקשתם חיבור נתקו כעת.t-להקשת קוד הקישו שתיים',confirm);
+                if(b[confirm]==='1'){
+                  if(code.until<=Date.now())fail();
+                }else if(b[confirm]==='2')code=null;
+                else return end('המספר לא חובר');
+              }else code=null;
+              if(!code)return 'read=t-ברוכים הבאים לניהול כספים.t-כדי לחבר את מספר הטלפון לחשבון שלכם פתחו באפליקציה את מסך הוספת פעולות באמצעות בינה מלאכותית ובחרו ברישום פעולות בטלפון.t-הפיקו קוד חד פעמי והקישו אותו כעת.t-בשיחות הבאות מהמספר הזה לא תצטרכו להקיש קוד נוסף=pin,,10,10,18,No';
+            }else{
+              const attempt=(await t.get(guard)).data();
+              const count=attempt?.until>now?attempt.count:0;
+              if(count>=5)return end('נסו שוב בעוד רבע שעה');
+              if(typeof b.pin!=='string'||!/^\d{10}$/.test(b.pin))fail();
+              key=hash('code:'+b.pin);
+              codeRef=db.doc('phoneCodes/'+key);
+              code=(await t.get(codeRef)).data();
+              if(!code||code.until<=now){
+                t.set(guard,{count:count+1,until:now+900000,expiresAt:new Date(now+900000)});
+                return end('הקוד שגוי או פג תוקף');
+              }
             }
             const owner=db.doc('phoneOwners/'+hash('uid:'+code.uid)),old=(await t.get(owner)).data();
-            if(old?.pending!==key||code.epoch!==await access(t,db,code.uid))fail();
+            if(old?.pending!==key||old.directId!==code.directId||code.epoch!==await access(t,db,code.uid))fail();
             link={uid:code.uid,epoch:code.epoch,version:random()};
             const lines=linesOf(old);
             lines.push(seal(b.ApiPhone,number,code.uid,hash));
@@ -193,8 +279,9 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             const old=(await t.get(owner)).data(),lines=linesOf(old);
             const index=lines.findIndex(line=>line.number===number);
             if(index<0||old.epoch!==link.epoch)fail();
+            if(c.guided!==false&&allowsBusinesses(link))available=await businesses(t,db,link.uid);
             if(!lines[index].sealed){
-              lines[index]=seal(b.ApiPhone,number,link.uid,hash);
+              lines[index]={...lines[index],...seal(b.ApiPhone,number,link.uid,hash)};
               t.set(owner,{...old,lines});
             }
           }
@@ -202,7 +289,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             until:now+300000,expiresAt:new Date(now+300000)};
           if(c.guided!==false){
             session.sequence=0;
-            session.prompt=guided.main(session);
+            session.prompt=guided.begin(session,available);
           }
           t.create(ref,session);
           return session.prompt||read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
@@ -210,10 +297,22 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(s.phase==='closed')return end('השיחה הסתיימה');
         await verify(t,s);
         if(s.phase.startsWith('guided')){
-          if(!Object.hasOwn(b,s.key))return s.prompt;
+          const replay=!Object.hasOwn(b,s.key);
           let job;
-          let prompt=guided.guidedStep(s,b,random,today());
-          if(prompt.save){
+          let prompt=replay?s.prompt:guided.guidedStep(s,b,random,today());
+          if(s.businesses){
+            const current=await businesses(t,db,s.uid);
+            if(current.length!==s.businesses.length||current.some((item,i)=>{
+              const previous=s.businesses[i];
+              return item.id!==previous.id||item.name!==previous.name||item.include!==previous.include;
+            })){
+              t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
+              return end('רשימת העסקים השתנתה אנא חייגו מחדש');
+            }
+          }
+          if(replay)return prompt;
+          if(prompt.categories)prompt=await guided.categoryPrompt(t,db,s,dry);
+          else if(prompt.save){
             if(!dry){
               job={uid:s.uid,id:s.id,phone:s.phone,version:s.version,epoch:s.epoch,draft:s.draft};
               t.create(db.doc('users/'+s.uid+'/notificationEvents/'+s.id),{
@@ -223,10 +322,12 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             }
             delete s.draft;
             prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה');
+          }else if(prompt.list){
+            prompt=dry?guided.post(s,'השמעת רשימות אינה זמינה במצב בדיקה'):await guided.listPrompt(t,db,s);
           }else if(prompt.account){
             const message=dry?'בירור יתרה ותנועות אינו זמין במצב בדיקה':
-              await guided.accountMessage(t,db,s.uid,prompt.account,today());
-            prompt=guided.post(s,message);
+              await guided.accountMessage(t,db,s.uid,prompt.account,today(),s);
+            prompt=prompt.account===4?guided.combinedPost(s,message):guided.post(s,message);
           }
           if(s.phase==='closed')t.set(ref,{phase:'closed',expiresAt:new Date(now+86400000)});
           else{
@@ -311,13 +412,18 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(c.live!==true)return false;
         const link=(await t.get(db.doc('phoneLinks/'+job.phone))).data();
         if(link?.uid!==job.uid||link.version!==job.version||link.epoch!==job.epoch)return false;
-        try{return await access(t,db,job.uid)===job.epoch;}
+        try{
+          if(await access(t,db,job.uid)!==job.epoch)return false;
+          return !job.draft.businessId||(allowsBusinesses(link)&&
+            (await businesses(t,db,job.uid)).some(item=>item.id===job.draft.businessId));
+        }
         catch(error){
           if(error.message==='invalid phone session')return false;
           throw error;
         }
       },
       async speech(uid,file,field){
+        if(!vaultEnabled)return '';
         const audio=await download(file,c.token);
         const result=await transcribe({auth:{uid},data:{audio,consent:true,mime:'audio/wav',lang:'he'}},true,field);
         return result.text;

@@ -1,4 +1,6 @@
-import {AiEngines,useEngines} from './AiEngines';
+import {Directory} from "./Directory";
+import {isLocalAccount} from '../../services/localAccount';
+import {AiEngines} from './AiEngines';
 import { PhoneSettings } from '../transactions/PhoneExpense';
 import { installed } from '../../native/appUpdate';
 import { useEffect, useState } from 'react';
@@ -32,7 +34,7 @@ export function SettingsScreen() {
   }, []);
   const privacyLabel = usePrivacyLabel();
   const { user } = useReadyAuth();
-  const phoneAllowed=useEngines()?.providers.includes('groq');
+  const phoneAllowed=!isLocalAccount(user);
   const [pending, setPending] = useState(0);
   const [unanswered, setUnanswered] = useState(0);
   const [newAccounts, setNewAccounts] = useState(0);
@@ -60,8 +62,8 @@ export function SettingsScreen() {
   return (
     <div className="app-shell">
       <ScreenHeader {...header} />
-      <main className="content">
-        <div className="acc-list">
+      <main className="content settings-content">
+        <Directory>
           <SectionItem id="account" title="פרטי חשבון">
             <AccountSection />
           </SectionItem>
@@ -106,10 +108,10 @@ export function SettingsScreen() {
             <AboutSection />
           </SectionItem>
 
-          <SectionItem id="delete" title="מחיקת חשבון">
+          <SectionItem id="delete" danger title="מחיקת חשבון">
             <DeleteAccountSection />
           </SectionItem>
-        </div>
+        </Directory>
 
         {isAdminEmail(user.email) && openSection === null ? (
           <Link to="/admin" className="btn btn-secondary btn-borderless">

@@ -8,6 +8,7 @@ import { businessIdOf, inSpace, type Space } from '../../domain/spaces';
 import { getCurrency } from '../../domain/currency';
 
 const sourceLabels: Record<ForecastEntry['source'], string> = {
+  cheque:'צ׳ק ממתין',loan:'החזר חוב',
   entered: 'הוזנה מראש',
   order: 'הוראת קבע',
   pattern: 'הערכה לפי דפוס חוזר',
@@ -41,7 +42,8 @@ function ForecastDetails({ heading, entries }: { heading: string; entries: Forec
   );
 }
 
-export function FutureTransactionsCard({ uid, space, records, today, loading, error }: {
+export function FutureTransactionsCard({ uid, space, records, today, loading, error, expanded=false }: {
+  expanded?:boolean;
   uid: string;
   space: Space;
   records: readonly Transaction[];
@@ -61,7 +63,7 @@ export function FutureTransactionsCard({ uid, space, records, today, loading, er
   if (error || standing.error) return <section className="card future-card" role="status">לא הצלחנו לחשב תנועות עתידיות כרגע.</section>;
 
   return (
-    <details className="card future-card">
+    <details className="card future-card" open={expanded}>
       <summary>
         <h2 className="recent-title">תנועות עתידיות החודש</h2>
         {[...totals].map(([currency, amounts]) => (

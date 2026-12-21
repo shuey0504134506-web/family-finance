@@ -9,8 +9,10 @@ export function menuRows(space: Space, { allowAi = false, allowAiActions = false
     ...(allowAi ? [{ to: `/${key}/ai`, label: 'סקירת AI' }] : []),
     ...(allowAiActions ? [{ to: `/${key}/ai-actions`, label: 'הוספת פעולות באמצעות AI', state: { fromAiActionMenu: true as const } }] : []),
     { to: `/${key}/budget`, label: 'תקציב' },
+    { to: `/${key}/categories`, label: 'ניהול קטגוריות' },
     { to: '/summary', label: 'סיכומים והשוואות', state: { spaceKey: key } },
     { to: `/${key}/debts`, label: 'חובות' },
+    { to: `/${key}/future`, label: 'הוצאות והכנסות עתידיות' },
     { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },
     { to: `/${key}/import`, label: 'ייבוא נתונים' },
     ...(space.scope === 'household' ? [{ to: '/tithes', label: 'מעשרות' }] : []),
@@ -21,4 +23,21 @@ export function menuRows(space: Space, { allowAi = false, allowAiActions = false
     { to: '/notifications', label: 'התראות והודעות' },
   ];
   return rows;
+}
+
+export function menuGroups<T extends {to:string}>(rows:T[]){
+  const topics=[
+    ['פעולות שוטפות','overview','expense','income','search','ai-actions'],
+    ['תכנון ומעקב','budget','future','summary','ai','debts','standing','tithes'],
+    ['משימות וקניות','tasks','shopping'],
+    ['ארגון הנתונים','categories','import'],
+    ['כללי','notifications','settings','recovery','help','admin']
+  ];
+  const pending=new Set(rows);
+  return topics.map(([title,...keys],i)=>{
+    const items=keys.flatMap(key=>rows.filter(r=>key==='overview'?'end' in r:r.to.endsWith('/'+key)));
+    items.forEach(item=>pending.delete(item));
+    if(i===topics.length-1)items.push(...pending);
+    return {title,items};
+  }).filter(g=>g.items.length);
 }

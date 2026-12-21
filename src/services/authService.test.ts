@@ -23,12 +23,22 @@ import { logout } from './authService';
 describe('logout at the shared-device boundary', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.stubGlobal('window', { confirm: vi.fn(() => false), location: {reload: vi.fn()} });
     vi.resetAllMocks();
     mock.isSharedDevice.mockReturnValue(true);
     mock.signOut.mockResolvedValue(undefined);
     mock.waitForPendingWrites.mockResolvedValue(undefined);
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('reloads only after explicitly accepting loss of unsynced changes', async () => {
+    mock.waitForPendingWrites.mockRejectedValueOnce(Error('offline'));
+    vi.mocked(window.confirm).mockReturnValueOnce(true);
+    await logout();
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(mock.signOut).toHaveBeenCalledOnce();
+    expect(window.location.reload).toHaveBeenCalledOnce();
+  });
 
   it('skips the pending-write check on a trusted device', async () => {
     mock.isSharedDevice.mockReturnValue(false);

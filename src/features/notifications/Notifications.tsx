@@ -123,7 +123,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const systemItems: Notice[] = notices.filter(n => now - n.date < 60 * DAY).map<Notice>(entry => {
     const n = { ...entry, reminderKey: JSON.stringify([entry.kind, entry.body]) };
     switch (n.kind) {
-      case 'backup': return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage' };
+      case 'backup': return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage&panel=backup' };
       case 'standing': return { ...n, title: 'הוראות קבע' };
       case 'install': return { ...n, title: 'הורדה והתקנה', to: '/settings?s=about' };
       case 'inbox': return { ...n, title: 'הודעה חדשה מחשבון', admin: true, to: '/admin?s=messages' };
@@ -267,7 +267,7 @@ export function NotificationsScreen() {
         <h2 className="card-title">{n.phoneDraft?tr('פעולה מהטלפון ממתינה להשלמה'):n.title}</h2>
         <time className="muted small">{new Date(n.date).toLocaleDateString()}</time><p className="notification-body">{n.body}</p>
         {n.file&&<NoticeDownload file={n.file}/>}
-        {n.links && <NoticeLinks links={n.links} />}
+        {n.links && <NoticeLinks links={n.links} onOpen={() => mark(n.id, 'read')} />}
         {n.survey && <NoticePoll uid={user.uid} survey={n.survey} />}
         {n.phoneDraft&&<PhoneCorrection uid={user.uid} id={n.id} draft={n.phoneDraft}/>}
         {n.update && <NotificationUpdate info={n.update} onStart={() => mark(n.id, 'read')} />}

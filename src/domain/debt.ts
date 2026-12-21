@@ -18,6 +18,7 @@ export interface DebtPayment {
 }
 
 export interface Debt {
+  schedule?: import("./repayment").Instalment[];
   id: string;
   scope: Scope;
   /** רק בעסק נוסף. חסר = העסק הראשון. */

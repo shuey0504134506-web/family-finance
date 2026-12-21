@@ -14,10 +14,10 @@ export function AuthBar({ heading = false, controls }: { heading?: boolean; cont
   }, []);
   const Name = heading ? 'h1' : 'span';
   return (
-    <header className="landing-bar">
+    <header className={controls?"landing-bar":"landing-bar access-bar"}>
       <div className="landing-brand">
         <img src={`${import.meta.env.BASE_URL}icon-192.png`} alt="" width={40} height={40} draggable={false} />
-        <Name className="landing-brand-name">ניהול כספים</Name>
+        <div><Name className="landing-brand-name">ניהול כספים</Name>{!controls&&<small style={{display:"block"}}>{lang==="he"?"הכסף שלכם. השליטה שלכם.":"Your money. Your control."}</small>}</div>
       </div>
       <div className="landing-bar-actions">
         {controls}

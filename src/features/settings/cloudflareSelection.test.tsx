@@ -54,8 +54,8 @@ it('renders accessible controls and translates prompts, not account names', () =
   const state = recoverCloudflareSelection(choose, initial)!;
   const render = (selection: typeof state) => renderToStaticMarkup(<CloudflareAccountFields
     selection={selection} disabled={false} onChange={() => {}} onClear={() => {}} />);
-  expect(render(state)).toContain('Choose the Cloudflare account to connect');
+  expect(render(state)).toContain('Choose a Cloudflare account and select Confirm.');
   expect(render(state)).toContain('First');
-  expect(render({ ...state, manual: true })).toContain('Cloudflare account ID');
+  expect(render({ ...state, manual: true })).toContain('Cloudflare Account ID');
   expect(render({ ...state, manual: true })).not.toContain('<select');
 });

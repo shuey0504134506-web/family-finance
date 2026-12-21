@@ -9,6 +9,7 @@ interface TransactionFormSave {
   scope: Scope;
   transaction: Transaction;
   existingOrderId?: string;
+  save?: () => Promise<void>;
   reportFailure: (message: string) => void;
 }
 
@@ -23,6 +24,7 @@ export function queueTransactionFormSave({
   transaction,
   existingOrderId,
   reportFailure,
+  save = () => saveTransaction(uid, scope, transaction),
 }: TransactionFormSave): StandingOrder | null {
   const orderId = transaction.standingOrderId;
   const newOrder = orderId && !existingOrderId
@@ -34,7 +36,7 @@ export function queueTransactionFormSave({
       reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.'),
     );
   }
-  void saveTransaction(uid, scope, transaction).catch(() =>
+  void save().catch(() =>
     reportFailure('לא הצלחנו לסנכרן פעולה אחרונה, והיא לא נשמרה בשרת. יש לבדוק ולהזין אותה שוב.'),
   );
 

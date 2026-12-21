@@ -70,6 +70,27 @@
   color: var(--expense);
 }
 
+.budget-content > .segmented,
+.budget-edit > .segmented {
+  margin-bottom: 0;
+}
+
+.budget-tip p:first-child {
+  margin-block-start: 0;
+}
+
+.budget-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.budget-section-heading .section-title {
+  margin: 0;
+}
+
 .budget-edit {
   display: flex;
   flex-direction: column;
