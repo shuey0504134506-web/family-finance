@@ -1,3 +1,5 @@
+import { signOut, type User } from 'firebase/auth';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { isSharedDevice } from '../services/devicePrivacy';
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, signInWithPopup, reauthenticateWithPopup, browserPopupRedirectResolver, browserLocalPersistence, browserSessionPersistence, getIdToken, indexedDBLocalPersistence, initializeAuth, reload, sendEmailVerification } from 'firebase/auth';
@@ -99,4 +101,9 @@ export async function verifyGoogle(uid:string){
   provider.setCustomParameters({prompt:'select_account'});
   const result=await reauthenticateWithPopup(user,provider,browserPopupRedirectResolver);
   if(result.user.uid!==uid||auth.currentUser!==user)throw Error('auth/user-mismatch');
+}
+
+export async function deleteCloudAccount(user: User) {
+  await httpsCallable(getFunctions(app,'europe-west1'),'deleteOwnAccount',{timeout:310000})({uid:user.uid});
+  if(auth.currentUser?.uid===user.uid)await signOut(auth);
 }

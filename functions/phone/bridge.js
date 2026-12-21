@@ -1,5 +1,6 @@
 'use strict';
 const {onCall,onRequest,HttpsError}=require('firebase-functions/v2/https');
+const {getAuth}=require('firebase-admin/auth');
 const {getFirestore}=require('firebase-admin/firestore');
 const {randomInt,randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
 const {linesOf,linkedState,seal,display}=require('./lines');
@@ -35,6 +36,7 @@ const digits=x=>typeof x==='string'&&/^0[2-9]\d{7,8}$/.test(x);
 const catOK=c=>c?.scope==='household'&&c.active===true&&['income','expense'].includes(c.type);
 const random=()=>randomBytes(16).toString('hex');
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date());
+const {requirePhoneIdentity,checkBusinessSession}=require('./authorization');
 module.exports=function install({secrets=[],transcribe,region,draftActions}){
   const opts={region,maxInstances:2,minInstances:0,concurrency:8,timeoutSeconds:60};
   async function config(){
@@ -48,6 +50,8 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
     const a=await get('approvals/'+uid);
     if(!a||(a.status!=='approved'&&!(a.status==='pending'&&(await get('config/approval'))?.required!==true))||
        (a.payment&&!(a.payment.dueAt>Date.now())))fail();
+    // Older clients can remove Auth without removing approvals.
+    await requirePhoneIdentity(getAuth(),uid);
     if(!ai)return;
     const grant=await get('aiAccess/'+uid);
     if(grant?.actionsEnabled!==true)fail();
@@ -91,8 +95,15 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       // A direct invitation is indexed by the caller hash. An expired slot
       // may already belong to another user; never delete its replacement.
       const pendingRef=old?.pending?db.doc('phoneCodes/'+old.pending):null;
-      let ownsPending=!!pendingRef;
-      if(pendingRef&&old.directId){
+      const ownedLinks=new Set();
+      if(b.cancel===true||b.consent===true){
+        for(const line of stored){
+          const link=(await t.get(db.doc('phoneLinks/'+line.number))).data();
+          if(link?.uid===uid&&link.epoch===old.epoch)ownedLinks.add(line.number);
+        }
+      }
+      let ownsPending=false;
+      if(pendingRef){
         const invite=(await t.get(pendingRef)).data();
         ownsPending=invite?.uid===uid&&invite.directId===old.directId;
       }
@@ -100,7 +111,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         // Old clients can only see the primary number. Never remove hidden siblings.
         const target=b.lineId===undefined?stored[0]:stored.find(line=>display(line,uid,hash).id===b.lineId);
         if(b.lineId!==undefined&&!target)fail();
-        if(target)t.delete(db.doc('phoneLinks/'+target.number));
+        if(target&&ownedLinks.has(target.number))t.delete(db.doc('phoneLinks/'+target.number));
         if(ownsPending)t.delete(pendingRef);
         const keep=stored.filter(line=>line!==target);
         if(keep.length)t.set(owner,linkedState(keep,old.epoch,old.defaults||{}));
@@ -184,7 +195,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
       if(b.status)return info;
       if(b.consent!==true)fail();
       if(lines.length&&b.additional!==true)return info;
-      if(old?.epoch!==epoch)for(const line of stored)t.delete(db.doc('phoneLinks/'+line.number));
+      if(old?.epoch!==epoch)for(const line of stored)if(ownedLinks.has(line.number))t.delete(db.doc('phoneLinks/'+line.number));
       if(old?.issued>Date.now()-10000)throw new HttpsError('resource-exhausted','Please wait');
       const until=Date.now()+300000;
       if(direct){
@@ -218,6 +229,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(!s||s.phone!==number||s.call!==call||s.until<=Date.now()||s.dry!==dry)fail();
         const link=(await t.get(linkRef)).data();
         if(link?.uid!==s.uid||link.version!==s.version||link.epoch!==await access(t,db,s.uid))fail();
+        checkBusinessSession(link,s);
         return true;
       }
       const outcome=await db.runTransaction(async t=>{
@@ -285,10 +297,10 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         if(s.phase==='closed')return end('השיחה הסתיימה');
         await verify(t,s);
         if(s.phase.startsWith('guided')){
-          if(!Object.hasOwn(b,s.key))return s.prompt;
+          const replay=!Object.hasOwn(b,s.key);
           let job;
-          let prompt=guided.guidedStep(s,b,random,today());
-          if(s.businesses&&(prompt.save||prompt.account||prompt.categories||prompt.list||s.phase==='guidedSpaces'||s.phase==='guidedMain')){
+          let prompt=replay?s.prompt:guided.guidedStep(s,b,random,today());
+          if(s.businesses){
             const current=await businesses(t,db,s.uid);
             if(current.length!==s.businesses.length||current.some((item,i)=>{
               const previous=s.businesses[i];
@@ -298,6 +310,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
               return end('רשימת העסקים השתנתה אנא חייגו מחדש');
             }
           }
+          if(replay)return prompt;
           if(prompt.categories)prompt=await guided.categoryPrompt(t,db,s,dry);
           else if(prompt.save){
             if(!dry){

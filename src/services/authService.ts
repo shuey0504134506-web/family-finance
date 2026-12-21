@@ -43,8 +43,14 @@ export async function loginWithEmail(email: string, password: string): Promise<s
   return credential.user.uid;
 }
 
+function appSessionChanged() {
+  return Object.assign(new Error('Account changed'), {code:'auth/user-mismatch'});
+}
+
 export async function logout(): Promise<void> {
-  if (isSharedDevice()) {
+  const shared = isSharedDevice();
+  const leaving = auth.currentUser;
+  if (shared) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -53,11 +59,21 @@ export async function logout(): Promise<void> {
           timer = setTimeout(() => reject(Object.assign(new Error('Pending writes'), { code: 'app/backup-incomplete' })), 8_000);
         }),
       ]);
+    } catch (error) {
+      if (auth.currentUser !== leaving) throw appSessionChanged();
+      const warning = getLang() === 'en'
+        ? 'Some changes may not have synced. Signing out now will discard unsynced changes on this shared device. Sign out anyway?'
+        : 'ייתכן שחלק מהשינויים טרם סונכרנו. יציאה עכשיו תמחק מהמכשיר המשותף שינויים שלא סונכרנו. לצאת בכל זאת?';
+      if (!window.confirm(warning)) throw error;
     } finally { clearTimeout(timer); }
+    if (auth.currentUser !== leaving) throw appSessionChanged();
   }
   clearRecoverySession();
   await signOut(auth);
+  if (shared && auth.currentUser) throw appSessionChanged();
   clearPrivateSession();
+  // Destroy the in-memory Firestore cache and pending callbacks before another login.
+  if (shared) window.location.reload();
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {

@@ -4,7 +4,7 @@
  */
 import { initializeApp, type FirebaseApp } from 'firebase-real/app';
 import {
-  createUserWithEmailAndPassword, deleteUser, EmailAuthProvider, getAuth, reauthenticateWithCredential, sendPasswordResetEmail,
+  createUserWithEmailAndPassword, EmailAuthProvider, getAuth, reauthenticateWithCredential, sendPasswordResetEmail,
   signInWithEmailAndPassword, signOut, updatePassword, updateProfile, verifyBeforeUpdateEmail, reload, getIdToken, sendEmailVerification, type Auth,
 } from 'firebase-real/auth';
 import { collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, query, setDoc, where, type Firestore } from 'firebase-real/firestore';
@@ -24,7 +24,7 @@ export interface CloudAuth {
   changePassword(newPassword: string): Promise<void>;
   resetEmail(email: string): Promise<void>;
   changeEmail(newEmail: string): Promise<void>;
-  deleteAccount(): Promise<void>;
+  deleteAccount(uid: string): Promise<void>;
   verifyEmail(uid: string, send: boolean): Promise<'verified' | 'sent' | 'pending'>;
   call(name: string, data: unknown): Promise<unknown>;
   store(): Cloud;
@@ -98,7 +98,10 @@ export function createFirebaseCloud(): CloudAuth {
     changePassword: (p) => updatePassword(user(), p),
     resetEmail: (e) => { const { auth } = init(); auth.languageCode = getLang(); return sendPasswordResetEmail(auth, e.trim()); },
     changeEmail: (e) => { init().auth.languageCode = getLang(); return verifyBeforeUpdateEmail(user(), e); },
-    deleteAccount: () => deleteUser(user()),
+    async deleteAccount(uid) {
+      if (user().uid !== uid) throw new Error('auth/user-changed');
+      await httpsCallable(getFunctions(init().app,'europe-west1'),'deleteOwnAccount',{timeout:310000})({uid});
+    },
     async verifyEmail(uid, send) {
       const u = user();
       if (u.uid !== uid) throw new Error('auth/user-changed');

@@ -2,7 +2,7 @@ import type { Content, Poll } from '../../functions/notice-content.mjs';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { collection, limit, orderBy, query, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
-import { app, db } from '../firebase/config';
+import { app, auth, db } from '../firebase/config';
 export { setApprovalRequired, subscribeApprovalRequired } from './approvalService';
 
 export async function loadAiUsage(uid:string){
@@ -187,7 +187,7 @@ export async function loadAdminLog(): Promise<AdminLogEntry[]> {
 }
 
 export function voteNotice(id:string, choice:number) {
-  return httpsCallable<unknown,{choice:number}>(functions(),'voteNotice')({id,choice});
+  return httpsCallable<unknown,{choice:number}>(functions(),'voteNotice')({id,choice,recipientUid:auth.currentUser?.uid ?? null});
 }
 export type PollResult = Poll & {id:string; counts:number[]; createdAt:number; title:string};
 export function loadPolls() {

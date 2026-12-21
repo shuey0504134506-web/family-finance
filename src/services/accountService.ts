@@ -9,7 +9,6 @@ import {
 } from 'firebase/auth';
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -19,9 +18,8 @@ import {
   runTransaction,
   waitForPendingWrites,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
-import { auth, db, googleOnly, verifyGoogle } from '../firebase/config';
+import { deleteCloudAccount, auth, db, googleOnly, verifyGoogle } from '../firebase/config';
 import { getLang } from '../i18n/lang';
 import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/export';
 import type { RestorePlan } from '../domain/restore';
@@ -219,7 +217,7 @@ async function waitForBackupSync(): Promise<void> {
   }
 }
 
-const BATCH_SIZE = 400;
+
 
 // ---------- שחזור מקובץ גיבוי ----------
 
@@ -293,30 +291,6 @@ export async function applyRestore(uid: string, plan: RestorePlan, replaceSettin
 
 // ---------- מחיקת חשבון ----------
 
-const USER_COLLECTIONS = [
-  'businessTransactions',
-  'householdTransactions',
-  'businesses',
-  'categories',
-  'categoryMerges',
-  'debts',
-  'standingOrders',
-  'attachments',
-  'budgets',
-  'tasks',
-  'shoppingItems',
-  'settings',
-  'backupSecrets',
-  'businessProfile',
-  'householdProfile',
-] as const;
-
-
-/**
- * מוחק את כל נתוני המשתמש ואת החשבון עצמו, ללא אפשרות שחזור.
- * דורש חיבור לאינטרנט וסיסמה. סדר הפעולות: אימות מחדש, מחיקת נתונים, מחיקת פרופיל, מחיקת
- * ההתחברות. אם נכשל באמצע אפשר להריץ שוב: מחיקה חוזרת של מה שכבר נמחק אינה גורמת נזק.
- */
 export async function deleteAccountAndData(user: User, password: string): Promise<void> {
   if (isLocalAccount(user)) {
     await reauthenticate(user, password);
@@ -328,24 +302,7 @@ export async function deleteAccountAndData(user: User, password: string): Promis
   requireOnline();
   await reauthenticate(user, password);
 
-  const uid = user.uid;
-  for (const name of USER_COLLECTIONS) {
-    let snapshot;
-    try {
-      snapshot = await getDocsFromServer(collection(db, 'users', uid, name));
-    } catch (e) {
-      // אוסף שכללי השרת עוד לא מכירים (הוראות קבע) אינו חוסם את מחיקת החשבון.
-      if (name === 'standingOrders' && isPermissionDenied(e)) continue;
-      throw e;
-    }
-    for (let i = 0; i < snapshot.docs.length; i += BATCH_SIZE) {
-      const batch = writeBatch(db);
-      snapshot.docs.slice(i, i + BATCH_SIZE).forEach((d) => batch.delete(d.ref));
-      await batch.commit();
-    }
-  }
-  await deleteDoc(doc(db, 'users', uid));
-  if(auth.currentUser?.uid!==uid)throw appError('auth/user-mismatch');
-  await deleteUser(auth.currentUser);
+  if(auth.currentUser?.uid!==user.uid)throw appError('auth/user-mismatch');
+  await deleteCloudAccount(user);
   forgetDeviceUser();
 }
