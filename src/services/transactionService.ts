@@ -1,6 +1,6 @@
 import {
   collection,
-  deleteDoc,
+  writeBatch,
   doc,
   getDoc,
   getDocs,
@@ -158,10 +158,13 @@ export function saveTransaction(uid: string, scope: Scope, transaction: Transact
   return setDoc(doc(transactionsCollection(uid, scope), transaction.id), transaction);
 }
 
-export function deleteTransaction(uid: string, scope: Scope, id: string): Promise<void> {
+export function deleteTransaction(uid: string, scope: Scope, id: string, check=false): Promise<void> {
   // התמונות המצורפות נמחקות יחד עם הפעולה. כישלון בהן לא מונע את מחיקת הפעולה.
   deleteAttachments(uid, id).catch(() => undefined);
-  return deleteDoc(doc(transactionsCollection(uid, scope), id));
+  const batch=writeBatch(db);
+  batch.delete(doc(transactionsCollection(uid, scope),id));
+  if(check)batch.delete(doc(db,'users',uid,'settings','cheque_'+id));
+  return batch.commit();
 }
 
 /** פעולה בודדת לעריכה. עובד גם בלי חיבור, מתוך המטמון המקומי. */

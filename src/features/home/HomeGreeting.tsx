@@ -1,3 +1,4 @@
+import {ProfileButton} from '../../components/ProfileButton';
 /** ברכה לפי שעות היום, בלי אייקון. */
 export function HomeGreeting({ firstName }: { firstName: string }) {
   const hour = new Date().getHours();
@@ -12,6 +13,7 @@ export function HomeGreeting({ firstName }: { firstName: string }) {
         {night && <span>לילה טוב</span>}
         {name ? `, ${name}` : ""}
       </span>
+      <span className="mobile-profile"><ProfileButton /></span>
     </div>
   );
 }

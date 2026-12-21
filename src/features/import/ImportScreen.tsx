@@ -1,3 +1,4 @@
+import {CategoryBubbles} from '../../components/CategoryBubbles';
 import {ChequeDialog} from "../transactions/ChequeDialog";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { suppressLock } from '../../services/lockSuppress';
@@ -51,7 +52,7 @@ export function ImportScreen() {
   const space = useSpace();
   const { nameOf } = useSpaces();
   const { reportFailure } = useSyncNotice();
-  const { categories: allCategories } = useCategories(user.uid);
+  const { categories: allCategories } = useCategories(user.uid,space);
   const custom = useCustomMethods(user.uid);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -366,13 +367,10 @@ export function ImportScreen() {
                 const missing = planned.filter((p) => p.row.type === type && !choiceOf(p).categoryId).length;
                 if (missing === 0) return null;
                 return (
-                  <label key={type} className="imp-col-field">
+                  <div key={type} className="imp-col-field">
                     <span>{`${missing} ${type === 'expense' ? 'הוצאות' : 'הכנסות'} ללא קטגוריה: שיוך כולן ל…`}</span>
-                    <select value="" onChange={(e) => assignMissing(type, e.target.value)}>
-                      <option value="">בחירת קטגוריה</option>
-                      {categories.filter((c) => c.type === type).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </label>
+                    <CategoryBubbles items={categories.filter(c=>c.type===type)} value="" change={id=>assignMissing(type,id)}/>
+                  </div>
                 );
               })}
             </div>
@@ -484,10 +482,7 @@ function ImportRowItem({
           </div>
         ) : null}
         <div className="imp-selects">
-          <select aria-label="קטגוריה" value={choice.categoryId} onChange={(e) => onCategory(e.target.value)} className={choice.categoryId ? '' : 'imp-needs'}>
-            <option value="">בחירת קטגוריה…</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <CategoryBubbles compact clearable items={categories} value={choice.categoryId} change={onCategory}/>
           <select aria-label="אמצעי תשלום" value={choice.paymentKey} onChange={(e) => onPayment(e.target.value)}>
             {methods.map((m) => <option key={choiceKey(m)} value={choiceKey(m)}>{choiceText(m)}</option>)}
           </select>

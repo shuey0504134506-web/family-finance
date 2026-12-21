@@ -25,7 +25,7 @@ import {
 import { useReadyAuth } from "../auth/AuthContext";
 import { useMonth } from "../month/MonthContext";
 import { useSettings } from "../settings/SettingsContext";
-import { useSpace } from "../spaces/SpaceRoute";
+import { CurrentSpaceContext, useSpace } from "../spaces/SpaceRoute";
 import { useSpaces } from "../spaces/SpacesContext";
 import { useTransactionsUpTo } from "../../hooks/useTransactionsUpTo";
 import { useCompactToFit } from "./useCompactToFit";
@@ -67,12 +67,12 @@ function avatarStyle(name: string): { background: string; color: string } {
   return { background, color };
 }
 
-export function HomeScreen() {
+export function HomeScreen({preview=false}:{preview?:boolean}={}) {
   const navigate = useNavigate();
   // חזרה למסך הבית ממסך שגלל למטה (למשל סקירת AI) מתחילה מראש העמוד ולא מהאמצע
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
+    if(!preview)window.scrollTo(0, 0);
+  }, [preview]);
   const { user, profile } = useReadyAuth();
   const settings = useSettings();
   const month = useMonth();
@@ -265,15 +265,7 @@ export function HomeScreen() {
 
   const next = neighborSpace(spaces, space.key, 1);
   const previous = neighborSpace(spaces, space.key, -1);
-  const swipe = useSwipe(
-    // החלקה ימינה: חושפת את מה שמשמאל (המרחב הבא ברשימה, בסוף משק הבית). שמאלה: הקודם.
-    () => {
-      if (next) navigate(`/${next.key}`, { replace: true });
-    },
-    () => {
-      if (previous) navigate(`/${previous.key}`, { replace: true });
-    },
-  );
+  const swipe=useSwipe(space.key,next,previous,target=>navigate('/'+target.key,{replace:true}));
 
   const active = isBusiness ? business : household;
   // Only the current month's required data blocks its totals. Independent
@@ -293,7 +285,7 @@ export function HomeScreen() {
   const businessLossLabel = manyBusinesses ? "הפסד מהעסקים" : "הפסד מהעסק";
 
   return (
-    <div className={`app-shell has-hero home-clean scope-${scope}`} {...swipe}>
+    <><div className={`app-shell has-hero home-clean scope-${scope}`} {...(preview?{}:swipe.handlers)}>
       <AppHeader />
 
       <main className="content" aria-busy={loading}>
@@ -530,5 +522,8 @@ export function HomeScreen() {
 
       {spaces.length > 1 && <ScopeTabs active={space} />}
     </div>
+    {!preview&&swipe.preview&&<div className="space-preview" aria-hidden="true" ref={node=>node?.setAttribute('inert','')}>
+      <CurrentSpaceContext.Provider value={swipe.preview}><HomeScreen preview/></CurrentSpaceContext.Provider>
+    </div>}</>
   );
 }

@@ -1,5 +1,3 @@
-import {useCheques} from "../../services/cheques";
-import {chequeRows} from "./FutureScreen";
 import { useMemo } from 'react';
 import { Amount } from '../../components/Amount';
 import { forecastCashFlow, forecastTotals, type ForecastEntry } from '../../domain/cashForecast';
@@ -44,7 +42,8 @@ function ForecastDetails({ heading, entries }: { heading: string; entries: Forec
   );
 }
 
-export function FutureTransactionsCard({ uid, space, records, today, loading, error }: {
+export function FutureTransactionsCard({ uid, space, records, today, loading, error, expanded=false }: {
+  expanded?:boolean;
   uid: string;
   space: Space;
   records: readonly Transaction[];
@@ -53,21 +52,18 @@ export function FutureTransactionsCard({ uid, space, records, today, loading, er
   error: boolean;
 }) {
   const standing = useStandingOrders(uid);
-  const forecast = useMemo(() => forecastCashFlow(
+  const entries = useMemo(() => forecastCashFlow(
     space.scope === 'business' ? records.filter(t => businessIdOf(t) === space.businessId) : records,
     standing.orders.filter(order => inSpace(order, space)),
     today,
   ), [records, space, standing.orders, today]);
-  const cheques=useCheques(uid);
-  const upcoming=chequeRows(cheques?.rows??[],space).filter(c=>c.date!.startsWith(today.slice(0,7))&&!records.some(t=>t.id===c.id));
-  const entries=[...forecast,...upcoming].sort((a,b)=>(a.date??"z").localeCompare(b.date??"z"));
   const totals = forecastTotals(entries);
   if (totals.size === 0) totals.set(getCurrency(), { income: 0, expense: 0 });
   if (loading || standing.loading) return <section className="card future-card" role="status">טוען תנועות עתידיות…</section>;
   if (error || standing.error) return <section className="card future-card" role="status">לא הצלחנו לחשב תנועות עתידיות כרגע.</section>;
 
   return (
-    <details className="card future-card">
+    <details className="card future-card" open={expanded}>
       <summary>
         <h2 className="recent-title">תנועות עתידיות החודש</h2>
         {[...totals].map(([currency, amounts]) => (

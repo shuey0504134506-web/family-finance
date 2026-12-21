@@ -46,7 +46,12 @@ async function processJob({db,job,authorize,speech}){
     const allowed=canTranscribe&&await authorize(t,job);
     const data={...draft,counterparty:heard.counterparty||'',title:heard.title||''};
     let category=null;
-    if(allowed&&heard.category){
+    if(allowed&&draft.categoryId){
+      const cat=(await t.get(db.doc(base+'categories/'+draft.categoryId))).data();
+      if(cat?.active===true&&cat.type===data.kind&&matchesCategory(cat,draft.businessId))
+        category={...cat,id:draft.categoryId};
+      else data.categoryId='';
+    }else if(allowed&&heard.category){
       const snap=await t.get(db.collection(base+'categories'));
       category=categoryFor(heard.category,snap.docs.map(d=>({...d.data(),id:d.id})),data.kind,draft.businessId);
       data.categoryId=category?.id||'';

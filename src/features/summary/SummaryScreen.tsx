@@ -110,7 +110,7 @@ export function SummaryScreen() {
     <div className={`app-shell scope-${scope}`}>
       <ScreenHeader title={`סיכומים והשוואות · ${spaceLabel(space)}`} />
       <main className="content" aria-busy={loading}>
-        <MonthSwitcher label={periodLabel} stepMonths={period === 'month' ? 1 : 12} unit={period === 'month' ? 'חודש' : 'שנה'} />
+        <MonthSwitcher label={periodLabel} stepMonths={period === 'month' ? 1 : 12} />
 
         <div className="segmented" role="group" aria-label="תקופה">
           {(

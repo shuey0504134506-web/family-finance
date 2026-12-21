@@ -1,3 +1,5 @@
+import {businessSpace,HOUSEHOLD_SPACE} from '../../domain/spaces';
+import {CategoryBubbles} from '../../components/CategoryBubbles';
 import {phoneDefaults} from '../../services/phoneDefaults';
 import {useCategories} from '../../hooks/useCategories';
 import {useEffect, useState} from 'react';
@@ -23,12 +25,9 @@ export function PhoneAccess(){
   return allowed?<PhoneSettings key={user.uid} uid={user.uid}/>:<p role="status">הקו זמין בחשבון מקוון בלבד.</p>;
 }
 function CategoryField({categories,value,change,income,businessId}:{businessId?:string;income:boolean;categories:Category[];value:string;change:(v:string)=>void}){
-  return <label>קטגוריה
-    <select className="input" required value={value} onChange={e=>change(e.target.value)}>
-      <option value="">בחירת קטגוריה</option>
-      {categories.filter(c=>c.type===(income?'income':'expense')&&c.active&&(businessId?c.scope==='business'&&(c.businessId||'main')===businessId:c.scope==='household')).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
-    </select>
-  </label>;
+  return <div className="field"><span>קטגוריה</span>
+    <CategoryBubbles value={value} change={change} items={categories.filter(c=>c.type===(income?'income':'expense')&&c.active&&(businessId?c.scope==='business'&&(c.businessId||'main')===businessId:c.scope==='household'))}/>
+  </div>;
 }
 export function PhoneExpense({uid}:{uid:string}) {
   const [ticket,setTicket]=useState<Ticket|null>(null);
@@ -145,7 +144,7 @@ export function PhoneExpense({uid}:{uid:string}) {
     {ticket&&<button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void request('refresh')}>בדיקת השיוך</button>}
     {ticket?.guided!==false?<ol style={{paddingInlineStart:'1.3em'}}>
       <li>לאחר החיבור אפשר לחייג ממספר גלוי ולבחור פעולה מיד.</li>
-      <li>הקישו 1 להוספת פעולה ובחרו את הסוג. הזינו סכום במקשים והקליטו את הפרטים לפי ההנחיות. סיימו כל הקלטה בסולמית.</li>
+      <li>להוספה הקישו 1. הזינו את הסכום, הקליטו את השם וסיימו בסולמית. להכנסה או להוצאה בחרו קטגוריה בהקשה לפי הרשימה שתושמע.</li>
       <li>{ticket?.transcription===false?'הקישו 1 לאישור. פתחו את ההתראות באפליקציה כדי להאזין להקלטה ולהשלים פרטים חסרים.':'הקישו 1 לאישור. אפשר לנתק מיד. הפעולה תישמר אוטומטית אחרי התמלול. אם חסר פרט או שהזיהוי אינו ברור, תקבלו הודעה להשלמה עם ההקלטות.'}</li>
       {ticket?.lines?.some(line=>line.businessAccess)&&<li>בתפריט הבחירה הקישו 1 למשק הבית או בחרו עסק לפי שמו. בתפריטים הקישו 0 להחלפת חשבון. היתרה המשולבת כוללת את משק הבית ואת העסקים שנכללים בסיכום.</li>}
       <li>הקישו 2 ליתרת החודש בחשבון שנבחר, 3 להוצאות אחרונות או 4 להכנסות אחרונות.</li>
@@ -169,7 +168,7 @@ const recordingButtons={
 type RecordingField=keyof typeof recordingLabels;
 export type PhoneDraft={businessId?:string;businessName?:string;recordings?:Partial<Record<RecordingField,string>>;kind?:string;title?:string;direction?:string;amountText:string;counterparty:string;categoryId:string;payment:string;date:string};
 export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:PhoneDraft}){
-  const {categories}=useCategories(uid);
+  const {categories}=useCategories(uid,draft.businessId?businessSpace(draft.businessId):HOUSEHOLD_SPACE);
   const [data,set]=useState({kind:'expense',title:'',direction:'',...draft});
   const goods=data.kind==='goods';
   const list=data.kind==='task'||data.kind==='shopping';
@@ -202,6 +201,7 @@ export function PhoneCorrection({uid,id,draft}:{uid:string;id:string;draft:Phone
     wait(true);report(false);
     try{
       const {kind,title,direction,amountText,counterparty,categoryId,payment}=data;
+      if(!remove&&!list&&!goods&&kind!=="debt"&&!categoryId)throw Error();
       await call(uid,{kind,title,direction,amountText:amountText.replace(',','.'),counterparty,
         categoryId,payment,resolve:id,discard:remove});
     }

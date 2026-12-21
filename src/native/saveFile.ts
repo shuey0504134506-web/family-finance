@@ -24,19 +24,19 @@ const isCancel = (error: unknown): boolean => {
  * - בדפדפן במחשב: הורדה רגילה.
  * אם חלון השיתוף לא זמין, נופלים לשמירה בתיקיית המסמכים (באפליקציה) או להורדה רגילה.
  */
-export async function saveFile(filename: string, content: string, mime: string): Promise<SaveOutcome> {
+export async function saveFile(filename: string, content: string, mime: string, base64 = false): Promise<SaveOutcome> {
   suppressLock();
   const name = safeFileName(filename);
 
   if (Capacitor.isNativePlatform()) {
     // באנדרואיד הקובץ נשמר ישר לתיקיית ההורדות, בלי חלון שיתוף
-    if (await saveToDownloads(name, content, mime)) return 'saved-downloads';
+    if (await (base64 ? saveToDownloads(name, content, mime, true) : saveToDownloads(name, content, mime))) return 'saved-downloads';
     const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
     const written = await Filesystem.writeFile({
       path: name,
       data: content,
       directory: Directory.Cache,
-      encoding: Encoding.UTF8,
+      encoding: base64 ? undefined : Encoding.UTF8,
     });
     try {
       const { Share } = await import('@capacitor/share');
@@ -44,12 +44,12 @@ export async function saveFile(filename: string, content: string, mime: string):
       return 'shared';
     } catch (error) {
       if (isCancel(error)) return 'cancelled';
-      await Filesystem.writeFile({ path: name, data: content, directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true });
+      await Filesystem.writeFile({ path: name, data: content, directory: Directory.Documents, encoding: base64 ? undefined : Encoding.UTF8, recursive: true });
       return 'saved-documents';
     }
   }
 
-  const blob = new Blob([content], { type: mime });
+  const blob = new Blob([base64 ? Uint8Array.from(atob(content),c=>c.charCodeAt(0)) : content], { type: mime });
   return saveBrowserBlob(blob, name);
 }
 

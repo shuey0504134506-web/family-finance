@@ -51,7 +51,7 @@ function BudgetContent({ space }: { space: Space }) {
   const { user } = useReadyAuth();
   const month = useMonth();
   const { reportFailure } = useSyncNotice();
-  const { categories } = useCategories(user.uid);
+  const { categories } = useCategories(user.uid,space);
   const { budgets, loading: budgetsLoading, error: budgetsError } = useBudgets(user.uid);
   const [mode, setMode] = useState<Mode>('monthly');
   const [editing, setEditing] = useState<string | null>(null);
@@ -127,7 +127,7 @@ function BudgetContent({ space }: { space: Space }) {
     });
 
   const rows = useMemo(() => {
-    const own = categories.filter((c) => inSpace(c, space));
+    const own = categories.filter((c) => inSpace(c, space) && (c.active || view.byCategory.has(c.id)));
     // הוצאות בקטגוריה שנמחקה: מופיעות כשורה בשם שנשמר בפעולה, כדי שהסכום לא ייעלם מהמסך
     const known = new Set(own.map((c) => c.id));
     const orphans: Category[] = [];
@@ -146,7 +146,9 @@ function BudgetContent({ space }: { space: Space }) {
         updatedAt: 0,
       });
     }
-    return buildBudgetRowsFromMap([...own, ...orphans], view.byCategory, expenseByCategory);
+    const ordered=[...own,...orphans];
+    const order=new Map(ordered.map((c,i)=>[c.id,i]));
+    return buildBudgetRowsFromMap(ordered,view.byCategory,expenseByCategory).sort((a,b)=>order.get(a.categoryId)!-order.get(b.categoryId)!);
   }, [categories, space, scope, periodItems, view.byCategory, expenseByCategory]);
   const categoriesUsed = useMemo(() => {
     let used = 0;
@@ -221,7 +223,7 @@ function BudgetContent({ space }: { space: Space }) {
     <div className={`app-shell scope-${scope}`}>
       <ScreenHeader title={`תקציב · ${nameOf(space)}`} />
       <main className="content budget-content" aria-busy={loading}>
-        <MonthSwitcher label={periodLabel} stepMonths={monthly ? 1 : 12} unit={monthly ? 'חודש' : 'שנה'} />
+        <MonthSwitcher label={periodLabel} stepMonths={monthly ? 1 : 12} />
         <div className="segmented" role="group" aria-label="סוג תקציב">
           {(
             [
@@ -250,6 +252,7 @@ function BudgetContent({ space }: { space: Space }) {
           ) : (
             <p><strong>תקציב שנתי</strong> הניצול כולל את כל הוצאות השנה שנבחרה. בשנה הנוכחית מוצג גם מספר החודשים שנותרו.</p>
           )}
+          <Link to="/settings?s=manage&panel=formulas">הגדרות חישוב השנה</Link>
           <p><strong>פעולות במטבע אחר</strong> נכללות בתקציב לאחר המרה למטבע הראשי לפי שער יום הפעולה.</p>
         </div>
 

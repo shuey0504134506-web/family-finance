@@ -8,6 +8,7 @@ import { parseSpaceKey } from '../../domain/spaces';
 import { paymentLabelOf } from '../../domain/payment';
 import type { TransactionRecord } from '../../domain/types';
 import { trackSyncConfirmation } from '../../domain/syncConfirmation';
+import { useCheques } from '../../services/cheques';
 import { deleteTransaction } from '../../services/transactionService';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useSettings } from '../settings/SettingsContext';
@@ -39,6 +40,8 @@ export function TransactionList({
   const navigate = useNavigate();
   const { user } = useReadyAuth();
   const settings = useSettings();
+  const checks = useCheques(user.uid);
+  const pending = new Map(checks?.rows.filter(c=>c.kind==='postedCheque'&&c.scope===parseSpaceKey(spaceKey)?.scope).map(c=>[c.transaction.id,c.transaction.date]));
   const { reportFailure } = useSyncNotice();
   const scope = parseSpaceKey(spaceKey)?.scope ?? 'household';
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -80,7 +83,7 @@ export function TransactionList({
 
   const onDelete = (id: string) => {
     setConfirmingId(null);
-    deleteTransaction(user.uid, scope, id).catch(() =>
+    deleteTransaction(user.uid, scope, id, items.some(t=>t.id===id&&t.paymentMethod==='check')).catch(() =>
       reportFailure('לא הצלחנו לסנכרן את המחיקה. הפעולה עשויה להופיע שוב.'),
     );
   };
@@ -120,6 +123,7 @@ export function TransactionList({
               </span>
               <Amount agorot={item.amountAgorot} currency={currencyOf(item)} className={isIncome ? 'tone-income' : 'tone-expense'} />
             </div>
+            {pending.has(item.id)&&<button className="link-btn" onClick={()=>navigate('/'+spaceKey+'/future?checks=1')}>ממתין לפירעון · {fullDate(pending.get(item.id)!)}</button>}
             {item.mainAgorot !== undefined ? (
               <div className="txc-note txc-converted">
                 {conversionNote(item, isIncome, settings.currencyChangedAt)}{' '}

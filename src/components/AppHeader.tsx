@@ -43,7 +43,7 @@ export function AppHeader() {
     <header className="app-header">
       <div className="header-row">
         <div className="header-side header-side-start">
-          <ProfileButton key={spaceKey}/>
+          <span className="header-profile"><ProfileButton key={spaceKey}/></span>
           <button
             type="button"
             className="icon-btn"

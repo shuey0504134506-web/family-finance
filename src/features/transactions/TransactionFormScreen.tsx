@@ -1,10 +1,11 @@
+import {useMode,useCheques,queueCheque} from '../../services/cheques';
 import {cheque} from "../../domain/cheque";
 import {ChequeDialog} from "./ChequeDialog";
 import {doc as checkDoc,writeBatch} from "firebase/firestore";
 import {db as checkDb} from "../../firebase/config";
 import {applyCategoryChange} from '../../services/categoryManagement';
 import {isLocalAccount} from '../../services/localAccount';
-import { privateStorage } from '../../services/devicePrivacy';
+
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
 import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
@@ -171,7 +172,7 @@ function TransactionForm({
   const month = useMonth();
   const scope = space.scope;
   const { reportFailure } = useSyncNotice();
-  const { categories, loading: categoriesLoading } = useCategories(user.uid);
+  const { categories, loading: categoriesLoading } = useCategories(user.uid,space);
   const canUseAi=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
   const [aiOpen,setAiOpen]=useState(false);
   const wide=useContext(WideLayoutContext);
@@ -268,19 +269,6 @@ function TransactionForm({
     return [...base, ...orphan, ...added.filter((c) => !known.has(c.id) && !orphan.some((o) => o.id === c.id))];
   }, [categories, space, draft.type, existing, added]);
 
-  // הקטגוריה האחרונה שבה השתמשו בסוג הזה מופיעה ראשונה (בלי לבחור אותה מראש)
-  const lastKey = `ff.lastCategory.v1.${space.key}.${draft.type}`;
-  const orderedOptions = useMemo(() => {
-    let last: string | null = null;
-    try {
-      last = privateStorage.getItem(lastKey);
-    } catch {
-      last = null;
-    }
-    const first = options.find((c) => c.id === last);
-    return first ? [first, ...options.filter((c) => c.id !== first.id)] : options;
-  }, [options, lastKey]);
-
   const [managing, setManaging] = useState<string | null>(null);
   const managed = managing ? categories.find((c) => c.id === managing) : undefined;
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
@@ -327,6 +315,8 @@ function TransactionForm({
     else navigate(`/${space.key}`, { replace: true });
   };
 
+  const mode=useMode(user.uid);
+  const checks=useCheques(user.uid);
   const [chequeDate,ask]=useState('');
   const onSubmit = async (event?: FormEvent, due?:string) => {
     event?.preventDefault();
@@ -341,7 +331,12 @@ function TransactionForm({
     if (!category) return;
     const pending=draft.paymentMethod==='check'&&existing?.paymentMethod!=='check';
     if(pending&&!due){ask(draft.date||todayIso());return;}
-    if (!await manualRate.ensure(due??draft.date,draft.currency,getCurrency())) return;
+    const editingCheck=existing?.paymentMethod==='check';
+    const tracked=checks?.rows.find(c=>c.scope===scope&&c.transaction.id===id&&c.kind==='postedCheque');
+    if((pending&&!mode)||(editingCheck&&(!checks||checks.error))){
+      reportFailure('הגדרות הצ׳קים לא נטענו. נסו שוב.');return;
+    }
+    if (!await manualRate.ensure(mode==='immediate'?draft.date:due??draft.date,draft.currency,getCurrency())) return;
     if (submitted.current) return;
 
     const transaction = buildTransaction({ ...draft, standingOrder: !!draft.standingOrder && standingAllowed && !pending }, {
@@ -353,11 +348,6 @@ function TransactionForm({
       standingOrderId: existing?.standingOrderId ?? newOrderId,
     });
 
-    try {
-      privateStorage.setItem(lastKey, category.id);
-    } catch {
-      // אחסון חסום: רק הסדר לא ייזכר
-    }
     submitted.current = true;
     // הוראת קבע חדשה: נוצרת יחד עם הפעולה הראשונה שלה
     const newOrder =
@@ -372,10 +362,13 @@ function TransactionForm({
       );
     }
     const save=()=>{
-      if(!pending||!due)return saveTransaction(user.uid, scope, transaction);
+      if(!tracked&&(!pending||!due))return saveTransaction(user.uid, scope, transaction);
       const batch=writeBatch(checkDb);
-      batch.set(checkDoc(checkDb,'users',user.uid,'settings','cheque_'+id),cheque(scope,transaction,due));
-      if(existing)batch.delete(checkDoc(checkDb,'users',user.uid,scope==='business'?'businessTransactions':'householdTransactions',id));
+      if(tracked&&transaction.paymentMethod!=='check'){
+        batch.delete(checkDoc(checkDb,'users',user.uid,'settings','cheque_'+id));
+        batch.set(checkDoc(checkDb,'users',user.uid,scope==='business'?'businessTransactions':'householdTransactions',id),transaction);
+      }else queueCheque(batch,user.uid,cheque(scope,transaction,tracked?.transaction.date??due!,!!tracked||mode==='immediate'));
+      if(existing&&!tracked&&mode!=='immediate')batch.delete(checkDoc(checkDb,'users',user.uid,scope==='business'?'businessTransactions':'householdTransactions',id));
       return batch.commit();
     };
     save().catch(() =>
@@ -387,7 +380,7 @@ function TransactionForm({
       );
     }
     if (!newOrder) {
-      if(pending)navigate('/'+space.key+'/future',{replace:true});
+      if(pending&&mode!=='immediate')navigate('/'+space.key+'/future?checks=1',{replace:true});
       else leave(transaction.yearMonth);
       return;
     }
@@ -458,7 +451,7 @@ function TransactionForm({
               aria-invalid={errors.category ? true : undefined}
             >
               {categoriesLoading && options.length === 0 && <span className="muted small">טוען…</span>}
-              {orderedOptions.map((c) => (
+              {options.map((c) => (
                 <CategoryChip
                   key={c.id}
                   label={c.name}

@@ -288,7 +288,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
           if(!Object.hasOwn(b,s.key))return s.prompt;
           let job;
           let prompt=guided.guidedStep(s,b,random,today());
-          if(s.businesses&&(prompt.save||prompt.account||prompt.list||s.phase==='guidedSpaces'||s.phase==='guidedMain')){
+          if(s.businesses&&(prompt.save||prompt.account||prompt.categories||prompt.list||s.phase==='guidedSpaces'||s.phase==='guidedMain')){
             const current=await businesses(t,db,s.uid);
             if(current.length!==s.businesses.length||current.some((item,i)=>{
               const previous=s.businesses[i];
@@ -298,7 +298,8 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
               return end('רשימת העסקים השתנתה אנא חייגו מחדש');
             }
           }
-          if(prompt.save){
+          if(prompt.categories)prompt=await guided.categoryPrompt(t,db,s,dry);
+          else if(prompt.save){
             if(!dry){
               job={uid:s.uid,id:s.id,phone:s.phone,version:s.version,epoch:s.epoch,draft:s.draft};
               t.create(db.doc('users/'+s.uid+'/notificationEvents/'+s.id),{

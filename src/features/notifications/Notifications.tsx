@@ -120,7 +120,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const systemItems: Notice[] = notices.filter(n => now - n.date < 60 * DAY).map<Notice>(entry => {
     const n = { ...entry, reminderKey: JSON.stringify([entry.kind, entry.body]) };
     switch (n.kind) {
-      case 'backup': return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage' };
+      case 'backup': return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage&panel=backup' };
       case 'standing': return { ...n, title: 'הוראות קבע' };
       case 'install': return { ...n, title: 'הורדה והתקנה', to: '/settings?s=about' };
       case 'inbox': return { ...n, title: 'הודעה חדשה מחשבון', admin: true, to: '/admin?s=messages' };

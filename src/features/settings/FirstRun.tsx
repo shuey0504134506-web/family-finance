@@ -1,3 +1,4 @@
+import {SetupCategories} from '../categories/CategoryScreen';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {doc,setDoc} from 'firebase/firestore';
 import {db} from '../../firebase/config';
@@ -18,7 +19,7 @@ import {HomeBackgroundControl} from './HomeBackgroundControl';
 import {LockSection} from './LockSection';
 import {useSyncNotice} from '../sync/SyncNotice';
 
-const steps=['רגע לפני שמתחילים','הבית והעסק','תקציב חודשי','מנועי AI','חיבור טלפוני','רקע למסך הבית','נעילת האפליקציה','החשבון שלך מוגדר!'];
+const steps=['רגע לפני שמתחילים','הבית והעסק','תקציב חודשי','בחירת קטגוריות','מנועי AI','חיבור טלפוני','רקע למסך הבית','נעילת האפליקציה','החשבון שלך מוגדר!'];
 export function FirstRun({children,disabled}:{children:ReactNode;disabled:boolean}){
   const {user}=useReadyAuth();
   const {reportFailure}=useSyncNotice();
@@ -86,7 +87,7 @@ function Setup({finish}:{finish:()=>void}){
     finally{wait(false);}
   }
   return <dialog ref={dialog} className="first-run" aria-labelledby="setup-step" onCancel={event=>event.preventDefault()}><section className="stack">
-    {step>0&&step<7&&<><small>הגדרת החשבון · {step} מתוך 6</small><progress value={step} max={6}/></>}
+    {step>0&&step<8&&<><small>הגדרת החשבון · {step} מתוך 7</small><progress value={step} max={7}/></>}
     <h1 id="setup-step" tabIndex={-1} ref={heading}>{steps[step]}</h1>
     {step===0&&<><p>נשמח לעבור איתך על כמה הגדרות שיעזרו לך להתחיל. אפשר לדלג על כל שלב ולחזור אליו אחר כך דרך ההגדרות או מסך התקציב.</p>
     <div className="setup-tip">נתחיל בבית ובעסק, נגדיר תקציב ונכיר את מנועי ה־AI ואת הקו הטלפוני. בסוף נבחר רקע ואופן נעילה.</div></>}
@@ -104,17 +105,18 @@ function Setup({finish}:{finish:()=>void}){
       <p>כמה נרצה להוציא בכל חודש? קובעים מסגרת נפרדת לכל מסך. הסכומים חוזרים מדי חודש ואפשר לשנות אותם או לחלק לקטגוריות במסך התקציב. שדה ריק משאיר את המצב הקיים.</p>
       {spaces.map(s=><label key={s.key}>{s.name} ({currencySymbol()})<input className="input" type="text" inputMode="decimal" disabled={busy||!budgets} value={draft[s.key]??''} placeholder={s.old?String(s.old.amountAgorot/100):'סכום חודשי'} onChange={e=>update({...draft,[s.key]:e.target.value})}/></label>)}
     </>}
-    {step===3&&<><AiEngines onBusy={wait} onDirty={setDirty}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
-    {step===4&&<><p>אפשר לדווח על פעולות בשיחה גם בלי לפתוח את האפליקציה. אם מופיע שדה לחיבור מספר, הזינו את המספר וחייגו ממנו לאישור. אפשר גם להתחבר בקוד חד־פעמי. כל המספרים ידווחו לאותו משק בית.</p>
+    {step===3&&<SetupCategories/>}
+    {step===4&&<><AiEngines onBusy={wait} onDirty={setDirty}/>{!local&&<small>לשמירת המפתחות יש ללחוץ על ״אישור״ לפני המעבר לשלב הבא.</small>}</>}
+    {step===5&&<><p>אפשר לדווח על פעולות בשיחה גם בלי לפתוח את האפליקציה. אם מופיע שדה לחיבור מספר, הזינו את המספר וחייגו ממנו לאישור. אפשר גם להתחבר בקוד חד־פעמי. כל המספרים ידווחו לאותו משק בית.</p>
       {local?<p>הקו זמין בחשבון מקוון בלבד.</p>:<PhoneSettings uid={user.uid}/>}</>}
-    {step===5&&<><p>בחרו מראה נעים למסך הבית. הרקע נשמר במכשיר הזה מיד עם הבחירה.</p><HomeBackgroundControl/></>}
-    {step===6&&<><p>כדי להגן על הנתונים גם כשהמכשיר עובר לידיים אחרות, בחרו איך ומתי לנעול. בחירות שהושלמו נשמרות מיד במכשיר הזה.</p><LockSection/></>}
-    {step===7&&<p>בואו נתחיל! הוסיפו את ההוצאה או ההכנסה הראשונה ובחרו קטגוריה. הסיכום במסך הבית יתעדכן עם כל פעולה. גם את השלבים שדילגתם עליהם אפשר להשלים בהמשך.</p>}
+    {step===6&&<><p>בחרו מראה נעים למסך הבית. הרקע נשמר במכשיר הזה מיד עם הבחירה.</p><HomeBackgroundControl/></>}
+    {step===7&&<><p>כדי להגן על הנתונים גם כשהמכשיר עובר לידיים אחרות, בחרו איך ומתי לנעול. בחירות שהושלמו נשמרות מיד במכשיר הזה.</p><LockSection/></>}
+    {step===8&&<p>בואו נתחיל! הוסיפו את ההוצאה או ההכנסה הראשונה ובחרו קטגוריה. הסיכום במסך הבית יתעדכן עם כל פעולה. גם את השלבים שדילגתם עליהם אפשר להשלים בהמשך.</p>}
     {error&&<p role="alert" className="form-error">{error}</p>}
     <div className="setup-nav">
-      <button type="button" className="btn btn-primary" disabled={busy||dirty} onClick={()=>step===7?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=6?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
-      {step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1){rename('');setSeparate(false);}if(step===2)update({});change(step?step+1:7);}}>{step?'דילוג':'דילוג על הכול'}</button>}
-      {step>0&&step<7&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
+      <button type="button" className="btn btn-primary" disabled={busy||dirty} onClick={()=>step===8?finish():void next()}>{busy?'שומר…':step===0?'מתחילים':step>=7?'אישור':step===1&&name.trim()?'הוספת עסק והמשך':step===2?'שמירה והמשך':'המשך'}</button>
+      {step<8&&<button type="button" className="link-btn" disabled={busy} onClick={()=>{if(step===1){rename('');setSeparate(false);}if(step===2)update({});change(step?step+1:8);}}>{step?'דילוג':'דילוג על הכול'}</button>}
+      {step>0&&step<8&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(step-1)}>חזרה</button>}
     </div>
   </section></dialog>;
 }

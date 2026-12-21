@@ -79,3 +79,7 @@ export function TrashIcon() {
     </svg>
   );
 }
+
+export function RestoreIcon(){
+  return <svg {...base} strokeWidth={2.6}><path d="M9 5 3.5 10.5 9 16M4 10.5h10a6 6 0 0 1 6 6V19"/></svg>;
+}

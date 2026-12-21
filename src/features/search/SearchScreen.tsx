@@ -41,9 +41,11 @@ export function SearchScreen() {
 
   const memoryKey = user.uid + ':' + location.key;
   const previous = searchMemory.get(memoryKey);
+  const preset=location.state as {type?:string;scope?:string}|null;
+  const initialType=preset?.type==='expense'||preset?.type==='income'?preset.type:'all';
   const [text, setText] = useState(previous?.text ?? '');
-  const [type, setType] = useState<'all' | 'income' | 'expense'>(previous?.type ?? 'all');
-  const [scopeFilter, setScopeFilter] = useState<string>(previous?.scope ?? 'all');
+  const [type, setType] = useState<'all' | 'income' | 'expense'>(previous?.type ?? initialType);
+  const [scopeFilter, setScopeFilter] = useState<string>(previous?.scope ?? preset?.scope ?? 'all');
   const deferred = useDeferredValue(text);
 
   // רק פעולות של מרחבים שמוצגים במכשיר הזה.

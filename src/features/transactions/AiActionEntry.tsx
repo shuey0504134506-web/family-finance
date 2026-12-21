@@ -1,3 +1,6 @@
+import {useHiddenDebtCategories} from '../../hooks/useHiddenDebtCategories';
+import {CategoryBubbles} from '../../components/CategoryBubbles';
+import {useMode,queueCheque} from '../../services/cheques';
 import {cheque} from "../../domain/cheque";
 import {ChequeDialog} from "./ChequeDialog";
 import {ActionMethod} from './ActionMethod';
@@ -43,7 +46,7 @@ function useAiActionEntryContext() {
   const {user}=useReadyAuth();
   const space=useSpace();
   const allowed=useAiActionAccess(user.uid,(user as {offlineOnly?:boolean}).offlineOnly===true);
-  const {categories,loading}=useCategories(user.uid);
+  const {categories,loading}=useCategories(user.uid,space);
   return {user,space,allowed,categories,loading};
 }
 
@@ -147,6 +150,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   const stream=useRef<MediaStream|null>(null);
   const timer=useRef<number>();
   const methods=useCustomMethods(uid);
+  const debtPrefs=useHiddenDebtCategories(uid,space.key);
+  const debtChoices=[...new Set([...DEFAULT_DEBT_CATEGORIES,...debtPrefs.added])].filter(name=>!debtPrefs.hidden.includes(name));
   const available=categories.filter(c=>c.active&&inSpace(c,space));
   const types=['income','expense'] as const;
   const payments=types.flatMap(type=>choicesFor(type,methods[type]).map(choice=>({type,key:choiceKey(choice),name:choiceText(choice)})));
@@ -289,6 +294,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   }
   const update=(id:string,patch:Partial<Row>)=>setRows(previous=>previous.map(row=>row.id===id?{...row,...patch}:row));
   const valid = (row: Row) => validActionRow(row, available, payments);
+  const mode=useMode(uid);
   const [dates,setDates]=useState<Record<string,string>>({});
   const [asking,ask]=useState<Row>();
   async function save(){
@@ -301,7 +307,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
         const write = buildActionWrite(row, space, available, now, todayIso());
         if(write.collection==='transactions'&&write.value.paymentMethod==='check'){
           if(!dates[row.id]){ask(row);return;}
-          batch.set(doc(db,'users',uid,'settings','cheque_'+row.id),cheque(space.scope,write.value,dates[row.id]));
+          if(!mode)throw Error();
+          queueCheque(batch,uid,cheque(space.scope,write.value,dates[row.id],mode==='immediate'));
           continue;
         }
         const ref = write.collection === 'transactions'
@@ -414,7 +421,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       <label>מטבע<select className="input" value={row.currency} onChange={e=>update(row.id,{currency:e.target.value})}><option value="">בחר מטבע</option>{CURRENCY_CODES.map(c=><option key={c}>{c}</option>)}</select></label></>}
       <label>תאריך<input className="input" type="date" value={row.date} onChange={e=>update(row.id,{date:e.target.value})}/></label>
       <label>שם<input className="input" value={row.counterparty} maxLength={120} onChange={e=>update(row.id,{counterparty:e.target.value})}/></label>
-      {row.kind==='debt'?<><label>קטגוריה<input className="input" list="ai-debt-categories" maxLength={40} value={row.debtCategory} onChange={e=>update(row.id,{debtCategory:e.target.value})}/><datalist id="ai-debt-categories">{DEFAULT_DEBT_CATEGORIES.map(c=><option key={c} value={c}/>)}</datalist></label><label>תאריך יעד<input className="input" type="date" value={row.dueDate} onChange={e=>update(row.id,{dueDate:e.target.value})}/></label></>:<label>קטגוריה<select className="input" value={row.categoryId} onChange={e=>update(row.id,{categoryId:e.target.value})}><option value="">בחר קטגוריה</option>{available.filter(c=>c.type===row.type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+      {row.kind==='debt'?<><label>קטגוריה<input className="input" maxLength={40} value={row.debtCategory} onChange={e=>update(row.id,{debtCategory:e.target.value})}/></label><CategoryBubbles items={debtChoices.map(name=>({id:name,name}))} value={row.debtCategory} change={debtCategory=>update(row.id,{debtCategory})}/><label>תאריך יעד<input className="input" type="date" value={row.dueDate} onChange={e=>update(row.id,{dueDate:e.target.value})}/></label></>:<CategoryBubbles items={available.filter(c=>c.type===row.type)} value={row.categoryId} change={categoryId=>update(row.id,{categoryId})}/>}
       {!goodsRow(row)&&<label>אמצעי תשלום<select className="input" value={row.payment} onChange={e=>update(row.id,{payment:e.target.value})}><option value="">בחר אמצעי תשלום</option>{payments.filter(p=>p.type===(row.kind==='debt'?'expense':row.type)).map(p=><option key={p.key} value={p.key}>{p.name}</option>)}</select></label>}
       <label>הערה<input className="input" value={row.note} maxLength={1000} onChange={e=>update(row.id,{note:e.target.value})}/></label>
       {row.kind!=='debt'&&(row.type==='income'?<label>מעשרות<select className="input" value={row.titheStatus} onChange={e=>update(row.id,{titheStatus:e.target.value as Row['titheStatus']})}><option value="liable">חייב במעשר</option><option value="exempt">פטור ממעשר</option></select></label>:<label><input type="checkbox" checked={row.isTithePayment} onChange={e=>update(row.id,{isTithePayment:e.target.checked})}/> תשלום מעשר</label>)}

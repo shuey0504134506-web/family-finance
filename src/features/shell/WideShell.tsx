@@ -1,3 +1,4 @@
+import {menuGroups} from '../menu/menuRows';
 import { useEffect, type ReactNode } from 'react';
 import { WideLayoutContext } from './WideLayoutContext';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -109,18 +110,19 @@ export function WideShell({
         </div>
 
         <nav className="side-nav" aria-label="מסכים">
-          {rows.map((r) => (
+          {menuGroups(rows).map(g=><section key={g.title} className="menu-topic"><h2>{g.title}</h2>{g.items.map((r) => (
             <NavLink key={r.to} to={r.to} state={r.to==='/summary'?{spaceKey:key}:undefined} end={r.end} onClick={e => {
               if (r.to === '/search' && (loc.state as { fromSearch?: boolean } | null)?.fromSearch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 navigate(-1);
               }
             }} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>{r.label}</NavLink>
-          ))}
+          ))}</section>)}
         </nav>
 
         <div className="side-bottom">
           <nav className="side-nav side-nav-minor" aria-label="כללי">
+            <h2 className="subhead">כללי</h2>
             {footer.map((r) => (
               <NavLink key={r.to} to={r.to} className={({ isActive }) => `side-link${isActive ? ' is-active' : ''}`}>{r.label}</NavLink>
             ))}

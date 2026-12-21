@@ -297,10 +297,10 @@ function cleanExtraSetting(raw: unknown): RestoreDoc | null {
   if (!isObj(raw) || typeof raw.id !== 'string') return null;
   const updatedAt = isInt(raw.updatedAt) ? raw.updatedAt : Date.now();
   if(raw.id==='chequeMode'&&typeof raw.automatic==='boolean')return {id:raw.id,data:{automatic:raw.automatic}};
-  if(raw.kind==='cheque'&&(raw.scope==='household'||raw.scope==='business')&&typeof raw.issued==='string'&&DATE_RE.test(raw.issued)){
+  if((raw.kind==='cheque'||raw.kind==='postedCheque'||raw.kind==='returnedCheque')&&(raw.scope==='household'||raw.scope==='business')&&typeof raw.issued==='string'&&DATE_RE.test(raw.issued)){
     const t=cleanTransaction(raw.transaction);
     if(t&&raw.id==='cheque_'+t.id&&!t.id.includes('/')&&t.data.paymentMethod==='check')
-      return {id:raw.id,data:{kind:'cheque',scope:raw.scope,issued:raw.issued,transaction:t.data}};
+      return {id:raw.id,data:{kind:raw.kind,scope:raw.scope,issued:raw.issued,transaction:t.data}};
     return null;
   }
   if (raw.id === 'paymentMethods') {

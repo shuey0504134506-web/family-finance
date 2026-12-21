@@ -746,3 +746,37 @@ it('round trips a merge, clears a cheque once and posts only due interest once',
   expect((await getDoc(debt)).data()?.payments).toHaveLength(1);
   expect((await getDoc(ref('householdTransactions','interest-demo-2026-02-01'))).data()?.amountAgorot).toBe(200);
 },60000);
+
+it.each(['manual','cancel','return'] as const)('handles an immediate cheque once on %s',async action=>{
+  vi.resetModules();
+  const db=alice();
+  vi.doMock('../src/firebase/config',()=>({auth:{currentUser:{uid:'alice'}},db}));
+  const {settle,queueCheque,readMode}=await import('../src/services/cheques');
+  const {cheque}=await import('../src/domain/cheque');
+  const {writeBatch}=await import('firebase/firestore');
+  const ledger=doc(db,'users/alice/householdTransactions/tx1');
+  const pending=doc(db,'users/alice/settings/cheque_tx1');
+  const mode=doc(db,'users/alice/settings/chequeMode');
+  expect(await readMode('alice')).toBe('immediate');
+  const c=cheque('household',transaction({paymentMethod:'check'}) as import('../src/domain/types').Transaction,'2026-11-17',true);
+  const batch=writeBatch(db);
+  queueCheque(batch,'alice',c);
+  await batch.commit();
+  expect((await getDoc(ledger)).data()?.date).toBe('2026-10-07');
+  await setDoc(mode,{automatic:true});
+  expect(await readMode('alice')).toBe('automatic');
+  await settle('alice',false,c,'automatic','2026-11-17');
+  expect((await getDoc(pending)).exists()).toBe(true);
+  await settle('alice',false,c,'defer','2026-11-18');
+  const next=(await getDoc(pending)).data() as typeof c;
+  expect(next.transaction.date).toBe('2026-11-18');
+  await settle('alice',false,next,action,'2026-11-19');
+  if(action==='manual'){
+    await settle('alice',false,next,action,'2026-11-20');
+    expect((await getDoc(ledger)).data()?.date).toBe('2026-10-07');
+  }else expect((await getDoc(ledger)).exists()).toBe(false);
+  if(action==='return')expect((await getDoc(pending)).data()?.kind).toBe('returnedCheque');
+  else expect((await getDoc(pending)).exists()).toBe(false);
+  await setDoc(mode,{automatic:false});
+  expect(await readMode('alice')).toBe('manual');
+},30000);

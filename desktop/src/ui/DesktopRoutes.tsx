@@ -83,7 +83,7 @@ function RequireAccount({ phone }: { phone: boolean }) {
                   <LockGate>
                     <SyncNoticeProvider key={state.user.uid} uid={state.user.uid}>
                       <DeviceNotices />
-                      <FirstRun disabled={phone}>
+                      <FirstRun disabled={false}>
                     <RemindersHost />
                       <NotificationsProvider key={state.user.uid}>
                         <StandingOrdersHost />

@@ -1,3 +1,4 @@
+import {readMode,queueCheque} from './cheques';
 import {cheque} from "../domain/cheque";
 import { getDocs, query, where, writeBatch } from 'firebase/firestore';
 import { doc } from 'firebase/firestore';
@@ -92,7 +93,7 @@ export async function loadExistingForImport(uid: string, space: Space, from: str
   return out;
 }
 
-const BATCH_SIZE = 400;
+const BATCH_SIZE = 200;
 
 /**
  * שומר את הפעולות בקבוצות. כל פעולה נכתבת תחת מזהה קבוע, ולכן הרצה חוזרת לא יוצרת כפילות.
@@ -105,11 +106,12 @@ export async function commitImport(
   transactions: readonly Transaction[],
   dates:Record<string,string>={},
 ): Promise<{ outcome: 'synced' | 'queued'; settled: Promise<void> }> {
+  const immediate=transactions.some(t=>t.paymentMethod==='check')&&await readMode(uid)==='immediate';
   const commits: Promise<void>[] = [];
   for (let i = 0; i < transactions.length; i += BATCH_SIZE) {
     const batch = writeBatch(db);
     for (const t of transactions.slice(i, i + BATCH_SIZE)) {
-      if(t.paymentMethod==='check')batch.set(doc(db,'users',uid,'settings','cheque_'+t.id),cheque(space.scope,t,dates[t.id]??t.date));
+      if(t.paymentMethod==='check')queueCheque(batch,uid,cheque(space.scope,t,dates[t.id]??t.date,immediate));
       else batch.set(doc(transactionsCollection(uid, space.scope), t.id), t);
     }
     commits.push(batch.commit());

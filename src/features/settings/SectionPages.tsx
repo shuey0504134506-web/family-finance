@@ -1,4 +1,4 @@
-import { sectionNavigation } from './sectionNavigation';
+import { sectionNavigation,sectionBack } from './sectionNavigation';
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft } from '../../components/icons';
@@ -14,6 +14,7 @@ export function useOpenSection(): [string | null, (id: string | null) => void] {
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          next.delete('panel');
           if (id) next.set(PARAM, id);
           else next.delete(PARAM);
           return next;
@@ -40,7 +41,7 @@ const subscribeTitle = (l: () => void) => {
 };
 
 /**
- * כותרת וחזרה למסך עם רשימת הגדרות: בתוך הגדרה הכותרת היא שמה, והחזרה פותחת את הרשימה (ולא את מסך הבית).
+ * חזרה מתוך הגדרה מובילה למסך שממנו נפתחה.
  * ברשימה עצמה: הכותרת הרגילה והחזרה הרגילה.
  */
 export function useSectionHeader(listTitle: string): { title: string; onBack?: () => void } {
@@ -52,8 +53,8 @@ export function useSectionHeader(listTitle: string): { title: string; onBack?: (
   return {
     title: title ?? listTitle,
     onBack: () => {
-      // נפתח מהרשימה: צעד אחורה. נפתח מקישור ישיר: מחליפים את הכתובת ברשימה.
-      if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1);
+      // חזרה למקור. רק בטעינה ישירה ללא היסטוריה באפליקציה מציגים את הרשימה.
+      if (sectionBack(window.history.state?.idx,(location.state as { fromList?: boolean } | null)?.fromList)) navigate(-1);
       else {
         setOpen(null);
       }

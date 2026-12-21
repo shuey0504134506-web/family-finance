@@ -13,7 +13,7 @@ const adminGroups=[
 ];
 const hints:Record<string,string>={
   manage:'צ׳קים, מעשרות, חישובים, גיבוי ושחזור',security:'נעילה וסיסמה',mode:'ניהול עסקים, משק בית והעברת פעולות',
-  defaults:'קטגוריות ואמצעי תשלום',engines:'מפתחות אישיים לשירותי AI',account:'שם, דוא״ל וטלפון',
+  defaults:'מטבע ואמצעי תשלום',engines:'מפתחות אישיים לשירותי AI',account:'שם, דוא״ל וטלפון',
   clients:'מכשירים ועדכונים',log:'היסטוריית שינויים',approval:'הרשאות כניסה והמתנה לאישור'
 };
 export function Directory({children,admin=false}:{children:ReactNode;admin?:boolean}){

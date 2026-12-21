@@ -4,7 +4,7 @@ import { FullScreenMessage } from '../../components/FullScreenMessage';
 import { parseSpaceKey, type Space } from '../../domain/spaces';
 import { useSpaces } from './SpacesContext';
 
-const CurrentSpaceContext = createContext<Space | null>(null);
+export const CurrentSpaceContext = createContext<Space | null>(null);
 
 /**
  * עוטף את כל המסכים שנתיבם `/:scope/...`. בודק שהמרחב שבכתובת קיים ומוצג במכשיר הזה,

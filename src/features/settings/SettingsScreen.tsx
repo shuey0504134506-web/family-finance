@@ -62,7 +62,7 @@ export function SettingsScreen() {
   return (
     <div className="app-shell">
       <ScreenHeader {...header} />
-      <main className="content">
+      <main className="content settings-content">
         <Directory>
           <SectionItem id="account" title="פרטי חשבון">
             <AccountSection />
@@ -91,7 +91,7 @@ export function SettingsScreen() {
             <LanguageCurrencySection />
           </SectionItem>
 
-          <SectionItem id="manage" title="ניהול האפליקציה · צ׳קים, חישובים וגיבוי">
+          <SectionItem id="manage" title="ניהול האפליקציה">
             <ManageSection />
           </SectionItem>
 

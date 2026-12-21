@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
-import { TrashIcon } from '../../components/icons';
+import { RestoreIcon, TrashIcon } from '../../components/icons';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { buildShoppingItem, sortItems, validateItemName, type ShoppingItem } from '../../domain/tasks';
 import { inSpace, type Space } from '../../domain/spaces';
@@ -72,7 +72,7 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
             {toBuy.map((item) => (
               <li id={`shopping-${item.id}`} key={item.id} className="task-row">
                 <span className="task-main task-title">{item.name}</span>
-                <button type="button" className="icon-btn" onClick={() => toggle(item)} aria-label="נקנה">✓
+                <button type="button" className="txc-icon" onClick={() => toggle(item)} aria-label="נקנה">✓
                 </button>
               </li>
             ))}
@@ -86,11 +86,11 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
               {bought.map((item) => (
                 <li id={`shopping-${item.id}`} key={item.id} className="task-row is-done">
                   <span className="task-main task-title">{item.name}</span>
-                  <button type="button" className="icon-btn" onClick={() => toggle(item)} aria-label="החזרה">↶
+                  <button type="button" className="txc-icon" onClick={() => toggle(item)} aria-label="החזרה"><RestoreIcon />
                   </button>
                   <button
                     type="button"
-                    className="link-btn"
+                    className="txc-icon"
                     aria-label={`מחיקת ${item.name}`}
                     onClick={() => deleteShoppingItem(uid, item.id).catch(() => reportFailure('לא הצלחנו לסנכרן את המחיקה.'))}
                   >

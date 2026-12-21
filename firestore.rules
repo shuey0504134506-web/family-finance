@@ -486,7 +486,7 @@ service cloud.firestore {
                               && ((settingsId == 'firstRun' && request.resource.data.keys().hasOnly(['completed']) && request.resource.data.completed is bool)
                                   || (settingsId == 'chequeMode' && request.resource.data.keys().hasOnly(['automatic']) && request.resource.data.automatic is bool)
                                   || (settingsId.matches('cheque_.{1,100}') && request.resource.data.keys().hasOnly(['kind','issued','scope','transaction'])
-                                      && request.resource.data.kind == 'cheque' && request.resource.data.scope in ['business','household']
+                                      && request.resource.data.kind in ['cheque','postedCheque','returnedCheque'] && request.resource.data.scope in ['business','household']
                                       && request.resource.data.issued is string && request.resource.data.issued.size() == 10
                                       && request.resource.data.transaction.paymentMethod == 'check'
                                       && settingsId == 'cheque_' + request.resource.data.transaction.id

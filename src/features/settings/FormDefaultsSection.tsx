@@ -41,8 +41,8 @@ export function FormDefaultsSection() {
         const options = choicesFor(type, custom[type]);
         const paymentKey = entry.payment && options.some((o) => choiceKey(o) === choiceKey(entry.payment!)) ? choiceKey(entry.payment) : 'cash';
         return (
-          <div key={k} className="defaults-block">
-            <h3 className="subhead">{title}</h3>
+          <details key={k} className="defaults-block">
+            <summary className="subhead">{title}</summary>
             <div className="field">
               <ChoiceSelector label={type==='income'?'צורת הכנסה':'צורת תשלום'} value={paymentKey}
                 options={options.map(o=>choiceKey(o))} render={key=>choiceText(parseChoiceKey(key))}
@@ -53,7 +53,7 @@ export function FormDefaultsSection() {
                 render={code=><>{CURRENCY_SYMBOLS[code]} {CURRENCY_NAMES[code]} ({code})</>}
                 onChange={currency=>change({...defaults,[k]:{...entry,currency}})}/>
             </div>
-          </div>
+          </details>
         );
       })}
       <div className="field-hint">

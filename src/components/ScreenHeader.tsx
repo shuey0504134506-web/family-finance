@@ -6,7 +6,7 @@ import { ChevronRight, SearchIcon } from './icons';
  * חזרה = חזרה לאחור בהיסטוריה, כמו כפתור Back של אנדרואיד. אם אין לאן
  * לחזור (פתיחה ישירה של המסך), חוזרים למסך הבית.
  */
-export function ScreenHeader({ rows, title, backTo, search, onBack, backDisabled, titleId, titleRef }: { rows?: string[][]; title: string; backTo?: string; search?: boolean; onBack?: () => void; backDisabled?: boolean; titleId?: string; titleRef?: React.Ref<HTMLHeadingElement> }) {
+export function ScreenHeader({ actions, rows, title, backTo, search, onBack, backDisabled, titleId, titleRef }: { actions?: React.ReactNode; rows?: string[][]; title: string; backTo?: string; search?: boolean | {type:"income"|"expense";scope:string}; onBack?: () => void; backDisabled?: boolean; titleId?: string; titleRef?: React.Ref<HTMLHeadingElement> }) {
   const navigate = useNavigate();
   const location = useLocation();
   const fromSearch = (location.state as { fromSearch?: boolean } | null)?.fromSearch === true;
@@ -30,8 +30,9 @@ export function ScreenHeader({ rows, title, backTo, search, onBack, backDisabled
           <ChevronRight />
         </button>
         <h1 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="screen-title">{title}</h1>
+        {actions}
         {rows ? <ExportList rows={rows} title={title}/> : search ? (
-          <button type="button" className="icon-btn" aria-label="חיפוש" onClick={() => fromSearch ? navigate(-1) : navigate('/search')}>
+          <button type="button" className="icon-btn" aria-label="חיפוש" onClick={() => typeof search==='object' ? navigate('/search',{state:search}) : fromSearch ? navigate(-1) : navigate('/search')}>
             <SearchIcon />
           </button>
         ) : (

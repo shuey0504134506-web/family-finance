@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
 import { Modal } from '../../components/Modal';
-import { TrashIcon } from '../../components/icons';
+import { RestoreIcon, TrashIcon } from '../../components/icons';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { todayIso } from '../../domain/dates';
 import {
@@ -111,7 +111,7 @@ function TasksBody({ space, uid }: { space: Space; uid: string }) {
                   <span className="task-title">{task.title}</span>
                   {describeReminder(task) && <span className="task-meta">{describeReminder(task)}</span>}
                 </button>
-                <button type="button" className="icon-btn" onClick={() => toggle(task)} aria-label="בוצע">✓
+                <button type="button" className="txc-icon" onClick={() => toggle(task)} aria-label="בוצע">✓
                 </button>
               </li>
             ))}
@@ -130,9 +130,9 @@ function TasksBody({ space, uid }: { space: Space; uid: string }) {
                     <button type="button" className="task-main" onClick={() => setEditing(task)} aria-label={`עריכת המשימה ${task.title}`}>
                       <span className="task-title">{task.title}</span>
                     </button>
-                    <button type="button" className="icon-btn" onClick={() => toggle(task)} aria-label="החזרה">↶
+                    <button type="button" className="txc-icon" onClick={() => toggle(task)} aria-label="החזרה"><RestoreIcon />
                     </button>
-                    <button type="button" className="btn btn-danger-outline btn-small" onClick={() => void remove(task)} aria-label={`מחיקת המשימה ${task.title}`}>
+                    <button type="button" className="txc-icon" onClick={() => void remove(task)} aria-label={`מחיקת המשימה ${task.title}`}>
                       <TrashIcon />
                     </button>
                   </li>

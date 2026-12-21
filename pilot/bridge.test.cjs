@@ -382,7 +382,8 @@ test('all guided menu choices share one read without per-option timeouts',async(
   const agorot=await choose(call,amount,'10');
   const name=await choose(call,agorot,'0');
   const category=await choose(call,name,'ok');
-  const payment=await choose(call,category,'ok');
+  assert.match(category,/למזון הקישו אחת/);
+  const payment=await choose(call,category,'1');
   const approval=await choose(call,payment,'5');
   const after=await choose(call,approval,'2');
   for(const [prompt,count] of [[menu,6],[actions,6],[payment,5],[approval,2],[after,3]]){
@@ -396,7 +397,7 @@ test('guided expense stores an app draft once and recordings play only for its o
   const {request,call,records,rows}=setup(true,()=>{},{},undefined,true);
   const {pin}=await request({consent:true});
   let prompt=await call({pin});
-  for(const input of ['1','1','125','5','ok','ok','3'])prompt=await choose(call,prompt,input);
+  for(const input of ['1','1','125','5','ok','1','3'])prompt=await choose(call,prompt,input);
   assert.match(prompt,/125 שקלים ועוד 5 אגורות אשראי/);
   assert.equal(saved(records,'notificationEvents').length,0);
   const after=await choose(call,prompt,'1');
@@ -405,16 +406,17 @@ test('guided expense stores an app draft once and recordings play only for its o
   const [draft]=saved(records,'notificationEvents');
   assert.equal(draft.phoneDraft.amountText,'125.05');
   assert.equal(draft.phoneDraft.payment,'credit');
-  assert.notEqual(draft.phoneDraft.recordings.category,draft.phoneDraft.recordings.counterparty);
+  assert.equal(draft.phoneDraft.recordings.category,undefined);
+  assert.equal(draft.phoneDraft.categoryId,'food');
   const path=Object.keys(records).find(key=>key.includes('/notificationEvents/'));
   const id=path.split('/').pop();
   records['approvals/other']=records['approvals/demo'];records['aiAccess/other']=records['aiAccess/demo'];
-  assert.match((await request({playRecording:id,field:'category'})).audio,/^UklGR/);
-  await assert.rejects(request({playRecording:id,field:'category'},'other'));
+  assert.match((await request({playRecording:id,field:'counterparty'})).audio,/^UklGR/);
+  await assert.rejects(request({playRecording:id,field:'counterparty'},'other'));
   assert.equal(rows().length,0);
   await request({resolve:id,kind:'expense',categoryId:'food',counterparty:'מכולת',amountText:'125.05',payment:'credit'});
   assert.equal(rows()[0][1].amountAgorot,12505);
-  await assert.rejects(request({playRecording:id,field:'category'}));
+  await assert.rejects(request({playRecording:id,field:'counterparty'}));
   assert.match(await choose(call,after,'2'),/להוצאה/);
 });
 
@@ -466,8 +468,8 @@ test('a different caller cannot retrieve a linked account balance',async()=>{
 });
 
 const automaticCases=[
-  ['expense',['1','125','05','ok','ok','3'],{counterparty:'מכולת.',category:'קטגוריה מזון.'},'householdTransactions'],
-  ['income',['2','400','0','ok','ok','2'],{counterparty:'מעסיק',category:'משכורת'},'householdTransactions'],
+  ['expense',['1','125','05','ok','1','3'],{counterparty:'מכולת.'},'householdTransactions'],
+  ['income',['2','400','0','ok','1','2'],{counterparty:'מעסיק'},'householdTransactions'],
   ['debt',['3','2','80','10','ok','1'],{counterparty:'דוד'},'debts'],
   ['goods',['4','1','ok','ok'],{counterparty:'דוד',title:'כוס קמח'},'debts'],
   ['task',['5','ok'],{title:'להתקשר לבנק'},'tasks'],
@@ -498,25 +500,27 @@ for(const [kind,steps,speech,collection] of automaticCases){
     if(kind==='debt')assert.equal(rows[0].direction,'owed');
   });
 }
-for(const issue of ['quota','ambiguous','revoked','unknown','silence']){
+for(const issue of ['quota','deactivated','revoked','removed','silence']){
   test('keep a recoverable draft on '+issue,async()=>{
-    const speech={category:issue==='unknown'?'אינה קיימת':'מזון',counterparty:issue==='silence'?'תודה רבה':'מכולת'};
+    const speech={counterparty:issue==='silence'?'תודה רבה':'מכולת'};
     let calls=0;
     const {request,call,records,rows}=setup(true,records=>{
       calls++;
       if(issue==='revoked')records['aiAccess/demo'].actionsEnabled=false;
+      if(issue==='deactivated')records['users/demo/categories/food'].active=false;
+      if(issue==='removed')delete records['users/demo/categories/food'];
       if(issue==='quota')throw Error('quota');
     },speech,undefined,true);
     const {pin}=await request({consent:true});
     let prompt=await call({pin});
-    if(issue==='ambiguous')records['users/demo/categories/duplicate']=records['users/demo/categories/food'];
-    for(const input of ['1','1','27','0','ok','ok','1','1'])prompt=await choose(call,prompt,input);
+
+    for(const input of ['1','1','27','0','ok','1','1','1'])prompt=await choose(call,prompt,input);
 
 
 
     assert.equal(rows().length,0);
     const [event]=saved(records,'notificationEvents');
-    assert.ok(event.popup&&event.phoneDraft.recordings.category);
+    assert.ok(event.popup&&event.phoneDraft.recordings.counterparty);
     assert.equal(event.phoneDraft.amountText,'27.00');
   });
 }
@@ -577,7 +581,8 @@ test('two businesses, legacy main, filtered recent activity, exclusion, switchin
 });
 test('stored business wins over client input and rejects wrong category while resolving',async()=>{
   const {press,records,request}=await businessCall();
-  await press('3','1','1','25','0','ok','ok','1','1');
+  records['users/demo/categories/shop']={type:'expense',active:true,scope:'business',businessId:'b1',name:'מזון'};
+  await press('3','1','1','25','0','ok','1','1','1');
   const [event]=saved(records,'notificationEvents');
   assert.equal(event.phoneDraft.businessId,'b1');
   const resolve=Object.keys(records).find(k=>k.includes('notificationEvents/')).split('/').pop();
@@ -592,7 +597,7 @@ test('stored business wins over client input and rejects wrong category while re
 test('same category name in several spaces and automatic shopping respect selection',async()=>{
   const {press,records}=await businessCall({title:'חלב',category:'מזון',counterparty:'חנות'});
   for(const businessId of ['main','b1'])records['users/demo/categories/'+businessId]={scope:'business',businessId,active:true,type:'expense',name:'מזון'};
-  await press('3','1','1','10','0','ok','ok','1','1');
+  await press('3','1','1','10','0','ok','1','1','1');
   assert.equal(saved(records,'businessTransactions')[0].categoryId,'b1');
   await press('2','6','ok','1');
   assert.equal(saved(records,'shoppingItems')[0].businessId,'b1');
@@ -746,4 +751,21 @@ test('list playback respects space changes, legacy main, empty lists and dry mod
   dry.records['users/demo/shoppingItems/x']={scope:'household',bought:false,name:'סודי'};
   const menu=await dry.call({pin:(await dry.request({consent:true})).pin});
   assert.doesNotMatch(await choose(dry.call,menu,'5'),/סודי/);
+});
+
+test('guided categories rank by count, respect household and page without recording',async()=>{
+  const {request,call,records,rows}=setup(true,()=>{},{counterparty:'חנות'},undefined,true);
+  for(let i=1;i<=9;i++)records['users/demo/categories/a'+i]={scope:'household',active:true,type:'expense',name:'נושא '+i,sortOrder:i};
+  const period=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date()).slice(0,7);
+  for(let i=0;i<3;i++)records['users/demo/householdTransactions/r'+i]={yearMonth:period,categoryId:i?'a9':'food',type:'expense',amountAgorot:i?1:999999};
+  const {pin}=await request({consent:true});
+  let prompt=await call({pin});
+  for(const value of ['1','1','100','0','ok'])prompt=await choose(call,prompt,value);
+  assert.match(prompt,/לנושא 9 הקישו אחת.*למזון הקישו שתיים.*לקטגוריות נוספות הקישו שמונה/);
+  assert.doesNotMatch(prompt,/record/);
+  prompt=await choose(call,prompt,'8');
+  assert.match(prompt,/לעמוד הקודם הקישו ארבע/);
+  prompt=await choose(call,prompt,'4');
+  for(const value of ['1','1','1'])prompt=await choose(call,prompt,value);
+  assert.ok(rows().some(([,t])=>t.categoryId==='a9'&&t.amountAgorot===10000));
 });

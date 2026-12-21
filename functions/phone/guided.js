@@ -47,6 +47,7 @@ function options(s,prefix=''){
 function selectSpace(s,page=0,prefix=''){
   delete s.list;
   delete s.draft;
+  delete s.categoryChoices;
   delete s.business;
   delete s.shekels;
   s.page=page;
@@ -85,19 +86,56 @@ function fieldPrompt(s,random){
   if(!field){
     const d=s.draft;
     const summary=[actions[kinds.indexOf(d.kind)],d.amountText&&amount(Math.round(Number(d.amountText)*100)),
-      d.direction==='owe'?'אני חייב':d.direction==='owed'?'חייבים לי':'',payments[d.payment]].filter(Boolean).join(' ');
+      d.direction==='owe'?'אני חייב':d.direction==='owed'?'חייבים לי':'',payments[d.payment],d.categoryLabel].filter(Boolean).join(' ');
     return play(s,'guidedConfirm',['לאישור תמלול ושמירה אוטומטית','לביטול'],summary);
   }
   if(field==='direction')return play(s,'guidedDirection',['אם אתם חייבים','אם חייבים לכם']);
+  if(field==='category')return {categories:true};
   if(field==='payment')return play(s,'guidedPayment',paymentKeys(s.draft.kind).map(key=>paymentFields[key]));
   s.phase='guidedField';
   const key=nextKey(s);
   if(field==='shekels')return 'read=t-הקישו סכום בשקלים שלמים וסיימו בסולמית='+key+',,6,1,12,No';
   if(field==='agorot')return 'read=t-הקישו אגורות בין אפס לתשעים ותשע וסיימו בסולמית אם אין אגורות הקישו אפס='+key+',,2,1,12,No';
-  const label=field==='counterparty'?'את שם העסק או האדם':field==='category'?'את שם הקטגוריה':
+  const label=field==='counterparty'?'את שם העסק או האדם':
     s.draft.kind==='shopping'?'את שם הפריט':s.draft.kind==='task'?'את המשימה':'את פרטי המצרכים';
   s.file=random();
   return 'read=t-הקליטו '+label+'.t-בסיום הקישו סולמית='+key+',,record,/9,'+s.file+',no,no,no,1,30';
+}
+
+// Cache the announced order for this call. Recheck the selected ID before posting.
+async function categoryPrompt(t,db,s,dry){
+  const base='users/'+s.uid+'/';
+  const id=s.business?.id;
+  const kind=s.draft.kind;
+  if(dry)s.categoryChoices=[{id:'demo',name:kind==='income'?'משכורת':'מזון'}];
+  else{
+    const cats=await t.get(db.collection(base+'categories'));
+    const eligible=cats.docs.map(d=>({...d.data(),id:d.id})).filter(c=>
+      c.active===true&&c.type===kind&&matchesCategory(c,id)&&typeof c.name==='string'&&safe(c.name));
+    const month=s.draft.date.slice(0,7);
+    const previous=new Date(Date.UTC(+month.slice(0,4),+month.slice(5)-2,1)).toISOString().slice(0,7);
+    const counts=new Map();
+    const rows=db.collection(base+(id?'businessTransactions':'householdTransactions'));
+    for(const period of [month,previous]){
+      const snap=await t.get(rows.where('yearMonth','==',period));
+      for(const d of snap.docs){
+        const row=d.data();
+        if(row.type===kind&&(!id||belongs(row,id)))counts.set(row.categoryId,(counts.get(row.categoryId)||0)+1);
+      }
+    }
+    s.categoryChoices=eligible.sort((a,b)=>(counts.get(b.id)||0)-(counts.get(a.id)||0)
+      ||(a.sortOrder||0)-(b.sortOrder||0)||(a.id<b.id?-1:1)).map(c=>({id:c.id,name:safe(c.name)}));
+  }
+  if(!s.categoryChoices.length)return post(s,'אין קטגוריות פעילות יש להוסיף קטגוריה באפליקציה הפעולה לא נשמרה');
+  return categoryPage(s,0);
+}
+function categoryPage(s,page){
+  s.categoryPage=page;
+  const start=page*7;
+  const labels=s.categoryChoices.slice(start,start+7).map(c=>'ל'+c.name);
+  if(start+7<s.categoryChoices.length)labels.push('לקטגוריות נוספות');
+  if(page)labels.push('לעמוד הקודם');
+  return play(s,'guidedCategory',labels,'בחרו קטגוריה');
 }
 
 function advance(s,random){
@@ -179,6 +217,15 @@ function guidedStep(s,b,random,date){
     case 'guidedDirection':
       s.draft.direction=choice===0?'owe':'owed';
       return advance(s,random);
+    case 'guidedCategory':{
+      const start=s.categoryPage*7;
+      const selected=s.categoryChoices.slice(start,start+7)[choice];
+      if(!selected)return categoryPage(s,s.categoryPage+(choice===7&&start+7<s.categoryChoices.length?1:-1));
+      s.draft.categoryId=selected.id;
+      s.draft.categoryLabel=selected.name;
+      delete s.categoryChoices;
+      return advance(s,random);
+    }
     case 'guidedPayment':
       s.draft.payment=paymentKeys(s.draft.kind)[choice];
       return advance(s,random);
@@ -276,4 +323,4 @@ async function accountMessage(t,db,uid,option,date,s={}){
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};
+module.exports={categoryPrompt,begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};
