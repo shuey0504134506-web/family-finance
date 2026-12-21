@@ -1,50 +1,26 @@
+import { requestDraftActions } from '../../services/actionRequests';
+import { ActionReviewRow } from './ActionReviewRow';
+import { useActionCapture, noPermissions } from './useActionCapture';
 import { saveActionRows } from '../../services/saveActionRows';
 import { useHiddenDebtCategories } from '../../hooks/useHiddenDebtCategories';
-import { CategoryBubbles } from '../../components/CategoryBubbles';
 import { useMode } from '../../hooks/useCheques';
 import { ChequeDialog } from './ChequeDialog';
 import { ActionMethod } from './ActionMethod';
-import { sessionPayload, useSessionProviders } from '../../services/sessionAi';
-import { useEngines } from '../settings/AiEngines';
 import { PhoneExpense } from './PhoneExpense';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app, auth } from '../../firebase/config';
-import { Amount } from '../../components/Amount';
-import { getLang } from '../../i18n/lang';
 import { tr } from '../../i18n/translate';
-import { formatDisplayDate, todayIso } from '../../domain/dates';
-import { CURRENCY_CODES, getCurrency, isCurrencyCode } from '../../domain/currency';
 import { choicesFor, choiceKey, choiceText } from '../../domain/payment';
 import { inSpace, type Space } from '../../domain/spaces';
 import { useSpaces } from '../spaces/SpacesContext';
-import type { Category, TransactionType } from '../../domain/types';
+import type { Category } from '../../domain/types';
 import { useCustomMethods } from '../../hooks/useCustomMethods';
 import { newId } from '../../services/ids';
-import { REMIND_LABELS, type RemindMode } from '../../domain/tasks';
-import { DEFAULT_DEBT_CATEGORIES, GOODS_CATEGORY } from '../../domain/debt';
-import { parseShekelsToAgorot } from '../../domain/money';
-import { validActionRow, type Proposal, type Row } from '../../domain/aiActionRows';
+import { DEFAULT_DEBT_CATEGORIES } from '../../domain/debt';
+import { validActionRow, type Row } from '../../domain/aiActionRows';
 import { describeAiError } from '../../services/aiService';
 
-import {
-  readAiActionPermissions,
-  saveAiActionPermissions,
-  subscribeAiActionPermissions,
-} from './aiActionPermissions';
-
-const noPermissions = { text: false, recording: false, dictation: false };
-
-type Speech = {
-  lang: string;
-  onresult: null | ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void);
-  onerror: null | (() => void);
-  onend: null | (() => void);
-  start(): void;
-  abort(): void;
-};
-type SpeechConstructor = new () => Speech;
+import { saveAiActionPermissions } from './aiActionPermissions';
 
 export function AiActionEntry({
   uid,
@@ -67,28 +43,37 @@ export function AiActionEntry({
   const [rows, setRows] = useState<Row[]>([]);
   const [editingDescription, setEditingDescription] = useState(false);
   const [replacement, setReplacement] = useState<{ rows: Row[]; unresolved: string[] } | null>(null);
-  const [dictationFailed, setDictationFailed] = useState(false);
-  const [recorded, setRecorded] = useState<Blob | null>(null);
   const [unresolved, setUnresolved] = useState<string[]>([]);
   const [allowPartial, setAllowPartial] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [permissions, setPermissions] = useState(() => readAiActionPermissions(uid));
-  const [permissionDraft, setPermissionDraft] = useState(() => permissions ?? noPermissions);
-  const [showPermissions, setShowPermissions] = useState(() => !permissions?.text);
   const [editedId, setEditedId] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const stageTitle = useRef<HTMLHeadingElement>(null);
-  const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
-  const speech = useRef<Speech | null>(null);
-  const consentRevision = useRef(0);
-  const mounted = useRef(false);
-  const recorder = useRef<MediaRecorder | null>(null);
-  const stream = useRef<MediaStream | null>(null);
-  const timer = useRef<number>();
+  const {
+    listening,
+    dictationFailed,
+    recorded,
+    setRecorded,
+    permissions,
+    setPermissions,
+    permissionDraft,
+    setPermissionDraft,
+    showPermissions,
+    setShowPermissions,
+    consentRevision,
+    mounted,
+    allowed,
+    SpeechApi,
+    canRecord,
+    voice,
+    record,
+    toggleVoice,
+    sendRecording,
+  } = useActionCapture(uid, lock, setText, busy, setBusy, setError, setReplacement);
   const methods = useCustomMethods(uid);
   const debtPrefs = useHiddenDebtCategories(uid, space.key);
   const debtChoices = [...new Set([...DEFAULT_DEBT_CATEGORIES, ...debtPrefs.added])].filter(
@@ -99,17 +84,6 @@ export function AiActionEntry({
   const payments = types.flatMap((type) =>
     choicesFor(type, methods[type]).map((choice) => ({ type, key: choiceKey(choice), name: choiceText(choice) })),
   );
-  const browser = (typeof window === 'undefined' ? {} : window) as {
-    SpeechRecognition?: SpeechConstructor;
-    webkitSpeechRecognition?: SpeechConstructor;
-  };
-  const SpeechApi = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-  const temp = useSessionProviders(uid);
-  const groq = useEngines()?.providers.includes('groq') || temp.includes('groq');
-  const canRecord =
-    !!groq && typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
-  const voice =
-    SpeechApi && permissions?.dictation ? 'dictation' : canRecord && permissions?.recording ? 'recording' : null;
   const reviewing = rows.length > 0 && !editingDescription;
   const stage = phoneMode ? 'phone' : showPermissions ? 'permissions' : reviewing ? 'review' : 'capture';
   useEffect(() => {
@@ -121,168 +95,11 @@ export function AiActionEntry({
     if (scroll.current) scroll.current.scrollTop = 0;
     stageTitle.current?.focus();
   }, [stage]);
-  useEffect(() => {
-    mounted.current = true;
-    const stopCapture = () => {
-      if (speech.current) {
-        speech.current.onresult = null;
-        speech.current.onerror = null;
-        speech.current.onend = null;
-        speech.current.abort();
-      }
-      window.clearTimeout(timer.current);
-      if (recorder.current && recorder.current.state !== 'inactive') {
-        recorder.current.onstop = null;
-        recorder.current.ondataavailable = null;
-        recorder.current.stop();
-        lock.current = false;
-      }
-      stream.current?.getTracks().forEach((track) => track.stop());
-    };
-    const stopWatching = subscribeAiActionPermissions(uid, () => {
-      const next = readAiActionPermissions(uid);
-      consentRevision.current++;
-      stopCapture();
-      setRecorded(null);
-      setReplacement(null);
-      setListening(false);
-      setPermissions(next);
-      setPermissionDraft(next ?? noPermissions);
-      setShowPermissions(!next?.text);
-    });
-    return () => {
-      mounted.current = false;
-      stopWatching();
-      stopCapture();
-    };
-  }, [uid]);
-  const allowed = (field: keyof typeof noPermissions, revision: number) =>
-    mounted.current &&
-    consentRevision.current === revision &&
-    auth.currentUser?.uid === uid &&
-    readAiActionPermissions(uid)?.[field] === true;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const close = useCallback(() => {
     if (!lock.current) onCloseRef.current();
   }, []);
-  function dictate() {
-    const revision = consentRevision.current;
-    if (!SpeechApi || !allowed('dictation', revision) || listening || lock.current) return;
-    setError('');
-    setDictationFailed(false);
-    const recognition = new SpeechApi();
-    speech.current = recognition;
-    recognition.lang = getLang() === 'en' ? 'en-US' : 'he-IL';
-    recognition.onresult = (e) => {
-      if (!allowed('dictation', revision)) return;
-      const transcript = Array.from(e.results)
-        .map((r) => r[0]?.transcript ?? '')
-        .join(' ');
-      setText((previous) => [previous, transcript].filter(Boolean).join(' ').slice(0, 3000));
-    };
-    recognition.onerror = () => {
-      setDictationFailed(true);
-      setError(tr('ההכתבה נכשלה'));
-      setListening(false);
-    };
-    recognition.onend = () => setListening(false);
-    try {
-      setListening(true);
-      recognition.start();
-    } catch {
-      setDictationFailed(true);
-      setListening(false);
-      setError(tr('ההכתבה נכשלה'));
-    }
-  }
-  async function record() {
-    const revision = consentRevision.current;
-    if (!allowed('recording', revision) || busy || !canRecord) return;
-    if (recorder.current?.state === 'recording') {
-      recorder.current.stop();
-      return;
-    }
-    if (lock.current) return;
-    lock.current = true;
-    setError('');
-    try {
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-        video: false,
-      });
-      if (!allowed('recording', revision)) {
-        media.getTracks().forEach((track) => track.stop());
-        lock.current = false;
-        return;
-      }
-      stream.current = media;
-      const mime = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((x) => MediaRecorder.isTypeSupported(x));
-      if (!mime) throw Error('unsupported');
-      const rec = new MediaRecorder(media, { mimeType: mime, audioBitsPerSecond: 32000 });
-      recorder.current = rec;
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (e) => {
-        if (e.data.size) chunks.push(e.data);
-      };
-      rec.onstop = async () => {
-        window.clearTimeout(timer.current);
-        media.getTracks().forEach((t) => t.stop());
-        setListening(false);
-        lock.current = false;
-        if (!allowed('recording', revision)) return;
-        const blob = new Blob(chunks, { type: mime });
-        if (!blob.size || blob.size > 1200000) setError(tr('ההכתבה נכשלה'));
-        else setRecorded(blob);
-      };
-      rec.start();
-      setListening(true);
-      timer.current = window.setTimeout(() => {
-        if (rec.state === 'recording') rec.stop();
-      }, 30000);
-    } catch {
-      stream.current?.getTracks().forEach((t) => t.stop());
-      lock.current = false;
-      setListening(false);
-      setError(tr('ההכתבה נכשלה'));
-    }
-  }
-  async function sendRecording() {
-    const revision = consentRevision.current;
-    if (!recorded || !allowed('recording', revision) || lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError('');
-    try {
-      const encoded = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(recorded);
-      });
-      if (!allowed('recording', revision)) return;
-      const call = httpsCallable<unknown, { text: string }>(
-        getFunctions(app, 'europe-west1'),
-        'aiTranscribeAction',
-        { timeout: 60000 },
-      );
-      const result = await call({
-        ...sessionPayload(),
-        audio: encoded,
-        mime: recorded.type,
-        lang: getLang(),
-        consent: true,
-      });
-      if (!allowed('recording', revision)) return;
-      setText((previous) => [previous, result.data.text].filter(Boolean).join(' ').slice(0, 3000));
-      setRecorded(null);
-    } catch (e) {
-      setError(describeAiError(e));
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }
   async function generate() {
     const revision = consentRevision.current;
     if (lock.current || listening || !allowed('text', revision) || !text.trim()) return;
@@ -291,20 +108,7 @@ export function AiActionEntry({
     setError('');
     setReplacement(null);
     try {
-      const call = httpsCallable<
-        unknown,
-        { drafts: (Partial<Proposal> & Pick<Proposal, 'kind'>)[]; unresolved?: string[] }
-      >(getFunctions(app, 'europe-west1'), 'aiDraftActions', { timeout: 65000 });
-      const result = await call({
-        ...sessionPayload(),
-        text: text.trim(),
-        date: todayIso(),
-        currency: getCurrency(),
-        categories: available.map(({ id, name, type }) => ({ id, name, type })),
-        payments,
-        consent: true,
-      });
-
+      const result = await requestDraftActions(text, available, payments);
       if (!allowed('text', revision)) return;
       const drafts: Row[] = result.data.drafts.map((row) => ({
         type: 'expense',
@@ -369,15 +173,6 @@ export function AiActionEntry({
     }
   }
   const canSave = rows.length > 0 && rows.every(valid) && (!unresolved.length || allowPartial);
-  const typeLabels = {
-    transaction: 'פעולה',
-    standing: 'הוראת קבע',
-    task: 'משימה',
-    shopping: 'פריט קנייה',
-    debt: 'חוב',
-  };
-  const moneyRow = (row: Row) => row.kind === 'transaction' || row.kind === 'standing' || row.kind === 'debt';
-  const goodsRow = (row: Row) => row.kind === 'debt' && row.debtCategory === GOODS_CATEGORY;
   function savePermissions() {
     const next = permissionDraft.text ? permissionDraft : noPermissions;
     try {
@@ -482,16 +277,7 @@ export function AiActionEntry({
                     </label>
                     <div className="ai-action-capture-buttons">
                       {voice && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          disabled={busy}
-                          onClick={() => {
-                            if (recorder.current?.state === 'recording' || voice === 'recording') void record();
-                            else if (listening) speech.current?.abort();
-                            else dictate();
-                          }}
-                        >
+                        <button type="button" className="btn btn-secondary" disabled={busy} onClick={toggleVoice}>
                           {listening ? 'הפסקת הכתבה' : 'הכתבה קולית'}
                         </button>
                       )}
@@ -645,313 +431,21 @@ export function AiActionEntry({
               )}
               {reviewing && (
                 <ol className="tx-list ai-action-review" aria-label="פעולות שממתינות לאישור">
-                  {rows.map((row, i) => {
-                    const complete = valid(row);
-                    const amount = moneyRow(row) && !goodsRow(row) ? parseShekelsToAgorot(row.amountText) : null;
-                    const category = available.find((c) => c.id === row.categoryId && c.type === row.type);
-                    const payment = payments.find(
-                      (p) => p.type === (row.kind === 'debt' ? 'expense' : row.type) && p.key === row.payment,
-                    );
-                    const label =
-                      row.kind === 'transaction'
-                        ? row.type === 'income'
-                          ? 'הכנסה'
-                          : 'הוצאה'
-                        : typeLabels[row.kind];
-                    const title = (moneyRow(row) ? row.counterparty : row.title).trim() || tr(label);
-                    return (
-                      <li key={row.id} className="txc ai-action-review-row">
-                        <div className="txc-top">
-                          <div className="txc-head">
-                            <strong className="txc-title" dir="auto" translate="no">
-                              {title}
-                            </strong>
-                            <span className="txc-date">{row.date ? formatDisplayDate(row.date) : ''}</span>
-                          </div>
-                        </div>
-                        <div className="txc-mid">
-                          <span className="txc-chips">
-                            <span className="txc-chip">{label}</span>
-                            {category && (
-                              <span className="txc-chip" translate="no">
-                                {category.name}
-                              </span>
-                            )}
-                            {payment && <span className="txc-chip">{payment.name}</span>}
-                          </span>
-                          {amount !== null && isCurrencyCode(row.currency) && (
-                            <Amount
-                              agorot={amount}
-                              currency={row.currency}
-                              className={
-                                row.kind !== 'debt' && row.type === 'income' ? 'tone-income' : 'tone-expense'
-                              }
-                            />
-                          )}
-                        </div>
-                        {!complete && (
-                          <p className="field-error">
-                            {moneyRow(row)
-                              ? 'יש להשלים את השדות החסרים לפני השמירה.'
-                              : 'יש להשלים את פרטי הפעולה.'}
-                          </p>
-                        )}
-                        <div className="ai-action-row-controls">
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={saving}
-                            aria-label={`${tr(editedId === row.id ? 'סיום עריכה' : 'עריכת פעולה')} ${i + 1}`}
-                            aria-expanded={editedId === row.id}
-                            onClick={() => setEditedId(editedId === row.id ? null : row.id)}
-                          >
-                            {editedId === row.id ? 'סיום עריכה' : 'עריכת פעולה'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={saving}
-                            onClick={() => setRows((previous) => previous.filter((r) => r.id !== row.id))}
-                          >
-                            הסרת פעולה
-                          </button>
-                        </div>
-                        {editedId === row.id && (
-                          <fieldset className="stack ai-action-fields" disabled={saving}>
-                            {row.kind === 'task' || row.kind === 'shopping' ? (
-                              <>
-                                <label>
-                                  תיאור
-                                  <input
-                                    className="input"
-                                    value={row.title}
-                                    maxLength={row.kind === 'task' ? 200 : 120}
-                                    onChange={(e) => update(row.id, { title: e.target.value })}
-                                  />
-                                </label>
-                                {row.kind === 'task' && (
-                                  <>
-                                    <label>
-                                      תזכורת
-                                      <select
-                                        className="input"
-                                        value={row.remind}
-                                        onChange={(e) => update(row.id, { remind: e.target.value as RemindMode })}
-                                      >
-                                        {Object.entries(REMIND_LABELS).map(([key, label]) => (
-                                          <option key={key} value={key}>
-                                            {label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </label>
-                                    {row.remind === 'date' && (
-                                      <label>
-                                        תאריך
-                                        <input
-                                          className="input"
-                                          type="date"
-                                          value={row.remindDate}
-                                          onChange={(e) => update(row.id, { remindDate: e.target.value })}
-                                        />
-                                      </label>
-                                    )}
-                                  </>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                {row.kind === 'debt' ? (
-                                  <label>
-                                    כיוון החוב
-                                    <select
-                                      className="input"
-                                      value={row.direction}
-                                      onChange={(e) =>
-                                        update(row.id, { direction: e.target.value as Row['direction'] })
-                                      }
-                                    >
-                                      <option value="">בחר כיוון</option>
-                                      <option value="owe">אני חייב</option>
-                                      <option value="owed">חייבים לי</option>
-                                    </select>
-                                  </label>
-                                ) : (
-                                  <label>
-                                    {tr('סוג פעולה')}
-                                    <select
-                                      className="input"
-                                      value={row.type}
-                                      onChange={(e) =>
-                                        update(row.id, {
-                                          type: e.target.value as TransactionType,
-                                          categoryId: '',
-                                          payment: '',
-                                        })
-                                      }
-                                    >
-                                      <option value="expense">הוצאה</option>
-                                      <option value="income">הכנסה</option>
-                                    </select>
-                                  </label>
-                                )}
-                                {row.kind === 'debt' && (
-                                  <label className="check-row">
-                                    <input
-                                      type="checkbox"
-                                      checked={goodsRow(row)}
-                                      onChange={(e) =>
-                                        update(row.id, { debtCategory: e.target.checked ? GOODS_CATEGORY : '' })
-                                      }
-                                    />
-                                    חוב במצרכים או בחפצים
-                                  </label>
-                                )}
-                                {!goodsRow(row) && (
-                                  <>
-                                    <label>
-                                      סכום
-                                      <input
-                                        className="input"
-                                        inputMode="decimal"
-                                        value={row.amountText}
-                                        onChange={(e) => update(row.id, { amountText: e.target.value })}
-                                      />
-                                    </label>
-                                    <label>
-                                      מטבע
-                                      <select
-                                        className="input"
-                                        value={row.currency}
-                                        onChange={(e) => update(row.id, { currency: e.target.value })}
-                                      >
-                                        <option value="">בחר מטבע</option>
-                                        {CURRENCY_CODES.map((c) => (
-                                          <option key={c}>{c}</option>
-                                        ))}
-                                      </select>
-                                    </label>
-                                  </>
-                                )}
-                                <label>
-                                  תאריך
-                                  <input
-                                    className="input"
-                                    type="date"
-                                    value={row.date}
-                                    onChange={(e) => update(row.id, { date: e.target.value })}
-                                  />
-                                </label>
-                                <label>
-                                  שם
-                                  <input
-                                    className="input"
-                                    value={row.counterparty}
-                                    maxLength={120}
-                                    onChange={(e) => update(row.id, { counterparty: e.target.value })}
-                                  />
-                                </label>
-                                {row.kind === 'debt' ? (
-                                  <>
-                                    <label>
-                                      קטגוריה
-                                      <input
-                                        className="input"
-                                        maxLength={40}
-                                        value={row.debtCategory}
-                                        onChange={(e) => update(row.id, { debtCategory: e.target.value })}
-                                      />
-                                    </label>
-                                    <CategoryBubbles
-                                      items={debtChoices.map((name) => ({ id: name, name }))}
-                                      value={row.debtCategory}
-                                      change={(debtCategory) => update(row.id, { debtCategory })}
-                                    />
-                                    <label>
-                                      תאריך יעד
-                                      <input
-                                        className="input"
-                                        type="date"
-                                        value={row.dueDate}
-                                        onChange={(e) => update(row.id, { dueDate: e.target.value })}
-                                      />
-                                    </label>
-                                  </>
-                                ) : (
-                                  <CategoryBubbles
-                                    items={available.filter((c) => c.type === row.type)}
-                                    value={row.categoryId}
-                                    change={(categoryId) => update(row.id, { categoryId })}
-                                  />
-                                )}
-                                {!goodsRow(row) && (
-                                  <label>
-                                    אמצעי תשלום
-                                    <select
-                                      className="input"
-                                      value={row.payment}
-                                      onChange={(e) => update(row.id, { payment: e.target.value })}
-                                    >
-                                      <option value="">בחר אמצעי תשלום</option>
-                                      {payments
-                                        .filter((p) => p.type === (row.kind === 'debt' ? 'expense' : row.type))
-                                        .map((p) => (
-                                          <option key={p.key} value={p.key}>
-                                            {p.name}
-                                          </option>
-                                        ))}
-                                    </select>
-                                  </label>
-                                )}
-                                <label>
-                                  הערה
-                                  <input
-                                    className="input"
-                                    value={row.note}
-                                    maxLength={1000}
-                                    onChange={(e) => update(row.id, { note: e.target.value })}
-                                  />
-                                </label>
-                                {row.kind !== 'debt' &&
-                                  (row.type === 'income' ? (
-                                    <label>
-                                      מעשרות
-                                      <select
-                                        className="input"
-                                        value={row.titheStatus}
-                                        onChange={(e) =>
-                                          update(row.id, { titheStatus: e.target.value as Row['titheStatus'] })
-                                        }
-                                      >
-                                        <option value="liable">חייב במעשר</option>
-                                        <option value="exempt">פטור ממעשר</option>
-                                      </select>
-                                    </label>
-                                  ) : (
-                                    <label>
-                                      <input
-                                        type="checkbox"
-                                        checked={row.isTithePayment}
-                                        onChange={(e) => update(row.id, { isTithePayment: e.target.checked })}
-                                      />{' '}
-                                      תשלום מעשר
-                                    </label>
-                                  ))}
-                                {row.kind === 'standing' && (
-                                  <p className="small">הפעולה תחזור אוטומטית מדי חודש החל מהתאריך שנבחר.</p>
-                                )}
-                              </>
-                            )}
-                            {row.evidence && (
-                              <p className="muted small" dir="auto" translate="no">
-                                {row.evidence}
-                              </p>
-                            )}
-                          </fieldset>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {rows.map((row, i) => (
+                    <ActionReviewRow
+                      key={row.id}
+                      row={row}
+                      i={i}
+                      editedId={editedId}
+                      setEditedId={setEditedId}
+                      saving={saving}
+                      update={update}
+                      remove={(id) => setRows((previous) => previous.filter((r) => r.id !== id))}
+                      available={available}
+                      debtChoices={debtChoices}
+                      payments={payments}
+                    />
+                  ))}
                 </ol>
               )}
               {error && (
