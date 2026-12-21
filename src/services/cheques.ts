@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {collection,query,where,doc,getDoc,type WriteBatch} from 'firebase/firestore';
+import {collection,query,where,doc,getDoc,type writeBatch} from 'firebase/firestore';
 import {auth,db} from '../firebase/config';
 import {onSnapshot} from '../firebase/cacheFirst';
 import {dated,chequeMode,type Cheque,type ChequeMode} from '../domain/cheque';
@@ -18,7 +18,7 @@ export async function readMode(uid:string){
 }
 
 // Keep the due date separate. The ledger always uses the same transaction ID.
-export function queueCheque(batch:WriteBatch,uid:string,c:Cheque){
+export function queueCheque(batch:ReturnType<typeof writeBatch>,uid:string,c:Cheque){
   const t=c.transaction;
   batch.set(doc(db,'users',uid,'settings','cheque_'+t.id),c);
   if(c.kind==='postedCheque'){
