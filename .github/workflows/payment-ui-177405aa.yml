@@ -1,0 +1,107 @@
+name: Build, scan and publish payment UI
+on:
+  push:
+    branches: [checks/payment-ui-177405aa]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      REVISION: 177405aa920080ac58ce0bea07660eeb75bc556d
+    steps:
+      - name: Start main builds
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$REVISION"
+          for wf in build-android build-desktop; do
+            gh workflow run "$wf.yml" --ref main
+          done
+      - name: Wait for site checks, deploy Firebase Hosting
+        run: |
+          set -euo pipefail
+          for wf in deploy-pages; do
+            for attempt in {1..90}; do
+              run=$(gh run list --workflow "$wf.yml" --commit "$REVISION" --branch main --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+              if [[ -n "$run" ]]; then break; fi
+              sleep 10
+            done
+            gh run watch "$run" --exit-status --interval 15 --compact
+          done
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$REVISION"
+          gh workflow run deploy-hosting.yml --ref main
+          for wf in build-android build-desktop; do
+            run=$(gh run list --workflow "$wf.yml" --commit "$REVISION" --branch main --limit 1 --json databaseId --jq '.[0].databaseId')
+            test "$run" -gt 0
+            if [[ "$wf" == build-android ]]; then echo "ANDROID_RUN=$run" >> "$GITHUB_ENV"; else echo "WINDOWS_RUN=$run" >> "$GITHUB_ENV"; fi
+          done
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Check exact builds, identity and Android update compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          for id in "$ANDROID_RUN" "$WINDOWS_RUN"; do
+            for attempt in {1..90}; do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)
+              if [[ "$state" == completed ]]; then break; fi
+              sleep 10
+            done
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            jq -e --arg sha '177405aa920080ac58ce0bea07660eeb75bc556d' '.head_sha == $sha and .head_branch == "main" and .conclusion == "success"' <<< "$meta"
+          done
+          gh run download "$ANDROID_RUN" --name family-finance-apk --dir candidate/android
+          gh run download "$WINDOWS_RUN" --name finance-desktop-windows --dir candidate/windows
+          test "$(find candidate/android -type f -name '*.apk' | wc -l)" = 1
+          test "$(find candidate/windows -type f -name '*.exe' | wc -l)" = 2
+          (cd candidate/android && sha256sum -c SHA256SUMS)
+          prior_tag=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[] | select(.tagName|startswith("android-v"))][0].tagName')
+          mkdir "$RUNNER_TEMP/prior"
+          gh release download "$prior_tag" --pattern '*.apk' --dir "$RUNNER_TEMP/prior"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          prior=$(find "$RUNNER_TEMP/prior" -name "*.apk")
+          current=$(find candidate/android -type f -name '*.apk')
+          "$tools/apksigner" verify --print-certs "$prior" > "$RUNNER_TEMP/previous.cert"
+          "$tools/apksigner" verify --print-certs "$current" > "$RUNNER_TEMP/current.cert"
+          diff <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/previous.cert") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/current.cert")
+          head -n 1 "$RUNNER_TEMP/current.cert"
+          "$tools/aapt" dump badging "$prior" > "$RUNNER_TEMP/previous.package"
+          "$tools/aapt" dump badging "$current" > "$RUNNER_TEMP/current.package"
+          grep "^package: name='com.familyfinance.app'" "$RUNNER_TEMP/current.package"
+          previous=$(awk -F"'" '/^package:/{print $4}' "$RUNNER_TEMP/previous.package")
+          next=$(awk -F"'" '/^package:/{print $4}' "$RUNNER_TEMP/current.package")
+          test "$next" -gt "$previous"
+      - name: Scan the APK and both Windows packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd || test -f /var/lib/clamav/daily.cld
+          clamscan --version
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} +
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -print0 | xargs -0 -n1 -P3 clamscan --bytecode-timeout=180000 --max-scantime=1500000 --fail-if-cvd-older-than=3 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes 2>&1 | tee result.txt
+          ! grep -Ei "warning|timed out|failed to run|exceeded time|error:" result.txt || exit 1
+          date -u
+      - name: Publish the exact scanned Android and Windows packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_HE: |
+            בחירת מטבע ואמצעי תשלום בבלונים. הסרה והחזרה של אמצעים מובנים במכשיר בהכנסות, בהוצאות ובחובות. חודש ממורכז ותפריט מוגדל בנייד.
+          NOTES_EN: |
+            Currency and payment bubbles, removable and restorable built-in methods on this device, a centered month and larger mobile menu.
+        run: |
+          set -euo pipefail
+          export GH_REPO="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "177405aa920080ac58ce0bea07660eeb75bc556d"
+          android_hashes=$(sha256sum candidate/android/*.apk | cut -d ' ' -f1 | paste -sd' ')
+          desktop_hashes=$(sha256sum candidate/windows/*.exe | cut -d ' ' -f1 | paste -sd' ')
+          gh workflow run publish-verified-client.yml --ref main -f target=android -f run_id="$ANDROID_RUN" -f verified_hashes="$android_hashes" -f release_notes="$NOTES_HE" -f release_notes_en="$NOTES_EN"
+          gh workflow run publish-verified-client.yml --ref main -f target=desktop -f run_id="$WINDOWS_RUN" -f verified_hashes="$desktop_hashes" -f release_notes="$NOTES_HE" -f release_notes_en="$NOTES_EN"
