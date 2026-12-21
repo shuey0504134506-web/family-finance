@@ -1,0 +1,22 @@
+name: Release verified finance screens
+on:
+  push:
+    branches: [checks/finance-hosting-67979e1]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      REVISION: 67979e139669904799697fbba29429860a0eaf95
+    steps:
+      - name: Deploy checked website to Firebase Hosting
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$REVISION"
+          test "$(gh api "repos/$GH_REPO/actions/runs/50898719830" --jq .conclusion)" = success
+          gh workflow run deploy-hosting.yml --ref main
