@@ -26,7 +26,7 @@ import { useSpace } from '../spaces/SpaceRoute';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useCategories } from '../../hooks/useCategories';
 import type { Category, TransactionType } from '../../domain/types';
-import { useCustomMethods } from '../../hooks/useCustomMethods';
+import { hiddenMethods, useCustomMethods } from '../../hooks/useCustomMethods';
 import { newId } from '../../services/ids';
 import { transactionsCollection } from '../../services/transactionService';
 import { REMIND_LABELS, type RemindMode } from '../../domain/tasks';
@@ -154,7 +154,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   const debtChoices=[...new Set([...DEFAULT_DEBT_CATEGORIES,...debtPrefs.added])].filter(name=>!debtPrefs.hidden.includes(name));
   const available=categories.filter(c=>c.active&&inSpace(c,space));
   const types=['income','expense'] as const;
-  const payments=types.flatMap(type=>choicesFor(type,methods[type]).map(choice=>({type,key:choiceKey(choice),name:choiceText(choice)})));
+  const payments=types.flatMap(type=>choicesFor(type, methods[type], undefined, hiddenMethods(uid, type)).map(choice=>({type,key:choiceKey(choice),name:choiceText(choice)})));
   const browser=(typeof window==='undefined'?{}:window) as {SpeechRecognition?:SpeechConstructor;webkitSpeechRecognition?:SpeechConstructor};
   const SpeechApi=browser.SpeechRecognition??browser.webkitSpeechRecognition;
   const temp=useSessionProviders(uid);

@@ -34,9 +34,9 @@ export function paymentLabelOf(t: { paymentMethod: PaymentMethod; paymentLabel?:
 }
 
 /** האפשרויות להצגה: המובנות, אחריהן האישיות, ובעריכה גם הערך הנוכחי אם אינו ברשימה. */
-export function choicesFor(type: TransactionType, custom: readonly string[], current?: PaymentChoice): PaymentChoice[] {
+export function choicesFor(type: TransactionType, custom: readonly string[], current?: PaymentChoice, hidden: readonly PaymentMethod[] = []): PaymentChoice[] {
   const list: PaymentChoice[] = [
-    ...BUILTIN_METHODS[type].map((method) => ({ method })),
+    ...BUILTIN_METHODS[type].filter(m => !hidden.includes(m)).map((method) => ({ method })),
     ...custom.map((label) => ({ method: 'other' as const, label })),
   ];
   if (current && !list.some((c) => choiceKey(c) === choiceKey(current))) list.push(current);

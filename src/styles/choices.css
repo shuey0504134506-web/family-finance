@@ -112,27 +112,34 @@ select.input:not(.input-error):not(:focus) {
 .settings-form fieldset.radio-group :is(legend,.check-row,.check-row span){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 @media(max-width:767px){
   /* Keep the month over the return button even with unequal toolbar actions. */
-  .app-header .header-row{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
-  .app-header .header-row .month-label{min-width:0;font-size:min(1.0625rem,4.7vw);font-weight:600}
+  .app-header .header-row{grid-template-columns: minmax(0,1fr) minmax(0,auto) minmax(0,1fr)}
+  .app-header .header-row .month-label{min-width:0;font-size:clamp(16px,5.6vw,21px);font-weight:700;white-space:normal;line-height:1.18}
+  .app-header .header-side-end > button:first-child svg{width:32px;height:32px;stroke-width:2.3}
+  .app-header .header-row .icon-btn{width:clamp(30px,10vw,44px);flex:none;margin:0;padding:0}
+  .app-header .header-row .month-nav{gap:0}
+  .app-header .header-row .month-nav .icon-btn{width:clamp(24px,8vw,40px)}
 }
 @media(max-width:520px){
-  .app-header .header-row .icon-btn{width:clamp(32px,10vw,44px);margin:0}
-  .app-header .header-row .month-nav{gap:0}
+  .app-header .header-row{grid-template-columns:clamp(60px,20vw,88px) minmax(0,1fr) clamp(60px,20vw,88px)}
 }
-@media(max-width:359px){
-  .app-header .header-row .month-nav .icon-btn{width:28px}
+@media(max-width:299px){
+  .app-header .header-row{grid-template-columns:1fr 1fr;row-gap:0}
+  .app-header .header-row .month-nav{grid-area:2 / 1 / 3 / -1;gap:6px}
+  .app-header .header-row .month-label{font-size:19px}
+  .app-header .header-row .icon-btn{width:40px;height:38px}
+  .app-header .header-row .month-nav .icon-btn{width:34px}
 }
 
-/* Category choices remain individual, wrapping pills in both layouts. */
-.category-bubbles,.chip-group:is([aria-labelledby="tx-category-label"],[aria-labelledby="debt-cat-label"]){
+/* Form choices remain individual, wrapping pills in both layouts. */
+.category-bubbles,.chip-group[role]{
   display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0;background:none;min-width:0;max-width:100%;
 }
-:is(.category-bubbles,.chip-group[aria-labelledby="tx-category-label"],.chip-group[aria-labelledby="debt-cat-label"]) > .chip-option {
+:is(.category-bubbles,.chip-group[role]) > .chip-option {
   flex:0 1 auto;max-width:100%;min-width:0;min-height:40px;border-radius:999px;
   border:1px solid #c7d6e3;background:#f6f9fc;color:#253f59;box-shadow:0 2px 5px #183c5910;
   white-space:normal;overflow-wrap:anywhere;
 }
-:is(.category-bubbles,.chip-group[aria-labelledby="tx-category-label"],.chip-group[aria-labelledby="debt-cat-label"]) > .chip-option:is(.is-active,[aria-pressed=true]){
+:is(.category-bubbles,.chip-group[role]) > .chip-option:is(.is-active,[aria-pressed=true]){
   border-color:#235e90;background:#235e90;color:white;font-weight:700;
 }
 .chip-group .chip-option.is-active :is(.chip-main,.chip-x){color:inherit}

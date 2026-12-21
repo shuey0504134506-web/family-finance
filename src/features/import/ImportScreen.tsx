@@ -15,7 +15,7 @@ import type { Sheet } from '../../domain/import/text';
 import { choiceKey, choiceText, choicesFor } from '../../domain/payment';
 import { inSpace } from '../../domain/spaces';
 import { useCategories } from '../../hooks/useCategories';
-import { useCustomMethods } from '../../hooks/useCustomMethods';
+import { hiddenMethods, useCustomMethods } from '../../hooks/useCustomMethods';
 import {
   commitImport,
   IMPORT_ERROR_TEXT,
@@ -382,7 +382,7 @@ export function ImportScreen() {
                   planned={p}
                   choice={choiceOf(p)}
                   categories={categories.filter((c) => c.type === p.row.type)}
-                  methods={choicesFor(p.row.type, custom[p.row.type], { method: p.row.payment })}
+                  methods={choicesFor(p.row.type, custom[p.row.type], { method: p.row.payment }, hiddenMethods(user.uid, p.row.type))}
                   problem={rowProblem(p, choiceOf(p), categoryIds)}
                   onSelect={(selected) => patch(p.id, { selected, approvedMatch: selected ? matchKey(p) : undefined })}
                   onCategory={(id) => setCategory(p, id)}

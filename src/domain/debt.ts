@@ -110,6 +110,7 @@ export function debtCategories(
 }
 
 export interface DebtDraftErrors {
+  payment?: string;
   name?: string;
   amount?: string;
   category?: string;

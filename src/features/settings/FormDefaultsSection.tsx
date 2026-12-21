@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { CURRENCY_CODES, CURRENCY_NAMES, CURRENCY_SYMBOLS, getCurrency, type CurrencyCode } from '../../domain/currency';
 import { choiceKey, choiceText, choicesFor, parseChoiceKey } from '../../domain/payment';
 import type { Scope, TransactionType } from '../../domain/types';
-import { useCustomMethods } from '../../hooks/useCustomMethods';
+import { hiddenMethods, useCustomMethods } from '../../hooks/useCustomMethods';
 import { defaultsKey, readFormDefaults, writeFormDefaults, type FormDefaults } from '../../services/formDefaults';
 import { useReadyAuth } from '../auth/AuthContext';
 
@@ -38,18 +38,18 @@ export function FormDefaultsSection() {
       {CASES.map(({ scope, type, title }) => {
         const k = defaultsKey(scope, type);
         const entry = defaults[k] ?? {};
-        const options = choicesFor(type, custom[type]);
-        const paymentKey = entry.payment && options.some((o) => choiceKey(o) === choiceKey(entry.payment!)) ? choiceKey(entry.payment) : 'cash';
+        const options = choicesFor(type, custom[type], undefined, hiddenMethods(user.uid, type));
+        const paymentKey = entry.payment && options.some((o) => choiceKey(o) === choiceKey(entry.payment!)) ? choiceKey(entry.payment) : !entry.payment && options.some(o => o.method === 'cash') ? 'cash' : '';
         return (
           <details key={k} className="defaults-block">
             <summary className="subhead">{title}</summary>
             <div className="field">
-              <ChoiceSelector label={type==='income'?'צורת הכנסה':'צורת תשלום'} value={paymentKey}
+              <ChoiceSelector bubbles label={type==='income'?'צורת הכנסה':'צורת תשלום'} value={paymentKey}
                 options={options.map(o=>choiceKey(o))} render={key=>choiceText(parseChoiceKey(key))}
                 onChange={key=>change({...defaults,[k]:{...entry,payment:parseChoiceKey(key)}})}/>
             </div>
             <div className="field">
-              <ChoiceSelector<CurrencyCode> label="מטבע" value={entry.currency??getCurrency()} options={CURRENCY_CODES}
+              <ChoiceSelector<CurrencyCode> bubbles label="מטבע" value={entry.currency??getCurrency()} options={CURRENCY_CODES}
                 render={code=><>{CURRENCY_SYMBOLS[code]} {CURRENCY_NAMES[code]} ({code})</>}
                 onChange={currency=>change({...defaults,[k]:{...entry,currency}})}/>
             </div>
