@@ -5,6 +5,7 @@ const Module=require('node:module');
 const original=Module._load;
 let db;
 Module._load=function(name,...args){
+  if(name==='firebase-admin/auth')return {getAuth:()=>({getUser:async uid=>({uid,disabled:false})})};
   if(name==='firebase-admin/firestore')return {getFirestore:()=>db,FieldPath:{documentId:()=>'__name__'}};
   if(name==='firebase-functions/v2/https')return {onCall:(_,fn)=>fn,onRequest:(_,fn)=>fn,HttpsError:Error};
   return original.call(this,name,...args);

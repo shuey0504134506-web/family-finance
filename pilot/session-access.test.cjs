@@ -11,6 +11,7 @@ const db={collection:path=>({collection:path}),doc:path=>path==='phoneConfig/pai
 const original=Module._load;
 Module._load=function(name,...args){
   if(name==='firebase-functions/v2/https')return {onCall:(_,fn)=>fn,onRequest:(_,fn)=>fn};
+  if(name==='firebase-admin/auth')return {getAuth:()=>({getUser:async uid=>({uid,disabled:false})})};
   if(name==='firebase-admin/firestore')return {getFirestore:()=>db};
   if(name==='../ai/vault-mode')return false;
   return original.call(this,name,...args);
