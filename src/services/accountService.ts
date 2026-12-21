@@ -1,4 +1,3 @@
-import { awaitPendingWritesDeadline } from './pendingWritesDeadline';
 import { beginRecoverySession } from '../domain/recoverySession';
 import {
   EmailAuthProvider,
@@ -8,41 +7,25 @@ import {
   verifyBeforeUpdateEmail,
   type User,
 } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocFromServer,
-  getDocs,
-  getDocsFromServer,
-  setDoc,
-  runTransaction,
-  waitForPendingWrites,
-  updateDoc,
-} from 'firebase/firestore';
+import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteCloudAccount, auth, db, googleOnly, verifyGoogle } from '../firebase/config';
 import { getLang } from '../i18n/lang';
-import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/export';
-import type { RestorePlan } from '../domain/restore';
-import type { AccountMode, Category, Transaction, UserSettings } from '../domain/types';
+import type { AccountMode, UserSettings } from '../domain/types';
 import { prepareRecoveryPasswordChange } from './recoveryStore';
 import { forgetDeviceUser } from './deviceUser';
 import { isLocalAccount } from './localAccount';
-
-/** שגיאה עם קוד, כדי ש-describeError יציג הודעה בעברית. */
-function appError(code: string): Error {
-  return Object.assign(new Error(code), { code });
-}
-
-function requireOnline(): void {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw appError('app/offline');
-}
+import { appError, requireOnline } from './accountChecks';
+export { type ExportResult, exportAllData } from './backupExport';
+export { type NewDataPlan, planNewData, applyRestore } from './backupRestore';
 
 async function reauthenticate(user: User, password: string): Promise<void> {
   if (!user.email && !isLocalAccount(user)) throw appError('auth/invalid-credential');
-  if(googleOnly(user)&&!password)return verifyGoogle(user.uid);
+  if (googleOnly(user) && !password) return verifyGoogle(user.uid);
   if (!password) throw appError('auth/missing-password');
-  await reauthenticateWithCredential(auth.currentUser ?? user, EmailAuthProvider.credential(user.email ?? '', password));
+  await reauthenticateWithCredential(
+    auth.currentUser ?? user,
+    EmailAuthProvider.credential(user.email ?? '', password),
+  );
 }
 
 /** אימות סיסמת החשבון מול השרת (לפתיחת נעילת האפליקציה). */
@@ -98,14 +81,16 @@ export async function changePassword(user: User, currentPassword: string, newPas
   await reauthenticate(user, currentPassword);
   // Older recovery records may be inaccessible to this client. Account
   // security changes remain available, with a backup warning in the form.
-  const persist = currentPassword === newPassword ? undefined
-    : await prepareRecoveryPasswordChange(user.uid, currentPassword, newPassword, local).catch(() => null);
+  const persist =
+    currentPassword === newPassword
+      ? undefined
+      : await prepareRecoveryPasswordChange(user.uid, currentPassword, newPassword, local).catch(() => null);
   const activeUser = auth.currentUser;
   if (activeUser?.uid !== user.uid) throw appError('auth/invalid-credential');
   await updatePassword(activeUser, newPassword);
   if (auth.currentUser?.uid !== user.uid) return false;
   beginRecoverySession(user.uid, newPassword);
-  return persist === undefined || (persist !== null && await persist());
+  return persist === undefined || (persist !== null && (await persist()));
 }
 
 /**
@@ -117,179 +102,6 @@ export async function requestEmailChange(user: User, currentPassword: string, ne
   await reauthenticate(user, currentPassword);
   auth.languageCode = getLang();
   await verifyBeforeUpdateEmail(auth.currentUser ?? user, newEmail.trim());
-}
-
-function isPermissionDenied(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && (e as { code?: string }).code === 'permission-denied';
-}
-
-// ---------- יצוא וגיבוי ----------
-
-export interface ExportResult {
-  backup: BackupFile;
-  transactions: ExportTransaction[];
-}
-
-/** Full backups require confirmed data. CSV may explicitly use local cached data. */
-export async function exportAllData(uid: string, options: { withAttachments?: boolean; requireComplete?: boolean } = {}): Promise<ExportResult> {
-  const local = activeBackupAccount(uid);
-  if (!local && options.requireComplete) await waitForBackupSync();
-  const read = async <T>(name: string, optional = false): Promise<T[]> => {
-    const ref = collection(db, 'users', uid, name);
-    try {
-      const snapshot = await (local || (!options.requireComplete && navigator.onLine === false) ? getDocs(ref) : getDocsFromServer(ref));
-      if (!local && options.requireComplete && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) throw appError('app/backup-incomplete');
-      return snapshot.docs.map((d) => ({ ...(d.data() as object), id: d.id }) as T);
-    } catch (e) {
-      if (!options.requireComplete && optional && isPermissionDenied(e)) return [];
-      throw e;
-    }
-  };
-
-  const [businessTx, householdTx, businesses, categories, budgets, tasks, shoppingItems, settingsDocs, debts, standingOrders, attachments] = await Promise.all([
-    read<Transaction>('businessTransactions'),
-    read<Transaction>('householdTransactions'),
-    read<{ id: string; name?: string }>('businesses'),
-    read<Category>('categories'),
-    read<object>('budgets'),
-    read<object>('tasks'),
-    read<object>('shoppingItems'),
-    read<{id:string}>('settings').then(list=>list.filter(s=>s.id!=='firstRun')),
-    read<object>('debts'),
-    read<object>('standingOrders', true),
-    // תמונות מצורפות כבדות, ולכן נכללות רק כשמבקשים (כולל בגיבוי אוטומטי)
-    options.withAttachments ? read<object>('attachments') : Promise.resolve([] as object[]),
-  ]);
-
-  const businessNames = new Map(businesses.map((b) => [b.id, (b as { name?: string }).name ?? '']));
-  const legacyName = (await readLegacyBusinessName(uid)) ?? '';
-  const nameOfBusiness = (t: Transaction) => businessNames.get(t.businessId || 'main') || (t.businessId ? '' : legacyName);
-
-  const transactions: ExportTransaction[] = [
-    ...businessTx.map((t) => ({ ...t, scope: 'business' as const, businessName: nameOfBusiness(t) })),
-    ...householdTx.map((t) => ({ ...t, scope: 'household' as const })),
-  ];
-
-  const backup = buildBackup({
-    uid,
-    settings: settingsDocs,
-    businesses,
-    categories,
-    budgets,
-    debts,
-    standingOrders,
-    tasks,
-    shoppingItems,
-    ...(options.withAttachments ? { attachments } : {}),
-    businessTransactions: businessTx,
-    householdTransactions: householdTx,
-  });
-  activeBackupAccount(uid);
-  return { backup, transactions };
-}
-
-/** שם העסק הראשון מהפרופיל, לנתונים ישנים שאין להם רשומת עסק. */
-async function readLegacyBusinessName(uid: string): Promise<string | null> {
-  try {
-    const snapshot = await (navigator.onLine === false ? getDoc(doc(db, 'users', uid)) : getDocFromServer(doc(db, 'users', uid)));
-    const name = (snapshot.data() as { businessName?: unknown } | undefined)?.businessName;
-    return typeof name === 'string' ? name : null;
-  } catch {
-    return null;
-  }
-}
-
-function activeBackupAccount(uid: string): boolean {
-  const user = auth.currentUser;
-  if (!user || user.uid !== uid) throw appError('auth/user-mismatch');
-  return isLocalAccount(user);
-}
-
-async function waitForBackupSync(): Promise<void> {
-  requireOnline();
-  await awaitPendingWritesDeadline(
-    () => waitForPendingWrites(db),
-    () => appError('app/backup-incomplete'),
-  );
-}
-
-
-
-// ---------- שחזור מקובץ גיבוי ----------
-
-const RESTORE_COLLECTIONS = [
-  ['businesses', 'businesses'],
-  ['categories', 'categories'],
-  ['debts', 'debts'],
-  ['standingOrders', 'standingOrders'],
-  ['budgets', 'budgets'],
-  ['tasks', 'tasks'],
-  ['shoppingItems', 'shoppingItems'],
-  ['businessTransactions', 'businessTransactions'],
-  ['householdTransactions', 'householdTransactions'],
-  ['attachments', 'attachments'],
-  ['extraSettings', 'settings'],
-] as const;
-
-export interface NewDataPlan {
-  plan: RestorePlan;
-  /** מסמכים מהקובץ שכבר קיימים בחשבון. הם אינם נדרסים. */
-  alreadyExisting: number;
-}
-
-/**
- * משאיר מהקובץ רק מה שעדיין אינו קיים בחשבון. שחזור לעולם לא דורס ולא מוחק נתונים קיימים,
- * ולכן אפשר להריץ אותו שוב בבטחה. דורש חיבור, כי הבדיקה נעשית מול השרת.
- */
-export async function planNewData(uid: string, plan: RestorePlan): Promise<NewDataPlan> {
-  const local = activeBackupAccount(uid);
-  if (!local) requireOnline();
-  const result: RestorePlan = { ...plan, businesses: [], categories: [], debts: [], standingOrders: [], budgets: [], tasks: [], shoppingItems: [], businessTransactions: [], householdTransactions: [], attachments: [], extraSettings: [] };
-  let alreadyExisting = 0;
-  for (const [key, name] of RESTORE_COLLECTIONS) {
-    activeBackupAccount(uid);
-    if (!plan[key].length) continue;
-    const snapshot = await (local ? getDocs : getDocsFromServer)(collection(db, 'users', uid, name));
-    if (!local && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) throw appError('app/backup-incomplete');
-    const existing = new Set(snapshot.docs.map((d) => d.id));
-    for (const item of plan[key]) {
-      if (existing.has(item.id)) alreadyExisting += 1;
-      else result[key].push(item);
-    }
-  }
-  return { plan: result, alreadyExisting };
-}
-
-type RestoreItem = RestorePlan['householdTransactions'][number];
-
-/** Restore only absent records, rechecking identity after the read phase. */
-function restoreMissingChunk(uid: string, name: string, items: readonly RestoreItem[]): Promise<number> {
-  const chunk = items.map(item => ({ ref: doc(db, 'users', uid, name, item.id), item }));
-  return runTransaction(db, async transaction => {
-    activeBackupAccount(uid);
-    const snapshots = await Promise.all(chunk.map(({ ref }) => transaction.get(ref)));
-    activeBackupAccount(uid);
-    const missing = chunk.filter((_, index) => !snapshots[index].exists());
-    for (const { ref, item } of missing) transaction.set(ref, item.data);
-    return missing.length;
-  });
-}
-
-export async function applyRestore(uid: string, plan: RestorePlan, replaceSettings: boolean): Promise<number> {
-  if (!activeBackupAccount(uid)) await waitForBackupSync();
-  let added = 0;
-  for (const [key, name] of RESTORE_COLLECTIONS) {
-    const items = plan[key];
-    const chunkSize = name === 'attachments' || name === 'settings' ? 5 : 25;
-    for (let i = 0; i < items.length; i += chunkSize) {
-      added += await restoreMissingChunk(uid, name, items.slice(i, i + chunkSize));
-    }
-  }
-  activeBackupAccount(uid);
-  if (replaceSettings && plan.settings) {
-    await setDoc(doc(db, 'users', uid, 'settings', 'main'), { ...plan.settings, updatedAt: Date.now() });
-  }
-  return added;
 }
 
 // ---------- מחיקת חשבון ----------
@@ -305,7 +117,7 @@ export async function deleteAccountAndData(user: User, password: string): Promis
   requireOnline();
   await reauthenticate(user, password);
 
-  if(auth.currentUser?.uid!==user.uid)throw appError('auth/user-mismatch');
+  if (auth.currentUser?.uid !== user.uid) throw appError('auth/user-mismatch');
   await deleteCloudAccount(user);
   forgetDeviceUser();
 }

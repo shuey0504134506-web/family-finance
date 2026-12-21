@@ -133,7 +133,7 @@ export class Controller {
     this.password = password;
     beginRecoverySession(u.meta.uid, password);
     setActiveDb(u.db);
-    this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'offline', pending: u.db.pendingPaths().length, lastSync: u.lastSync } : { kind: 'local' } });
+    this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'offline', pending: u.db.pendingCount, lastSync: u.lastSync } : { kind: 'local' } });
     if (u.meta.kind === 'online') {
       if (awaitPull) {
         try { await this.connectCloud(true); } catch (e) { await this.logout(); await this.session.remove(u.meta.id); this.set({ accounts: await this.session.list() }); throw e; }

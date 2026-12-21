@@ -91,7 +91,7 @@ export const getDocs = async (r: Ref) => snapQuery(r);
 export const getDocsFromServer = getDocs;
 export async function waitForPendingWrites(_db: Firestore): Promise<void> {
   const db = activeDb();
-  if (!db.hydrated || db.pendingPaths().length) throw Object.assign(new Error('Backup requires complete sync'), { code: 'app/backup-incomplete' });
+  if (!db.hydrated || db.pendingCount) throw Object.assign(new Error('Backup requires complete sync'), { code: 'app/backup-incomplete' });
 }
 
 interface LocalTransaction {

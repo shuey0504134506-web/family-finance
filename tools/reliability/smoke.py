@@ -9,6 +9,19 @@ parser.add_argument("--chromium", help="Optional path; otherwise use Playwright'
 parser.add_argument("--home-screenshot", type=Path)
 args=parser.parse_args()
 root=Path(__file__).resolve().parents[2] / 'desktop/dist'
+def finish_intro(page):
+ dialog=page.locator('dialog.first-run')
+ dialog.get_by_role('button',name='דילוג על הכול').click()
+ dialog.get_by_role('button',name='אישור',exact=True).click()
+ dialog.wait_for(state='hidden')
+
+def select_food(row):
+ picker=row.get_by_role('group',name='קטגוריה')
+ picker.locator('button[aria-expanded]').click()
+ food=picker.get_by_role('button',name='מזון',exact=True)
+ if food.get_attribute('aria-pressed')!='true': food.click()
+ else: picker.locator('button[aria-expanded]').click()
+
 with sync_playwright() as p:
  b=p.chromium.launch(**({'executable_path': args.chromium} if args.chromium else {}),args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1200,'height':850},locale='he-IL')
@@ -56,6 +69,7 @@ with sync_playwright() as p:
  print(page.locator('input').evaluate_all('(els)=>els.map(e=>e.outerHTML.slice(0,160))'),flush=True)
  for i in range(3): page.get_by_label('התשובה').nth(i).fill('test-answer-'+str(i))
  page.get_by_role('button',name='יצירת החשבון').click()
+ finish_intro(page)
  page.wait_for_timeout(1400)
  print('HOME',page.locator('body').inner_text()[:2400],flush=True)
  home_url=page.url
@@ -75,7 +89,7 @@ with sync_playwright() as p:
  second.locator('input[type=checkbox]').uncheck()
  first.get_by_label('שם העסק').fill('Synthetic Merchant')
  first.locator('input[type=date]').fill('2026-12-04')
- first.get_by_label('קטגוריה').select_option('household-expense-food')
+ select_food(first)
  second.get_by_label('שם העסק').fill('Unchecked merchant')
  assert first.locator('input[type=checkbox]').is_checked()
  assert not second.locator('input[type=checkbox]').is_checked()
@@ -86,7 +100,7 @@ with sync_playwright() as p:
  page.locator('input[type=file]').set_input_files({'name':'suspect.csv','mimeType':'text/csv','buffer':'תאריך,חובה,הערות\n20/12/2026,20,Synthetic Merchant'.encode()})
  suspect=page.locator('.imp-row').first
  suspect.get_by_label('שם העסק').fill('Synthetic Merchant')
- suspect.get_by_label('קטגוריה').select_option('household-expense-food')
+ select_food(suspect)
  suspect.locator('input[type=checkbox]').check()
  page.get_by_role('tab',name='חדשות',exact=True).click()
  assert page.locator('.imp-row').count()==1, page.locator('body').inner_text()
@@ -136,7 +150,7 @@ with sync_playwright() as p:
  page.locator('.imp-row').nth(11).wait_for()
  for i,r in enumerate(page.locator('.imp-row').all()):
   r.get_by_label('שם העסק').fill(f'Layout sample {i}')
-  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  select_food(r)
   r.locator('input[type=checkbox]').check()
  page.get_by_role('button',name='ייבוא 12 פעולות').click()
  page.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
@@ -151,7 +165,7 @@ with sync_playwright() as p:
  page.wait_for_timeout(100)
  assert page.locator('.txc.is-highlight').count()==1
  print('RESULT',page.url,flush=True)
- page.locator('.screen-header-row button[aria-label=חיפוש]').click()
+ page.go_back()
  page.wait_for_timeout(200)
  assert page.locator('#search-text').input_value()=='Synthetic Merchant'
  assert page.get_by_role('group',name='סוג פעולה').get_by_role('button',name='הוצאות').get_attribute('aria-pressed')=='true'
@@ -224,6 +238,7 @@ with sync_playwright() as p:
  assert 'אסמכתא 123' in result.inner_text()
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='ניהול האפליקציה').click()
+ page.get_by_text('גיבוי ושחזור',exact=True).click()
  page.get_by_text('הורדת קובץ גיבוי עם סיסמה',exact=True).click()
  recovery='test-backup-password-123'
  page.get_by_label('סיסמת שחזור לגיבוי',exact=True).fill(recovery)
@@ -351,7 +366,7 @@ with sync_playwright() as p:
  assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='שפה ומטבע').click()
- page.locator('#app-lang').select_option('en')
+ page.get_by_role('group',name='שפה',exact=True).get_by_role('button',name='English').click()
  page.get_by_role('link',name='Help',exact=True).click()
  assert page.locator('html').get_attribute('dir')=='ltr'
  page.locator('#help-search').fill('budget')
@@ -371,8 +386,10 @@ with sync_playwright() as p:
   clean.get_by_role('button',name='המשך לשאלות שחזור').click()
   for i in range(3): clean.get_by_label('התשובה').nth(i).fill('restore-answer-'+str(i))
   clean.get_by_role('button',name='יצירת החשבון').click()
+  finish_intro(clean)
   clean.get_by_role('link',name='הגדרות',exact=True).click()
   clean.get_by_role('button',name='ניהול האפליקציה').click()
+  clean.get_by_text('גיבוי ושחזור',exact=True).click()
   restore_picker=clean.locator('input[type=file][accept*="json"]')
   for attempt in range(2):
    restore_picker.set_input_files({'name':label+'.json','mimeType':'application/json','buffer':data})
@@ -411,11 +428,12 @@ with sync_playwright() as p:
  phone.get_by_role('button',name='המשך לשאלות שחזור').click()
  for i in range(3): phone.get_by_label('התשובה').nth(i).fill('phone-answer-'+str(i))
  phone.get_by_role('button',name='יצירת החשבון').click()
+ finish_intro(phone)
  phone.locator('.home-clean').wait_for()
  phone_home=phone.url
  phone.goto('http://localhost/#/household/import')
  phone.locator('input[type=file]').set_input_files({'name':'one.csv','mimeType':'text/csv','buffer':'תאריך,חובה,שם בית העסק\n04/12/2026,20,Phone sample'.encode()})
- phone.locator('.imp-row').first.get_by_label('קטגוריה').select_option('household-expense-food')
+ select_food(phone.locator('.imp-row').first)
  phone.locator('.imp-row').first.locator('input[type=checkbox]').check()
  phone.get_by_role('button',name='ייבוא 1 פעולות').click()
  phone.get_by_text('נשמרו 1 פעולות',exact=True).wait_for()
@@ -425,7 +443,7 @@ with sync_playwright() as p:
  phone.locator('.imp-row').nth(11).wait_for()
  for i,r in enumerate(phone.locator('.imp-row').all()):
   r.get_by_label('שם העסק').fill(f'Layout sample {i}')
-  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  select_food(r)
   r.locator('input[type=checkbox]').check()
  phone.get_by_role('button',name='ייבוא 12 פעולות').click()
  phone.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
