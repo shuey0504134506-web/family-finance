@@ -1,4 +1,11 @@
-import { reviewStats, filterImportRows, type Filter } from '../../domain/import/review';
+import {
+  applyMerchantCategory,
+  selectReviewedRows,
+  assignMissingCategories,
+  reviewStats,
+  filterImportRows,
+  type Filter,
+} from '../../domain/import/review';
 import { CategoryBubbles } from '../../components/CategoryBubbles';
 import { ChequeDialog } from '../transactions/ChequeDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +15,7 @@ import { Amount } from '../../components/Amount';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { formatDisplayDate } from '../../domain/dates';
 import { importedTransactionId } from '../../domain/import/ids';
-import { normalizeName } from '../../domain/import/match';
+
 import { detectLayout, ROLE_LABELS, withColumn, type ColumnRole, type Layout } from '../../domain/import/layout';
 import { parseSheet, type ImportRow, type RejectedImportRow } from '../../domain/import/parse';
 import {
@@ -184,45 +191,12 @@ export function ImportScreen() {
   const patch = (id: string, change: Partial<RowChoice>) =>
     setChoices((prev) => ({ ...prev, [id]: { ...prev[id], ...change } }));
 
-  const setCategory = (p: PlannedRow, categoryId: string) => {
-    const key = `${p.row.type}:${normalizeName(p.row.name)}`;
-    setChoices((prev) => {
-      const next = { ...prev, [p.id]: { ...prev[p.id], categoryId } };
-      // אותו עסק בשורות אחרות שעוד לא נבחרה להן קטגוריה ידנית
-      for (const q of planned) {
-        if (
-          q.id !== p.id &&
-          `${q.row.type}:${normalizeName(q.row.name)}` === key &&
-          next[q.id]?.categoryId === undefined
-        ) {
-          next[q.id] = { ...next[q.id], categoryId };
-        }
-      }
-      return next;
-    });
-  };
-
-  const bulk = (fn: (p: PlannedRow, c: RowChoice) => boolean) => {
-    setChoices((prev) => {
-      const next = { ...prev };
-      for (const p of planned) {
-        const { choice, pending } = reviewChoice(p, prev[p.id]);
-        if (!pending) next[p.id] = { ...next[p.id], selected: fn(p, choice) };
-      }
-      return next;
-    });
-  };
-
+  const setCategory = (p: PlannedRow, categoryId: string) =>
+    setChoices((prev) => applyMerchantCategory(planned, prev, p, categoryId));
+  const bulk = (fn: (p: PlannedRow, c: RowChoice) => boolean) =>
+    setChoices((prev) => selectReviewedRows(planned, prev, fn));
   const assignMissing = (type: 'income' | 'expense', categoryId: string) => {
-    if (!categoryId) return;
-    setChoices((prev) => {
-      const next = { ...prev };
-      for (const p of planned) {
-        const c = reviewChoice(p, prev[p.id]).choice;
-        if (p.row.type === type && !c.categoryId) next[p.id] = { ...next[p.id], categoryId };
-      }
-      return next;
-    });
+    if (categoryId) setChoices((prev) => assignMissingCategories(planned, prev, type, categoryId));
   };
 
   const [ask, choose] = useState<{ id: string; date: string; counterparty: string }>();

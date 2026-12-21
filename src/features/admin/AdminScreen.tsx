@@ -1,21 +1,11 @@
+import { DailyActivity, ClientVersions, WeeklySignups } from './AdminCharts';
+import { useAdminAccounts } from './useAdminAccounts';
 import { Directory } from '../settings/Directory';
-import { useMemo, useCallback, useEffect, useState } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { isAdminEmail } from '../../config/admin';
-import {
-  approveExistingAccounts,
-  deleteAccountByAdmin,
-  loadAdminLog,
-  loadAdminOverview,
-  setAccountNote,
-  type AdminLogEntry,
-  setAccountStatus,
-  setApprovalRequired,
-  subscribeApprovalRequired,
-  type AdminOverview,
-  type AdminUserRow,
-} from '../../services/adminService';
+import { loadAdminLog, setAccountNote, type AdminLogEntry } from '../../services/adminService';
 import { saveFile } from '../../native/saveFile';
 import {
   accountsCsv,
@@ -55,15 +45,32 @@ export function AdminScreen() {
 }
 
 function AdminContent({ uid }: { uid: string }) {
-  const [needsVerification, setNeedsVerification] = useState(false);
-  const [data, setData] = useState<AdminOverview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busyUid, setBusyUid] = useState<string | null>(null);
-  const [confirmBlock, setConfirmBlock] = useState<string | null>(null);
-  const [confirmAll, setConfirmAll] = useState(false);
+  const {
+    needsVerification,
+    data,
+    error,
+    loading,
+    busyUid,
+    confirmBlock,
+    setConfirmBlock,
+    confirmAll,
+    setConfirmAll,
+    confirmDelete,
+    setConfirmDelete,
+    actionError,
+    setActionError,
+    notice,
+    setNotice,
+    approvalRequired,
+    approvalBusy,
+    toggleApproval,
+    load,
+    change,
+    remove,
+    approveAll,
+  } = useAdminAccounts();
   const [payingUid, setPayingUid] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
   const [noticeFor, setNoticeFor] = useState<string | null>(null);
   const [openId] = useOpenSection();
   const header = useSectionHeader('ניהול מתקדם');
@@ -80,89 +87,6 @@ function AdminContent({ uid }: { uid: string }) {
   const [messageSearch, setMessageSearch] = useState('');
   const messages = useAdminMessages();
   const unanswered = messages.list?.filter((m) => !m.reply).length ?? 0;
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [approvalRequired, setApprovalRequiredState] = useState<boolean | null>(null);
-  const [approvalBusy, setApprovalBusy] = useState(false);
-  useEffect(() => subscribeApprovalRequired(setApprovalRequiredState), []);
-  const toggleApproval = async () => {
-    if (approvalRequired === null) return;
-    setApprovalBusy(true);
-    setActionError(null);
-    try {
-      await setApprovalRequired(!approvalRequired);
-    } catch {
-      setActionError(
-        'השינוי נכשל. אם כללי האבטחה החדשים עוד לא פורסמו, יש לפרוס אותם קודם. אחרת, לבדוק חיבור ולנסות שוב.',
-      );
-    } finally {
-      setApprovalBusy(false);
-    }
-  };
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    setNeedsVerification(false);
-    loadAdminOverview()
-      .then(setData)
-      .catch((e: { code?: string }) => {
-        if (e.code === 'functions/permission-denied' || e.code === 'functions/unauthenticated')
-          setNeedsVerification(true);
-        setError(
-          e.code === 'functions/permission-denied'
-            ? 'אין הרשאה.'
-            : e.code === 'functions/not-found' || e.code === 'functions/unavailable'
-              ? 'פונקציות השרת עוד לא פורסמו. יש לבצע את ההוראות בקובץ docs/ADMIN_SETUP.md.'
-              : 'לא הצלחנו לטעון את הנתונים. יש לבדוק חיבור ולנסות שוב.',
-        );
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(load, [load]);
-
-  const change = async (row: AdminUserRow, status: 'approved' | 'pending' | 'blocked') => {
-    setBusyUid(row.uid);
-    setActionError(null);
-    setConfirmBlock(null);
-    try {
-      await setAccountStatus(row.uid, status);
-      load();
-    } catch {
-      setActionError('הפעולה נכשלה. יש לבדוק חיבור ולנסות שוב.');
-    } finally {
-      setBusyUid(null);
-    }
-  };
-
-  const remove = async (row: AdminUserRow) => {
-    setBusyUid(row.uid);
-    setActionError(null);
-    setConfirmDelete(null);
-    try {
-      await deleteAccountByAdmin(row.uid);
-      setNotice('החשבון נמחק.');
-      load();
-    } catch {
-      setActionError('המחיקה נכשלה. יש לבדוק חיבור ולנסות שוב.');
-    } finally {
-      setBusyUid(null);
-    }
-  };
-
-  const approveAll = async () => {
-    setConfirmAll(false);
-    setActionError(null);
-    try {
-      const n = await approveExistingAccounts();
-      setNotice(`אושרו ${n} חשבונות.`);
-      load();
-    } catch {
-      setActionError('הפעולה נכשלה. יש לבדוק חיבור ולנסות שוב.');
-    }
-  };
-
   const exportCsv = async () => {
     setActionError(null);
     try {
@@ -324,55 +248,7 @@ function AdminContent({ uid }: { uid: string }) {
               </SectionItem>
 
               <SectionItem id="activity" title="כניסות לאפליקציה (14 ימים)">
-                <div className="stack">
-                  <ul className="share-list" aria-label="פתיחות לפי יום">
-                    {data.daily.map((d) => {
-                      const max = Math.max(1, ...data.daily.map((x) => x.opens));
-                      const isOpen = openDay === d.date;
-                      return (
-                        <li key={d.date}>
-                          <button
-                            type="button"
-                            className="day-btn"
-                            aria-expanded={isOpen}
-                            disabled={d.opens === 0}
-                            onClick={() => setOpenDay(isOpen ? null : d.date)}
-                          >
-                            <span className="row-between">
-                              <span>
-                                {d.date.slice(8)}/{d.date.slice(5, 7)}
-                              </span>
-                              <span>
-                                {d.opens} פתיחות · {d.activeAccounts} חשבונות
-                              </span>
-                            </span>
-                            <span className="share-bar share-income" aria-hidden="true">
-                              <span
-                                style={{ width: `${d.opens === 0 ? 0 : Math.max(2, (d.opens / max) * 100)}%` }}
-                              />
-                            </span>
-                          </button>
-                          {isOpen ? (
-                            d.accounts ? (
-                              <ul className="day-accounts">
-                                {d.accounts.map((a) => (
-                                  <li key={a.uid} className="row-between">
-                                    <span className="day-email">{a.email || a.uid}</span>
-                                    <span>{a.opens} פתיחות</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : (
-                              <p className="muted small">
-                                הפירוט לפי חשבון זמין אחרי פריסה מחדש של פונקציות השרת.
-                              </p>
-                            )
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
+                <DailyActivity data={data} openDay={openDay} setOpenDay={setOpenDay} />
               </SectionItem>
 
               <SectionItem
@@ -414,72 +290,11 @@ function AdminContent({ uid }: { uid: string }) {
               </SectionItem>
 
               <SectionItem id="clients" title="פלטפורמות וגרסאות">
-                <div className="stack">
-                  {data.platforms ? (
-                    <>
-                      <dl className="detail-list">
-                        {Object.entries(data.platforms)
-                          .sort((a, b) => b[1] - a[1])
-                          .map(([k, n]) => (
-                            <div key={k}>
-                              <dt>{platformLabel(k)}</dt>
-                              <dd>{n}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                      {data.versions && Object.keys(data.versions).length > 0 ? (
-                        <>
-                          <h3 className="section-title">גרסאות בשימוש</h3>
-                          <dl className="detail-list">
-                            {Object.entries(data.versions)
-                              .sort((a, b) => b[0].localeCompare(a[0], 'en', { numeric: true }))
-                              .map(([k, n]) => {
-                                const [plat, ...ver] = k.split(' ');
-                                return (
-                                  <div key={k}>
-                                    <dt dir="auto">{`${platformLabel(plat)} ${ver.join(' ')}`.trim()}</dt>
-                                    <dd>{n}</dd>
-                                  </div>
-                                );
-                              })}
-                          </dl>
-                        </>
-                      ) : null}
-                      <p className="muted small">
-                        לפי הפתיחה האחרונה של כל חשבון. חשבון שלא פתח את האפליקציה מאז העדכון מופיע כ"לא ידוע".
-                      </p>
-                    </>
-                  ) : (
-                    <p className="muted small">הנתונים יופיעו אחרי פריסה מחדש של פונקציות השרת.</p>
-                  )}
-                </div>
+                <ClientVersions data={data} />
               </SectionItem>
 
               <SectionItem id="signups" title="הרשמות לפי שבוע">
-                <div className="stack">
-                  {data.signups ? (
-                    <ul className="share-list" aria-label="הרשמות לפי שבוע">
-                      {data.signups.map((w) => {
-                        const max = Math.max(1, ...data.signups!.map((x) => x.count));
-                        return (
-                          <li key={w.weekStart}>
-                            <span className="row-between">
-                              <span>{`שבוע מ-${w.weekStart.slice(8)}/${w.weekStart.slice(5, 7)}`}</span>
-                              <span>{w.count} הרשמות</span>
-                            </span>
-                            <span className="share-bar share-income" aria-hidden="true">
-                              <span
-                                style={{ width: `${w.count === 0 ? 0 : Math.max(2, (w.count / max) * 100)}%` }}
-                              />
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p className="muted small">הנתונים יופיעו אחרי פריסה מחדש של פונקציות השרת.</p>
-                  )}
-                </div>
+                <WeeklySignups data={data} />
               </SectionItem>
 
               <SectionItem id="log" title="יומן פעולות מנהל">

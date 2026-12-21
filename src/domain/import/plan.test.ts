@@ -1,3 +1,4 @@
+import {applyMerchantCategory,assignMissingCategories,selectReviewedRows} from './review';
 import { describe, expect, it } from 'vitest';
 import { buildImportTransactions, defaultChoice, defaultSelected, matchKey, reviewChoice, planRows, rowProblem } from './plan';
 import type { ImportRow } from './parse';
@@ -92,6 +93,8 @@ it('requires a decision when a selected 42 ILS row moves from the 17th to the 3r
   expect(original.selected).toBe(true);
   expect(reviewChoice(edited('18', 'חנות דמה חדשה'), original).choice.selected).toBe(true);
   const planned = edited('03');
+  const pendingChoices = { [planned.id]: original };
+  expect(selectReviewedRows([planned], pendingChoices, () => false)).toEqual(pendingChoices);
   expect(reviewChoice(planned, original)).toMatchObject({ pending: true, choice: { selected: false } });
   const save = (choice: typeof original) => buildImportTransactions([{ planned, choice }], { categories: cats, now: 1 });
   expect(save(original)).toHaveLength(0);
@@ -118,4 +121,22 @@ it('keeps exact minor units and source order when invalid rows are interleaved',
     [planned[0]!.id, 1, 'USD', 'synthetic'],
     [planned[2]!.id, 101, undefined, 'synthetic'],
   ]);
+});
+
+it('preserves manual and cleared categories when assigning matching merchants', () => {
+  const first = planRows([row()], 'household', [], cats)[0]!;
+  const rows = [
+    first,
+    { ...first, id: 'same' },
+    { ...first, id: 'manual' },
+    { ...first, id: 'cleared' },
+    { ...first, id: 'income', row: { ...first.row, type: 'income' as const } },
+  ];
+  const original = { manual: { categoryId: 'chosen' }, cleared: { categoryId: '' } };
+  const result = applyMerchantCategory(rows, original, first, 'food');
+  expect(result).toEqual({ ...original, [first.id]: { categoryId: 'food' }, same: { categoryId: 'food' } });
+  expect(assignMissingCategories(rows, result, 'expense', 'fallback')).toEqual({
+    ...result, cleared: { categoryId: 'fallback' },
+  });
+  expect(result.cleared).toEqual({ categoryId: '' });
 });
