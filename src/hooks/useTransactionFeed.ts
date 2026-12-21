@@ -17,13 +17,13 @@ const EMPTY: TransactionRecord[] = [];
 type FeedKind = 'month' | 'upTo';
 const listeners = { month: subscribeMonthTransactions, upTo: subscribeTransactionsUpTo };
 
-export function useTransactionFeed(
+export function useRawTransactionFeed(
   kind: FeedKind,
   uid: string,
   scope: Scope,
   yearMonth: YearMonth,
   enabled: boolean,
-): TransactionResult & { retry: () => void } {
+) {
   const key = `${uid}|${scope}|${kind}|${yearMonth}`;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{
@@ -37,20 +37,20 @@ export function useTransactionFeed(
 
   useEffect(() => {
     if (!enabled) return;
-    return listeners[kind](
+    let active = true;
+    const unsubscribe = listeners[kind](
       uid,
       scope,
       yearMonth,
-      (items) => setState({ key, items, error: null }),
-      (error) => setState({ key, items: [], error }),
+      (items) => active && setState({ key, items, error: null }),
+      (error) => active && setState({ key, items: [], error }),
     );
+    return () => { active = false; unsubscribe(); };
   }, [uid, scope, kind, yearMonth, enabled, key, attempt]);
 
   const isCurrent = enabled && state.key === key;
-  const converted = useConvertedTransactions(isCurrent ? state.items : EMPTY);
   return {
-    items: converted.items,
-    all: converted.all,
+    records: isCurrent ? state.items : EMPTY,
     loading: enabled && !isCurrent,
     error: isCurrent ? state.error : null,
     retry: () => {
@@ -58,4 +58,16 @@ export function useTransactionFeed(
       setAttempt((n) => n + 1);
     },
   };
+}
+
+export function useTransactionFeed(
+  kind: FeedKind,
+  uid: string,
+  scope: Scope,
+  yearMonth: YearMonth,
+  enabled: boolean,
+): TransactionResult & {retry: () => void} {
+  const {records, ...status} = useRawTransactionFeed(kind, uid, scope, yearMonth, enabled);
+  const {items, all} = useConvertedTransactions(records);
+  return {items, all, ...status};
 }

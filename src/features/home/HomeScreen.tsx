@@ -1,3 +1,4 @@
+import { spaceBalance } from "../../domain/spaceBalance";
 import { MultiCurrencySummary } from "../../components/MultiCurrencySummary";
 import { useIsWide } from "../../hooks/useIsWide";
 import { useLayoutEffect, useMemo } from "react";
@@ -35,7 +36,6 @@ import { SavingsMeter } from "./SavingsMeter";
 import { useBudgets } from "../../hooks/useBudgets";
 import { effectiveSavingsGoal } from "../../domain/budget";
 import {
-  earliestDate,
   notStartedText,
   previousStageHeadline,
   sinceStartText,
@@ -138,31 +138,18 @@ export function HomeScreen({preview=false}:{preview?:boolean}={}) {
     [household.items, transferAgorot],
   );
 
+  const comparisonDay = Number(todayIso().slice(8, 10));
   const previousStage = useMemo(() => {
     if (!compare || prevBusiness.loading || prevHousehold.loading) return null;
     if (prevBusiness.error || prevHousehold.error) return null;
-    const day = Number(todayIso().slice(8, 10));
-    const bizAll = uptoDayOfMonth(prevBusiness.items, day);
-    if (isBusiness) {
-      const own = bizAll.filter((t) => businessIdOf(t) === space.businessId);
-      return own.length === 0 ? null : totalsOf(own).balanceAgorot;
-    }
-    const hh = uptoDayOfMonth(prevHousehold.items, day);
-    const counted = new Set(countedIds);
-    const prevTransfer = transferFromBusinesses(
-      bizAll.filter((t) => counted.has(businessIdOf(t))),
-      settings.businessTransferMode,
-    );
-    if (hh.length === 0 && prevTransfer === 0) return null;
-    return householdTotals(hh, prevTransfer).balanceAgorot;
+    const businessRows = uptoDayOfMonth(prevBusiness.items, comparisonDay);
+    const homeRows = uptoDayOfMonth(prevHousehold.items, comparisonDay);
+    return spaceBalance(businessRows, homeRows, isBusiness ? space.businessId : null,
+      countedIds, settings.businessTransferMode)?.balanceAgorot ?? null;
   }, [
-    compare,
-    prevBusiness,
-    prevHousehold,
-    isBusiness,
-    space.businessId,
-    countedIds,
-    settings.businessTransferMode,
+    compare, comparisonDay, prevBusiness.loading, prevBusiness.items, prevBusiness.error,
+    prevHousehold.loading, prevHousehold.items, prevHousehold.error, isBusiness,
+    space.businessId, countedIds, settings.businessTransferMode,
   ]);
   // הוצאות החודש הקודם להשוואה בכרטיס "לאן הלך הכסף": במלואו, ועד אותו יום בחודש הנוכחי
   const prevScopeItems = useMemo(
@@ -175,9 +162,9 @@ export function HomeScreen({preview=false}:{preview?:boolean}={}) {
   const prevStageScopeItems = useMemo(
     () =>
       compare
-        ? uptoDayOfMonth(prevScopeItems, Number(todayIso().slice(8, 10)))
+        ? uptoDayOfMonth(prevScopeItems, comparisonDay)
         : undefined,
-    [compare, prevScopeItems],
+    [compare, prevScopeItems, comparisonDay],
   );
   const previousHeadline =
     previousStage === null ? null : previousStageHeadline(previousStage);
@@ -223,35 +210,12 @@ export function HomeScreen({preview=false}:{preview?:boolean}={}) {
       allHousehold.error
     )
       return null;
-    if (isBusiness) {
-      const own = allBusiness.items.filter(
-        (t) => businessIdOf(t) === space.businessId,
-      );
-      if (own.length === 0) return null;
-      return {
-        balanceAgorot: totalsOf(own).balanceAgorot,
-        since: earliestDate(own),
-      };
-    }
-    const counted = new Set(countedIds);
-    const countedBusinessItems = allBusiness.items.filter((t) => counted.has(businessIdOf(t)));
-    const transfer = transferFromBusinesses(countedBusinessItems, settings.businessTransferMode);
-    if (allHousehold.items.length === 0 && transfer === 0) return null;
-    return {
-      balanceAgorot: householdTotals(allHousehold.items, transfer)
-        .balanceAgorot,
-      since: earliestDate([
-        ...allHousehold.items,
-        ...countedBusinessItems,
-      ]),
-    };
+    return spaceBalance(allBusiness.items, allHousehold.items, isBusiness ? space.businessId : null,
+      countedIds, settings.businessTransferMode);
   }, [
-    allBusiness,
-    allHousehold,
-    isBusiness,
-    space.businessId,
-    countedIds,
-    settings.businessTransferMode,
+    allBusiness.items, allBusiness.loading, allBusiness.error,
+    allHousehold.items, allHousehold.loading, allHousehold.error,
+    isBusiness, space.businessId, countedIds, settings.businessTransferMode,
   ]);
   const sinceStartHeadline =
     sinceStart === null ? null : sinceStartText(sinceStart.balanceAgorot);

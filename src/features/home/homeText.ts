@@ -68,10 +68,3 @@ export function sinceStartText(balanceAgorot: number): { text: string; amountAgo
     tone: plus ? 'plus' : 'minus',
   };
 }
-
-/** התאריך המוקדם ביותר ברשימה (YYYY-MM-DD), או null אם הרשימה ריקה. */
-export function earliestDate(items: readonly { date: string }[]): string | null {
-  let min: string | null = null;
-  for (const t of items) if (min === null || t.date < min) min = t.date;
-  return min;
-}

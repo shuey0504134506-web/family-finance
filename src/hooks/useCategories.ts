@@ -1,5 +1,5 @@
 import {todayIso,addMonths} from '../domain/dates';
-import {useMonthTransactions} from './useMonthTransactions';
+import {useRawTransactionFeed} from './useTransactionFeed';
 import {rankCategories} from '../domain/categoryUsage';
 import type {Space} from '../domain/spaces';
 import {useMemo} from 'react';
@@ -13,9 +13,9 @@ export function useCategories(uid: string, space?: Space): { categories: Categor
   const { data, loading, error } = useAccountSubscription(uid, subscribeCategories);
   const source=data ?? empty;
   const month=todayIso().slice(0,7);
-  const current=useMonthTransactions(uid,space?.scope??'household',month,!!space);
-  const previous=useMonthTransactions(uid,space?.scope??'household',addMonths(month,-1),!!space);
-  const categories=useMemo(()=>space?rankCategories(source,[...current.all,...previous.all],space):source,
-    [source,current.all,previous.all,space]);
+  const current=useRawTransactionFeed('month',uid,space?.scope??'household',month,!!space);
+  const previous=useRawTransactionFeed('month',uid,space?.scope??'household',addMonths(month,-1),!!space);
+  const categories=useMemo(()=>space?rankCategories(source,[...current.records,...previous.records],space):source,
+    [source,current.records,previous.records,space]);
   return {loading,error,categories};
 }

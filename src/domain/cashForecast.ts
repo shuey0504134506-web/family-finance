@@ -64,6 +64,10 @@ function addRefunds(entries: ForecastEntry[], history: readonly Transaction[], c
   for (const [key, series] of groups(history.filter(t => t.counterparty.trim()), keys)) {
     const credits = series.filter(t => t.type === 'income').sort((a, b) => a.date.localeCompare(b.date));
     const debits = series.filter(t => t.type === 'expense').sort((a, b) => b.date.localeCompare(a.date));
+    // Only the last six pairs can contribute. With more than eight records
+    // on either side the existing 75% acceptance threshold cannot be reached.
+    const minimum = Math.max(3, Math.ceil(credits.length * 0.75), Math.ceil(debits.length * 0.75));
+    if (minimum > Math.min(6, credits.length, debits.length)) continue;
     const consumed = new Set<string>();
     const pairs = credits.flatMap(credit => {
       const debit = debits.find(t => {
@@ -74,7 +78,7 @@ function addRefunds(entries: ForecastEntry[], history: readonly Transaction[], c
       consumed.add(debit.id);
       return [{ credit, lag: forecastDayGap(debit.date, credit.date), ratio: credit.amountAgorot / debit.amountAgorot }];
     }).slice(-6);
-    if (pairs.length < 3 || pairs.length < Math.ceil(credits.length * 0.75) || pairs.length < Math.ceil(debits.length * 0.75)) continue;
+    if (pairs.length < minimum) continue;
     const sample = pairs[pairs.length - 1].credit;
     const lags = pairs.map(p => p.lag);
     const ratios = pairs.map(p => p.ratio);
@@ -138,13 +142,20 @@ export function forecastCashFlow(transactions: readonly Transaction[], orders: r
   const entries: ForecastEntry[] = planned.map(t => ({ ...fromTransaction(t, 'entered'), date: t.date }));
   const represented = new Set<string>();
 
+  const monthEnd = dueDateIn(month, 31);
+  const nearStart = addForecastDays(month + '-01', -7);
+  const nearEnd = addForecastDays(monthEnd, 7);
+  const refundStart = addForecastDays(month + '-01', -21);
+  const postedOrders = new Set(thisMonth.map(t => t.standingOrderId));
+  const currentMerchants = groups(thisMonth, transactionKey);
+
   for (const order of orders) {
     const key = merchantKey(order.name, order.type, currencyOf(order), order.categoryId);
     represented.add(key);
-    const date = dueDatesUpTo(order, dueDateIn(month, 31)).find(due => due.startsWith(month));
-    if (!date || today > addForecastDays(date, 3) || thisMonth.some(t => t.standingOrderId === order.id ||
-      (transactionKey(t) === key && Math.abs(forecastDayGap(date, t.date)) <= 3
-        && Math.abs(t.amountAgorot - order.amountAgorot) <= order.amountAgorot * 0.2))) continue;
+    const date = dueDatesUpTo(order, monthEnd).find(due => due.startsWith(month));
+    if (!date || today > addForecastDays(date, 3) || postedOrders.has(order.id) ||
+        currentMerchants.get(key)?.some(t => Math.abs(forecastDayGap(date, t.date)) <= 3
+          && Math.abs(t.amountAgorot - order.amountAgorot) <= order.amountAgorot * 0.2)) continue;
     entries.push({
       id: 'order:' + order.id, type: order.type, name: order.name, category: order.categoryName,
       amountAgorot: order.amountAgorot, currency: currencyOf(order), date, source: 'order',
@@ -153,8 +164,7 @@ export function forecastCashFlow(transactions: readonly Transaction[], orders: r
 
   const historyStart = addMonths(month, -36) + '-01';
   const history = records.filter(t => t.date >= historyStart && t.date < month && !t.standingOrderId && !represented.has(transactionKey(t)));
-  const postedNearMonth = groups(records.filter(t => t.date >= addForecastDays(month + '-01', -7)
-    && t.date <= addForecastDays(dueDateIn(month, 31), 7)), transactionKey);
+  const postedNearMonth = groups(records.filter(t => t.date >= nearStart && t.date <= nearEnd), transactionKey);
   const patterned = new Set<string>();
   for (const [key, series] of groups(history.filter(t => t.counterparty.trim() || hasForecastHolidayLabel(`${t.categoryName} ${t.note}`)), transactionKey)) {
     const sorted = [...series].sort((a, b) => a.date.localeCompare(b.date));
@@ -170,8 +180,12 @@ export function forecastCashFlow(transactions: readonly Transaction[], orders: r
     }
   }
 
-  const unclaimed = (t: Transaction) => !t.standingOrderId && !represented.has(transactionKey(t)) && !patterned.has(transactionKey(t));
-  addRefunds(entries, history, records.filter(t => t.date >= addForecastDays(month + '-01', -21) && t.date <= dueDateIn(month, 31)), today, patterned);
+  const unclaimed = (t: Transaction) => {
+    if (t.standingOrderId) return false;
+    const key = transactionKey(t);
+    return !represented.has(key) && !patterned.has(key);
+  };
+  addRefunds(entries, history, records.filter(t => t.date >= refundStart && t.date <= monthEnd), today, patterned);
   addCategoryForecasts(entries, history.filter(unclaimed), thisMonth.filter(unclaimed), records, today);
   return entries.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.name.localeCompare(b.name));
 }
