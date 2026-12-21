@@ -1,17 +1,11 @@
-import {Directory} from '../settings/Directory';
-import {FilePicker,filePayload} from './NoticeFile';
-import { useCallback, useEffect, useState } from 'react';
-import { canVerifyAdminEmail, verifyAdminEmail } from '../../firebase/config';
+import { Directory } from '../settings/Directory';
+import { useMemo, useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { isAdminEmail } from '../../config/admin';
 import {
-  loadAiUsage,
   approveExistingAccounts,
   deleteAccountByAdmin,
-  deleteMessage,
-  replyToMessage,
-  type AdminMessage,
   loadAdminLog,
   loadAdminOverview,
   setAccountNote,
@@ -19,10 +13,8 @@ import {
   setAccountStatus,
   setApprovalRequired,
   subscribeApprovalRequired,
-  setPaymentRequest,
   type AdminOverview,
   type AdminUserRow,
-  type PaymentRequest,
 } from '../../services/adminService';
 import { saveFile } from '../../native/saveFile';
 import {
@@ -30,7 +22,6 @@ import {
   FILTER_LABEL,
   logLine,
   platformLabel,
-  REPLY_TEMPLATES,
   selectAccounts,
   statusLabel,
   USAGE_LABEL,
@@ -45,226 +36,12 @@ import { useAdminMessages } from './useAdminMessages';
 import { AdminPollResults } from './AdminPollResults';
 import { NoticeTemplatePreview } from './NoticeTemplatePreview';
 import { NoticeForm } from './NoticeForm';
-
-
-
-function dateOnly(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
-}
-
-/** YYYY-MM-DD של התאריך המקומי, לשדה תאריך */
-function inputDate(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-/** המועד הוא סוף היום שנבחר (23:59 בשעון המכשיר). */
-function endOfDay(value: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return null;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59).getTime();
-}
-
-function PaymentForm({
-  row,
-  onSaved,
-  onCancel,
-}: {
-  row: AdminUserRow;
-  onSaved: () => void;
-  onCancel: () => void;
-}) {
-  const existing = row.payment;
-  const [date, setDate] = useState(existing ? inputDate(existing.dueAt) : '');
-  const [amountText, setAmountText] = useState(existing?.amountText ?? '');
-  const [url, setUrl] = useState(existing?.url ?? '');
-  const [message, setMessage] = useState(existing?.message ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (payment: PaymentRequest | null) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await setPaymentRequest(row.uid, payment);
-      onSaved();
-    } catch (e) {
-      const msg = (e as { message?: string }).message;
-      setError(msg && /https/.test(msg) ? 'קישור התשלום חייב להתחיל ב-https://' : 'השמירה נכשלה. יש לבדוק את הפרטים ולנסות שוב.');
-      setBusy(false);
-    }
-  };
-
-  const save = () => {
-    const dueAt = endOfDay(date);
-    if (dueAt === null) {
-      setError('יש לבחור מועד נעילה.');
-      return;
-    }
-    void run({ dueAt, amountText: amountText.trim(), url: url.trim(), message: message.trim() });
-  };
-
-  return (
-    <div className="stack" role="group" aria-label="דרישת תשלום">
-      <label className="field-label" htmlFor={`pay-date-${row.uid}`}>נעילה בסוף היום</label>
-      <input id={`pay-date-${row.uid}`} className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      <label className="field-label" htmlFor={`pay-amount-${row.uid}`}>סכום (טקסט חופשי, לא חובה)</label>
-      <input id={`pay-amount-${row.uid}`} className="input" maxLength={60} value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="לדוגמה: 50 ₪ לחודש" />
-      <label className="field-label" htmlFor={`pay-url-${row.uid}`}>קישור לתשלום (לא חובה)</label>
-      <input id={`pay-url-${row.uid}`} className="input" dir="ltr" inputMode="url" maxLength={500} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
-      <label className="field-label" htmlFor={`pay-msg-${row.uid}`}>הודעה למשתמש (לא חובה)</label>
-      <textarea id={`pay-msg-${row.uid}`} className="input" rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
-      <p className="muted small">עד מועד הנעילה מוצג למשתמש פס תזכורת בשבוע האחרון. אחריו האפליקציה ננעלת, והנתונים נשמרים.</p>
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
-      <div className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>שמירה</button>
-        {existing ? (
-          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void run(null)}>הסרת דרישת תשלום</button>
-        ) : null}
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>ביטול</button>
-      </div>
-    </div>
-  );
-}
-
-function AccountUsage({uid}:{uid:string}){
-  const [usage,set]=useState<{requests:number;tokens:number}>();
-  useEffect(()=>{
-    let active=true;
-    void loadAiUsage(uid).then(result=>{if(active)set(result);}).catch(()=>undefined);
-    return ()=>{active=false;};
-  },[uid]);
-  if(!usage)return null;
-  return <div><dt>שימוש ב־AI החודש</dt><dd>{usage.requests} בקשות · {usage.tokens.toLocaleString()} טוקנים שדווחו</dd></div>;
-}
-
-function Messages({
-  list,
-  loadError,
-  search,
-  emailOf,
-}: {
-  list: AdminMessage[] | null;
-  loadError: boolean;
-  search: string;
-  /** אימייל לפי מזהה חשבון, להודעות ישנות שנשמרו בלי אימייל */
-  emailOf: ReadonlyMap<string, string>;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  const [replyId, setReplyId] = useState<string | null>(null);
-  const [file,choose]=useState<File>();
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const send = async (m: AdminMessage) => {
-    if (!draft.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await replyToMessage(m.id, draft.trim(),await filePayload(file));
-      setReplyId(null);
-      setDraft('');choose(undefined);
-    } catch {
-      setError('המענה לא נשלח. יש לנסות שוב.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async (m: AdminMessage) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await deleteMessage(m.id);
-    } catch {
-      setError('המחיקה נכשלה.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const q = search.trim().toLowerCase();
-  const shown = (list ?? []).filter(
-    (m) => !q || `${m.email || emailOf.get(m.uid) || ''} ${m.text} ${m.reply}`.toLowerCase().includes(q),
-  );
-  return (
-    <div className="stack">
-      {loadError ? (
-        <p className="form-error" role="alert">
-          לא הצלחנו לטעון את ההודעות. ייתכן שכללי Firestore החדשים עוד לא פורסמו.
-        </p>
-      ) : null}
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
-      {list && shown.length === 0 ? <p className="muted">{q ? 'לא נמצאו הודעות.' : 'אין הודעות.'}</p> : null}
-      <ul className="tx-list admin-list" aria-label="הודעות">
-        {shown.map((m) => (
-          <li key={m.id} className="txc">
-            <div className="txc-top">
-              <span className="txc-title" dir="ltr">{m.email || emailOf.get(m.uid) || 'חשבון שנמחק'}</span>
-            </div>
-            <div className="txc-note">{dateTime(m.createdAt)}{m.reply ? '' : ' · ללא מענה'}</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
-            {m.reply ? (
-              <div className="txc-note" style={{ whiteSpace: 'pre-wrap' }}>
-                {`עניתי (${dateTime(m.repliedAt)}): ${m.reply}`}
-              </div>
-            ) : null}
-            {replyId === m.id ? (
-              <div className="stack">
-                <label className="field-label" htmlFor={`reply-${m.id}`}>תשובה (קופצת אצל המשתמש)</label>
-                <div className="form-actions" aria-label="תבניות תשובה">
-                  {REPLY_TEMPLATES.map((t) => (
-                    <button key={t.label} type="button" className="btn btn-outline btn-small" onClick={() => setDraft(t.text)}>
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-                <textarea id={`reply-${m.id}`} className="input" rows={3} maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} />
-                <FilePicker file={file} choose={choose} busy={busy}/>
-                <div className="form-actions">
-                  <button type="button" className="btn btn-primary reply-submit" disabled={busy || !draft.trim()} onClick={() => void send(m)}>שליחת תשובה</button>
-                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setReplyId(null)}>ביטול</button>
-                </div>
-              </div>
-            ) : (
-              <div className="form-actions">
-                <button type="button" className="btn btn-outline" onClick={() => { setReplyId(m.id); setDraft('');choose(undefined); }}>
-                  {m.reply ? 'מענה נוסף' : 'מענה'}
-                </button>
-                <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void remove(m)}>
-                  מחיקה
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function SearchBox({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
-  return (
-    <input
-      type="search"
-      className="input"
-      aria-label={label}
-      placeholder={label}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
-
-function dateTime(ms: number | null): string {
-  if (!ms) return 'אף פעם';
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+import { dateTime, dateOnly } from './adminDates';
+import { PaymentForm } from './PaymentForm';
+import { AccountUsage } from './AccountUsage';
+import { Messages } from './AdminMessages';
+import { SearchBox } from './SearchBox';
+import { AdminVerification } from './AdminVerification';
 
 /**
  * מסך מנהל (קריאה בלבד): כל החשבונות ונתוני שימוש כלליים.
@@ -272,57 +49,9 @@ function dateTime(ms: number | null): string {
  */
 export function AdminScreen() {
   const { user } = useReadyAuth();
-  if (!isAdminEmail(user.email) || (user as { offlineOnly?: boolean }).offlineOnly) return <Navigate to="/" replace />;
+  if (!isAdminEmail(user.email) || (user as { offlineOnly?: boolean }).offlineOnly)
+    return <Navigate to="/" replace />;
   return <AdminContent uid={user.uid} />;
-}
-
-function AdminVerification({ retry }: { retry: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const { user } = useReadyAuth();
-
-  async function verify(send: boolean) {
-    if (!canVerifyAdminEmail || !isAdminEmail(user.email)) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      const result = await verifyAdminEmail(user.uid, send);
-      if (result === 'verified') {
-        retry();
-      } else if (result === 'sent') {
-        setMessage('נשלח מייל אימות. לאחר לחיצה על הקישור במייל, חזור לכאן ולחץ על „בדיקת אימות”.');
-      } else {
-        setMessage('כתובת המייל עדיין לא אומתה. יש לפתוח את קישור האימות שנשלח למייל.');
-      }
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      setMessage(code === 'auth/too-many-requests'
-        ? 'בוצעו יותר מדי ניסיונות. אפשר לבדוק אם מייל האימות כבר הגיע, או לנסות שוב מאוחר יותר.'
-        : 'לא הצלחנו להשלים את בדיקת האימות. יש לבדוק את החיבור ולנסות שוב.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="card error-card">
-      <p role="alert">כדי לפתוח את מסך הניהול צריך לאמת את כתובת המייל של חשבון המנהל.</p>
-      {!canVerifyAdminEmail ? (
-        <p>יש להשלים את אימות המייל במסך הניהול באתר, ואז לצאת ולהתחבר מחדש בתוכנה.</p>
-      ) : (
-        <>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void verify(true)}>
-            שליחת מייל אימות
-          </button>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void verify(false)}>
-            בדיקת אימות
-          </button>
-        </>
-      )}
-      <button type="button" className="btn btn-secondary" disabled={busy} onClick={retry}>ניסיון חוזר</button>
-      {message && <p role="status">{message}</p>}
-    </div>
-  );
 }
 
 function AdminContent({ uid }: { uid: string }) {
@@ -363,7 +92,9 @@ function AdminContent({ uid }: { uid: string }) {
     try {
       await setApprovalRequired(!approvalRequired);
     } catch {
-      setActionError('השינוי נכשל. אם כללי האבטחה החדשים עוד לא פורסמו, יש לפרוס אותם קודם. אחרת, לבדוק חיבור ולנסות שוב.');
+      setActionError(
+        'השינוי נכשל. אם כללי האבטחה החדשים עוד לא פורסמו, יש לפרוס אותם קודם. אחרת, לבדוק חיבור ולנסות שוב.',
+      );
     } finally {
       setApprovalBusy(false);
     }
@@ -376,7 +107,8 @@ function AdminContent({ uid }: { uid: string }) {
     loadAdminOverview()
       .then(setData)
       .catch((e: { code?: string }) => {
-        if (e.code === 'functions/permission-denied' || e.code === 'functions/unauthenticated') setNeedsVerification(true);
+        if (e.code === 'functions/permission-denied' || e.code === 'functions/unauthenticated')
+          setNeedsVerification(true);
         setError(
           e.code === 'functions/permission-denied'
             ? 'אין הרשאה.'
@@ -451,15 +183,20 @@ function AdminContent({ uid }: { uid: string }) {
   };
   const loadLogNow = () => {
     setLogError(false);
-    loadAdminLog().then(setLog).catch(() => setLogError(true));
+    loadAdminLog()
+      .then(setLog)
+      .catch(() => setLogError(true));
   };
   useEffect(() => {
     if (openId === 'log' && log === null) loadLogNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
 
-  const emailOf = new Map((data?.users ?? []).map((u) => [u.uid, u.email] as const));
-  const filteredUsers = selectAccounts(data?.users ?? [], sort, filter, data?.generatedAt ?? 0, accountSearch, approvalRequired);
+  const emailOf = useMemo(() => new Map((data?.users ?? []).map((u) => [u.uid, u.email] as const)), [data]);
+  const filteredUsers = useMemo(
+    () => selectAccounts(data?.users ?? [], sort, filter, data?.generatedAt ?? 0, accountSearch, approvalRequired),
+    [data, sort, filter, accountSearch, approvalRequired],
+  );
 
   return (
     <div className="app-shell">
@@ -483,46 +220,82 @@ function AdminContent({ uid }: { uid: string }) {
             <Directory admin>
               <SectionItem id="summary" title="סיכום כללי">
                 <div className="stack">
-              <dl className="detail-list">
-                <div><dt>חשבונות</dt><dd>{data.totals.accounts}</dd></div>
-                <div><dt>נכנסו ב-24 שעות</dt><dd>{data.totals.active24h}</dd></div>
-                <div><dt>נכנסו בשבוע</dt><dd>{data.totals.active7d}</dd></div>
-                <div><dt>נכנסו בחודש</dt><dd>{data.totals.active30d}</dd></div>
-                <div><dt>חשבונות חדשים בשבוע</dt><dd>{data.totals.newLast7d}</dd></div>
-                <div><dt>חסומים</dt><dd>{data.totals.disabled}</dd></div>
-                <div><dt>עם דרישת תשלום</dt><dd>{data.totals.paymentRequired}</dd></div>
-                <div><dt>{approvalRequired === false ? 'נרשמו בלי אישור (הדרישה כבויה)' : 'ממתינים לאישור'}</dt><dd>{data.totals.pending}</dd></div>
-                <div><dt>בלי החלטה (קיימים)</dt><dd>{data.totals.undecided}</dd></div>
-              </dl>
-              {data.totals.pending + data.totals.undecided > 0 && (
-                <div className="stack">
-                  {confirmAll ? (
-                    <div className="form-actions" role="alertdialog" aria-label="אישור">
-                      <p className="muted small">
-                        לאשר את כל החשבונות הממתינים והקיימים בלי החלטה? חשבונות חסומים לא ישתנו.
-                      </p>
-                      <button type="button" className="btn btn-primary" onClick={() => void approveAll()}>
-                        כן, לאשר הכול
-                      </button>
-                      <button type="button" className="btn btn-secondary" onClick={() => setConfirmAll(false)}>
-                        ביטול
-                      </button>
+                  <dl className="detail-list">
+                    <div>
+                      <dt>חשבונות</dt>
+                      <dd>{data.totals.accounts}</dd>
                     </div>
-                  ) : (
-                    <button type="button" className="btn btn-secondary" onClick={() => setConfirmAll(true)}>
-                      אישור כל החשבונות הקיימים
-                    </button>
+                    <div>
+                      <dt>נכנסו ב-24 שעות</dt>
+                      <dd>{data.totals.active24h}</dd>
+                    </div>
+                    <div>
+                      <dt>נכנסו בשבוע</dt>
+                      <dd>{data.totals.active7d}</dd>
+                    </div>
+                    <div>
+                      <dt>נכנסו בחודש</dt>
+                      <dd>{data.totals.active30d}</dd>
+                    </div>
+                    <div>
+                      <dt>חשבונות חדשים בשבוע</dt>
+                      <dd>{data.totals.newLast7d}</dd>
+                    </div>
+                    <div>
+                      <dt>חסומים</dt>
+                      <dd>{data.totals.disabled}</dd>
+                    </div>
+                    <div>
+                      <dt>עם דרישת תשלום</dt>
+                      <dd>{data.totals.paymentRequired}</dd>
+                    </div>
+                    <div>
+                      <dt>{approvalRequired === false ? 'נרשמו בלי אישור (הדרישה כבויה)' : 'ממתינים לאישור'}</dt>
+                      <dd>{data.totals.pending}</dd>
+                    </div>
+                    <div>
+                      <dt>בלי החלטה (קיימים)</dt>
+                      <dd>{data.totals.undecided}</dd>
+                    </div>
+                  </dl>
+                  {data.totals.pending + data.totals.undecided > 0 && (
+                    <div className="stack">
+                      {confirmAll ? (
+                        <div className="form-actions" role="alertdialog" aria-label="אישור">
+                          <p className="muted small">
+                            לאשר את כל החשבונות הממתינים והקיימים בלי החלטה? חשבונות חסומים לא ישתנו.
+                          </p>
+                          <button type="button" className="btn btn-primary" onClick={() => void approveAll()}>
+                            כן, לאשר הכול
+                          </button>
+                          <button type="button" className="btn btn-secondary" onClick={() => setConfirmAll(false)}>
+                            ביטול
+                          </button>
+                        </div>
+                      ) : (
+                        <button type="button" className="btn btn-secondary" onClick={() => setConfirmAll(true)}>
+                          אישור כל החשבונות הקיימים
+                        </button>
+                      )}
+                    </div>
                   )}
-                </div>
-              )}
-              {notice ? <p className="muted small" role="status">{notice}</p> : null}
-              {actionError ? <p className="form-error" role="alert">{actionError}</p> : null}
-              {data.truncated ? <p className="muted small">מוצגים 1,000 החשבונות הראשונים בלבד.</p> : null}
-              <p className="muted small">עודכן ב-{dateTime(data.generatedAt)}. מוצגים מספרים כלליים בלבד, בלי סכומים ובלי תוכן הפעולות.</p>
-              <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
-                {loading ? 'מרענן…' : 'רענון'}
-              </button>
-
+                  {notice ? (
+                    <p className="muted small" role="status">
+                      {notice}
+                    </p>
+                  ) : null}
+                  {actionError ? (
+                    <p className="form-error" role="alert">
+                      {actionError}
+                    </p>
+                  ) : null}
+                  {data.truncated ? <p className="muted small">מוצגים 1,000 החשבונות הראשונים בלבד.</p> : null}
+                  <p className="muted small">
+                    עודכן ב-{dateTime(data.generatedAt)}. מוצגים מספרים כלליים בלבד, בלי סכומים ובלי תוכן הפעולות.
+                  </p>
+                  <button type="button" className="btn btn-secondary" onClick={load} disabled={loading}>
+                    {loading ? 'מרענן…' : 'רענון'}
+                  </button>
                 </div>
               </SectionItem>
 
@@ -536,7 +309,8 @@ function AdminContent({ uid }: { uid: string }) {
                         : 'דרישת האישור כבויה: חשבון חדש נכנס ומשתמש באפליקציה מיד, בלי אישור.'}
                   </p>
                   <p className="muted small">
-                    אפשר להפעיל או לכבות בכל עת. כשהיא מופעלת, חשבונות ממתינים נעצרים עד אישור, וחשבונות שכבר אושרו ממשיכים כרגיל.
+                    אפשר להפעיל או לכבות בכל עת. כשהיא מופעלת, חשבונות ממתינים נעצרים עד אישור, וחשבונות שכבר אושרו
+                    ממשיכים כרגיל.
                   </p>
                   <button
                     type="button"
@@ -551,71 +325,91 @@ function AdminContent({ uid }: { uid: string }) {
 
               <SectionItem id="activity" title="כניסות לאפליקציה (14 ימים)">
                 <div className="stack">
-              <ul className="share-list" aria-label="פתיחות לפי יום">
-                {data.daily.map((d) => {
-                  const max = Math.max(1, ...data.daily.map((x) => x.opens));
-                  const isOpen = openDay === d.date;
-                  return (
-                    <li key={d.date}>
-                      <button
-                        type="button"
-                        className="day-btn"
-                        aria-expanded={isOpen}
-                        disabled={d.opens === 0}
-                        onClick={() => setOpenDay(isOpen ? null : d.date)}
-                      >
-                        <span className="row-between">
-                          <span>{d.date.slice(8)}/{d.date.slice(5, 7)}</span>
-                          <span>{d.opens} פתיחות · {d.activeAccounts} חשבונות</span>
-                        </span>
-                        <span className="share-bar share-income" aria-hidden="true">
-                          <span style={{ width: `${d.opens === 0 ? 0 : Math.max(2, (d.opens / max) * 100)}%` }} />
-                        </span>
-                      </button>
-                      {isOpen ? (
-                        d.accounts ? (
-                          <ul className="day-accounts">
-                            {d.accounts.map((a) => (
-                              <li key={a.uid} className="row-between">
-                                <span className="day-email">{a.email || a.uid}</span>
-                                <span>{a.opens} פתיחות</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="muted small">הפירוט לפי חשבון זמין אחרי פריסה מחדש של פונקציות השרת.</p>
-                        )
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
+                  <ul className="share-list" aria-label="פתיחות לפי יום">
+                    {data.daily.map((d) => {
+                      const max = Math.max(1, ...data.daily.map((x) => x.opens));
+                      const isOpen = openDay === d.date;
+                      return (
+                        <li key={d.date}>
+                          <button
+                            type="button"
+                            className="day-btn"
+                            aria-expanded={isOpen}
+                            disabled={d.opens === 0}
+                            onClick={() => setOpenDay(isOpen ? null : d.date)}
+                          >
+                            <span className="row-between">
+                              <span>
+                                {d.date.slice(8)}/{d.date.slice(5, 7)}
+                              </span>
+                              <span>
+                                {d.opens} פתיחות · {d.activeAccounts} חשבונות
+                              </span>
+                            </span>
+                            <span className="share-bar share-income" aria-hidden="true">
+                              <span
+                                style={{ width: `${d.opens === 0 ? 0 : Math.max(2, (d.opens / max) * 100)}%` }}
+                              />
+                            </span>
+                          </button>
+                          {isOpen ? (
+                            d.accounts ? (
+                              <ul className="day-accounts">
+                                {d.accounts.map((a) => (
+                                  <li key={a.uid} className="row-between">
+                                    <span className="day-email">{a.email || a.uid}</span>
+                                    <span>{a.opens} פתיחות</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="muted small">
+                                הפירוט לפי חשבון זמין אחרי פריסה מחדש של פונקציות השרת.
+                              </p>
+                            )
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               </SectionItem>
 
-              <SectionItem id="messages" title={`הודעות ממשתמשים${unanswered > 0 ? ` (${unanswered} ללא מענה)` : ''}`}>
+              <SectionItem
+                id="messages"
+                title={`הודעות ממשתמשים${unanswered > 0 ? ` (${unanswered} ללא מענה)` : ''}`}
+              >
                 <div className="stack">
-                {noticeFor === 'all' ? (
-                  <NoticeForm
-                    key={uid}
-                    target="all"
-                    adminUid={uid}
-                    onCancel={() => setNoticeFor(null)}
-                    onDone={(m) => {
-                      setNoticeFor(null);
-                      setNotice(m);
-                    }}
-                  />
-                ) : (
-                  <button type="button" className="btn btn-outline" onClick={() => setNoticeFor('all')}>
-                    הודעה לכל החשבונות
-                  </button>
-                )}
-                  {notice ? <p className="muted small" role="status">{notice}</p> : null}
+                  {noticeFor === 'all' ? (
+                    <NoticeForm
+                      key={uid}
+                      target="all"
+                      adminUid={uid}
+                      onCancel={() => setNoticeFor(null)}
+                      onDone={(m) => {
+                        setNoticeFor(null);
+                        setNotice(m);
+                      }}
+                    />
+                  ) : (
+                    <button type="button" className="btn btn-outline" onClick={() => setNoticeFor('all')}>
+                      הודעה לכל החשבונות
+                    </button>
+                  )}
+                  {notice ? (
+                    <p className="muted small" role="status">
+                      {notice}
+                    </p>
+                  ) : null}
                   <NoticeTemplatePreview key={uid} />
                   <AdminPollResults uid={uid} />
                   <SearchBox value={messageSearch} onChange={setMessageSearch} label="חיפוש בהודעות" />
-                  <Messages list={messages.list} loadError={messages.error} search={messageSearch} emailOf={emailOf} />
+                  <Messages
+                    list={messages.list}
+                    loadError={messages.error}
+                    search={messageSearch}
+                    emailOf={emailOf}
+                  />
                 </div>
               </SectionItem>
 
@@ -624,22 +418,36 @@ function AdminContent({ uid }: { uid: string }) {
                   {data.platforms ? (
                     <>
                       <dl className="detail-list">
-                        {Object.entries(data.platforms).sort((a, b) => b[1] - a[1]).map(([k, n]) => (
-                          <div key={k}><dt>{platformLabel(k)}</dt><dd>{n}</dd></div>
-                        ))}
+                        {Object.entries(data.platforms)
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([k, n]) => (
+                            <div key={k}>
+                              <dt>{platformLabel(k)}</dt>
+                              <dd>{n}</dd>
+                            </div>
+                          ))}
                       </dl>
                       {data.versions && Object.keys(data.versions).length > 0 ? (
                         <>
                           <h3 className="section-title">גרסאות בשימוש</h3>
                           <dl className="detail-list">
-                            {Object.entries(data.versions).sort((a, b) => b[0].localeCompare(a[0], 'en', { numeric: true })).map(([k, n]) => {
-                              const [plat, ...ver] = k.split(' ');
-                              return <div key={k}><dt dir="auto">{`${platformLabel(plat)} ${ver.join(' ')}`.trim()}</dt><dd>{n}</dd></div>;
-                            })}
+                            {Object.entries(data.versions)
+                              .sort((a, b) => b[0].localeCompare(a[0], 'en', { numeric: true }))
+                              .map(([k, n]) => {
+                                const [plat, ...ver] = k.split(' ');
+                                return (
+                                  <div key={k}>
+                                    <dt dir="auto">{`${platformLabel(plat)} ${ver.join(' ')}`.trim()}</dt>
+                                    <dd>{n}</dd>
+                                  </div>
+                                );
+                              })}
                           </dl>
                         </>
                       ) : null}
-                      <p className="muted small">לפי הפתיחה האחרונה של כל חשבון. חשבון שלא פתח את האפליקציה מאז העדכון מופיע כ"לא ידוע".</p>
+                      <p className="muted small">
+                        לפי הפתיחה האחרונה של כל חשבון. חשבון שלא פתח את האפליקציה מאז העדכון מופיע כ"לא ידוע".
+                      </p>
                     </>
                   ) : (
                     <p className="muted small">הנתונים יופיעו אחרי פריסה מחדש של פונקציות השרת.</p>
@@ -660,7 +468,9 @@ function AdminContent({ uid }: { uid: string }) {
                               <span>{w.count} הרשמות</span>
                             </span>
                             <span className="share-bar share-income" aria-hidden="true">
-                              <span style={{ width: `${w.count === 0 ? 0 : Math.max(2, (w.count / max) * 100)}%` }} />
+                              <span
+                                style={{ width: `${w.count === 0 ? 0 : Math.max(2, (w.count / max) * 100)}%` }}
+                              />
                             </span>
                           </li>
                         );
@@ -674,7 +484,11 @@ function AdminContent({ uid }: { uid: string }) {
 
               <SectionItem id="log" title="יומן פעולות מנהל">
                 <div className="stack">
-                  {logError ? <p className="form-error" role="alert">לא הצלחנו לטעון את היומן.</p> : null}
+                  {logError ? (
+                    <p className="form-error" role="alert">
+                      לא הצלחנו לטעון את היומן.
+                    </p>
+                  ) : null}
                   {log && log.length === 0 ? <p className="muted">עוד לא נרשמו פעולות.</p> : null}
                   <ul className="tx-list admin-list" aria-label="יומן פעולות">
                     {(log ?? []).map((e) => (
@@ -684,13 +498,19 @@ function AdminContent({ uid }: { uid: string }) {
                       </li>
                     ))}
                   </ul>
-                  <button type="button" className="btn btn-secondary" onClick={loadLogNow}>רענון היומן</button>
+                  <button type="button" className="btn btn-secondary" onClick={loadLogNow}>
+                    רענון היומן
+                  </button>
                 </div>
               </SectionItem>
 
               <SectionItem id="accounts" title={`חשבונות (${data.users.length})`}>
                 <div className="stack">
-                  <SearchBox value={accountSearch} onChange={setAccountSearch} label="חיפוש חשבון לפי אימייל או סטטוס" />
+                  <SearchBox
+                    value={accountSearch}
+                    onChange={setAccountSearch}
+                    label="חיפוש חשבון לפי אימייל או סטטוס"
+                  />
                   <div className="segmented choice-grid" role="group" aria-label="סינון">
                     {(Object.keys(FILTER_LABEL) as AccountFilter[]).map((f) => (
                       <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -698,19 +518,38 @@ function AdminContent({ uid }: { uid: string }) {
                       </button>
                     ))}
                   </div>
-                  <label className="field-label" htmlFor="acc-sort">מיון לפי</label>
-                  <select id="acc-sort" className="input" value={sort} onChange={(e) => setSort(e.target.value as AccountSort)}>
+                  <label className="field-label" htmlFor="acc-sort">
+                    מיון לפי
+                  </label>
+                  <select
+                    id="acc-sort"
+                    className="input"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value as AccountSort)}
+                  >
                     {(Object.keys(SORT_LABEL) as AccountSort[]).map((k) => (
-                      <option key={k} value={k}>{SORT_LABEL[k]}</option>
+                      <option key={k} value={k}>
+                        {SORT_LABEL[k]}
+                      </option>
                     ))}
                   </select>
                   <p className="muted small">{`מוצגים ${filteredUsers.length} חשבונות`}</p>
                   <div className="form-actions">
-                    <button type="button" className="btn btn-outline" disabled={filteredUsers.length === 0} onClick={() => void exportCsv()}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      disabled={filteredUsers.length === 0}
+                      onClick={() => void exportCsv()}
+                    >
                       ייצוא לאקסל (CSV)
                     </button>
                     {noticeFor !== 'group' ? (
-                      <button type="button" className="btn btn-outline" disabled={filteredUsers.length === 0} onClick={() => setNoticeFor('group')}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={filteredUsers.length === 0}
+                        onClick={() => setNoticeFor('group')}
+                      >
                         הודעה לחשבונות המסוננים
                       </button>
                     ) : null}
@@ -728,167 +567,236 @@ function AdminContent({ uid }: { uid: string }) {
                       }}
                     />
                   ) : null}
-            <ul className="tx-list admin-list" aria-label="חשבונות">
-              {filteredUsers.map((u) => (
-                <li key={u.uid} className={`txc${isAdminEmail(u.email) ? ' txc-admin' : ''}`}>
-                  <div className="txc-top">
-                    <span className="txc-title" dir="ltr">{u.email || u.uid}</span>
-                  </div>
-                  <div className="txc-mid">
-                    <span className="txc-chips">
-                      {isAdminEmail(u.email) ? <span className="txc-chip txc-chip-admin">חשבון מנהל</span> : null}
-                      <span className="txc-chip">{USAGE_LABEL[u.usage]}</span>
-                      <span className="txc-chip">{statusLabel(u.status, approvalRequired)}</span>
-                      {u.client ? <span className="txc-chip" dir="auto">{`${platformLabel(u.client.platform)}${u.client.version ? ` ${u.client.version}` : ''}`}</span> : null}
-                      {u.notice ? <span className="txc-chip">הודעה פעילה</span> : null}
-                      {u.payment ? (
-                        <span className="txc-chip">
-                          {u.payment.dueAt <= data.generatedAt ? 'נעול לתשלום' : `תשלום עד ${dateOnly(u.payment.dueAt)}`}
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
-                  {(() => {
-                    const open = detailsOpen[u.uid] ?? ((u.status === 'pending' && approvalRequired !== false) || u.status === 'none');
-                    const d = u.details;
-                    const empty = 'לא הוזן';
-                    return (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-small"
-                          aria-expanded={open}
-                          onClick={() => setDetailsOpen((m) => ({ ...m, [u.uid]: !open }))}
-                        >
-                          {open ? 'הסתרת פרטים' : 'הצגת פרטים'}
-                        </button>
-                        {open ? (
-                          d ? (
-                            <dl className="admin-details">
-                              <AccountUsage key={u.uid} uid={u.uid}/>
-                              <div>
-                                <dt>שם</dt>
-                                <dd>{`${d.firstName} ${d.lastName}`.trim() || empty}</dd>
-                              </div>
-                              <div>
-                                <dt>טלפון</dt>
-                                <dd dir="ltr">{d.phone || empty}</dd>
-                              </div>
-                              <div>
-                                <dt>מייל</dt>
-                                <dd dir="ltr">{u.email || empty}</dd>
-                              </div>
-                              <div>
-                                <dt>שם העסק</dt>
-                                <dd>{d.businessName || empty}</dd>
-                              </div>
-                            </dl>
-                          ) : (
-                            <p className="muted small">הפרטים יוצגו אחרי פריסה מחדש של פונקציות השרת.</p>
-                          )
-                        ) : null}
-                      </>
-                    );
-                  })()}
-                  <div className="txc-note">
-                    נרשם: {dateTime(u.createdAt)} · כניסה אחרונה: {dateTime(u.lastSignInAt)}
-                  </div>
-                  {noteFor === u.uid ? (
-                    <div className="stack">
-                      <label className="field-label" htmlFor={`note-${u.uid}`}>הערה פרטית (רק אתה רואה)</label>
-                      <textarea id={`note-${u.uid}`} className="input" rows={2} maxLength={500} value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} />
-                      <div className="form-actions">
-                        <button type="button" className="btn btn-primary" onClick={() => void saveNote(u.uid)}>שמירה</button>
-                        <button type="button" className="btn btn-secondary" onClick={() => setNoteFor(null)}>ביטול</button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="txc-note" style={{ whiteSpace: 'pre-wrap' }}>
-                      {u.note ? `הערה: ${u.note} ` : ''}
-                      <button type="button" className="link-btn" onClick={() => { setNoteFor(u.uid); setNoteDraft(u.note ?? ''); }}>
-                        {u.note ? 'עריכת הערה' : 'הוספת הערה'}
-                      </button>
-                    </div>
-                  )}
-                  <div className="txc-note">
-                    פעולות: {u.txTotal} בסך הכול, {u.tx7d} בשבוע האחרון · פתיחות בשבוע: {u.opens7d}
-                  </div>
-                  {isAdminEmail(u.email) ? null : noticeFor === u.uid ? (
-                    <NoticeForm
-                      key={`${uid}:${u.uid}`}
-                      target={u.uid}
-                      adminUid={uid}
-                      existing={Boolean(u.notice)}
-                      onCancel={() => setNoticeFor(null)}
-                      onDone={(m) => {
-                        setNoticeFor(null);
-                        setNotice(m);
-                        load();
-                      }}
-                    />
-                  ) : payingUid === u.uid ? (
-                    <PaymentForm
-                      row={u}
-                      onCancel={() => setPayingUid(null)}
-                      onSaved={() => {
-                        setPayingUid(null);
-                        load();
-                      }}
-                    />
-                  ) : confirmDelete === u.uid ? (
-                    <div className="txc-confirm" role="alertdialog" aria-label="אישור מחיקה">
-                      <span dir="auto">למחוק לצמיתות את {u.email} וכל הנתונים שלו? אי אפשר לשחזר.</span>
-                      <span className="txc-confirm-actions">
-                        <button type="button" className="btn btn-danger" onClick={() => void remove(u)}>
-                          כן, למחוק
-                        </button>
-                        <button type="button" className="btn btn-secondary" onClick={() => setConfirmDelete(null)}>
-                          ביטול
-                        </button>
-                      </span>
-                    </div>
-                  ) : confirmBlock === u.uid ? (
-                    <div className="txc-confirm" role="alertdialog" aria-label="אישור חסימה">
-                      <span>לחסום את החשבון? המשתמש ינותק ולא יוכל להיכנס.</span>
-                      <span className="txc-confirm-actions">
-                        <button type="button" className="btn btn-danger" onClick={() => void change(u, 'blocked')}>
-                          כן, לחסום
-                        </button>
-                        <button type="button" className="btn btn-secondary" onClick={() => setConfirmBlock(null)}>
-                          ביטול
-                        </button>
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="form-actions">
-                      <button type="button" className="btn btn-outline" onClick={() => setPayingUid(u.uid)}>
-                        {u.payment ? 'עריכת תשלום' : 'דרישת תשלום'}
-                      </button>
-                      <button type="button" className="btn btn-outline" onClick={() => setNoticeFor(u.uid)}>
-                        הודעה
-                      </button>
-                      {u.status !== 'approved' && u.status !== 'blocked' && (
-                        <button type="button" className="btn btn-primary" disabled={busyUid === u.uid} onClick={() => void change(u, 'approved')}>
-                          אישור
-                        </button>
-                      )}
-                      {u.status === 'blocked' ? (
-                        <button type="button" className="btn btn-outline" disabled={busyUid === u.uid} onClick={() => void change(u, 'approved')}>
-                          ביטול חסימה
-                        </button>
-                      ) : (
-                        <button type="button" className="btn btn-outline" disabled={busyUid === u.uid} onClick={() => setConfirmBlock(u.uid)}>
-                          חסימה
-                        </button>
-                      )}
-                      <button type="button" className="btn btn-outline" disabled={busyUid === u.uid} onClick={() => setConfirmDelete(u.uid)}>
-                        מחיקה
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+                  <ul className="tx-list admin-list" aria-label="חשבונות">
+                    {filteredUsers.map((u) => (
+                      <li key={u.uid} className={`txc${isAdminEmail(u.email) ? ' txc-admin' : ''}`}>
+                        <div className="txc-top">
+                          <span className="txc-title" dir="ltr">
+                            {u.email || u.uid}
+                          </span>
+                        </div>
+                        <div className="txc-mid">
+                          <span className="txc-chips">
+                            {isAdminEmail(u.email) ? (
+                              <span className="txc-chip txc-chip-admin">חשבון מנהל</span>
+                            ) : null}
+                            <span className="txc-chip">{USAGE_LABEL[u.usage]}</span>
+                            <span className="txc-chip">{statusLabel(u.status, approvalRequired)}</span>
+                            {u.client ? (
+                              <span
+                                className="txc-chip"
+                                dir="auto"
+                              >{`${platformLabel(u.client.platform)}${u.client.version ? ` ${u.client.version}` : ''}`}</span>
+                            ) : null}
+                            {u.notice ? <span className="txc-chip">הודעה פעילה</span> : null}
+                            {u.payment ? (
+                              <span className="txc-chip">
+                                {u.payment.dueAt <= data.generatedAt
+                                  ? 'נעול לתשלום'
+                                  : `תשלום עד ${dateOnly(u.payment.dueAt)}`}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                        {(() => {
+                          const open =
+                            detailsOpen[u.uid] ??
+                            ((u.status === 'pending' && approvalRequired !== false) || u.status === 'none');
+                          const d = u.details;
+                          const empty = 'לא הוזן';
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-small"
+                                aria-expanded={open}
+                                onClick={() => setDetailsOpen((m) => ({ ...m, [u.uid]: !open }))}
+                              >
+                                {open ? 'הסתרת פרטים' : 'הצגת פרטים'}
+                              </button>
+                              {open ? (
+                                d ? (
+                                  <dl className="admin-details">
+                                    <AccountUsage key={u.uid} uid={u.uid} />
+                                    <div>
+                                      <dt>שם</dt>
+                                      <dd>{`${d.firstName} ${d.lastName}`.trim() || empty}</dd>
+                                    </div>
+                                    <div>
+                                      <dt>טלפון</dt>
+                                      <dd dir="ltr">{d.phone || empty}</dd>
+                                    </div>
+                                    <div>
+                                      <dt>מייל</dt>
+                                      <dd dir="ltr">{u.email || empty}</dd>
+                                    </div>
+                                    <div>
+                                      <dt>שם העסק</dt>
+                                      <dd>{d.businessName || empty}</dd>
+                                    </div>
+                                  </dl>
+                                ) : (
+                                  <p className="muted small">הפרטים יוצגו אחרי פריסה מחדש של פונקציות השרת.</p>
+                                )
+                              ) : null}
+                            </>
+                          );
+                        })()}
+                        <div className="txc-note">
+                          נרשם: {dateTime(u.createdAt)} · כניסה אחרונה: {dateTime(u.lastSignInAt)}
+                        </div>
+                        {noteFor === u.uid ? (
+                          <div className="stack">
+                            <label className="field-label" htmlFor={`note-${u.uid}`}>
+                              הערה פרטית (רק אתה רואה)
+                            </label>
+                            <textarea
+                              id={`note-${u.uid}`}
+                              className="input"
+                              rows={2}
+                              maxLength={500}
+                              value={noteDraft}
+                              onChange={(e) => setNoteDraft(e.target.value)}
+                            />
+                            <div className="form-actions">
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={() => void saveNote(u.uid)}
+                              >
+                                שמירה
+                              </button>
+                              <button type="button" className="btn btn-secondary" onClick={() => setNoteFor(null)}>
+                                ביטול
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="txc-note" style={{ whiteSpace: 'pre-wrap' }}>
+                            {u.note ? `הערה: ${u.note} ` : ''}
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => {
+                                setNoteFor(u.uid);
+                                setNoteDraft(u.note ?? '');
+                              }}
+                            >
+                              {u.note ? 'עריכת הערה' : 'הוספת הערה'}
+                            </button>
+                          </div>
+                        )}
+                        <div className="txc-note">
+                          פעולות: {u.txTotal} בסך הכול, {u.tx7d} בשבוע האחרון · פתיחות בשבוע: {u.opens7d}
+                        </div>
+                        {isAdminEmail(u.email) ? null : noticeFor === u.uid ? (
+                          <NoticeForm
+                            key={`${uid}:${u.uid}`}
+                            target={u.uid}
+                            adminUid={uid}
+                            existing={Boolean(u.notice)}
+                            onCancel={() => setNoticeFor(null)}
+                            onDone={(m) => {
+                              setNoticeFor(null);
+                              setNotice(m);
+                              load();
+                            }}
+                          />
+                        ) : payingUid === u.uid ? (
+                          <PaymentForm
+                            row={u}
+                            onCancel={() => setPayingUid(null)}
+                            onSaved={() => {
+                              setPayingUid(null);
+                              load();
+                            }}
+                          />
+                        ) : confirmDelete === u.uid ? (
+                          <div className="txc-confirm" role="alertdialog" aria-label="אישור מחיקה">
+                            <span dir="auto">למחוק לצמיתות את {u.email} וכל הנתונים שלו? אי אפשר לשחזר.</span>
+                            <span className="txc-confirm-actions">
+                              <button type="button" className="btn btn-danger" onClick={() => void remove(u)}>
+                                כן, למחוק
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => setConfirmDelete(null)}
+                              >
+                                ביטול
+                              </button>
+                            </span>
+                          </div>
+                        ) : confirmBlock === u.uid ? (
+                          <div className="txc-confirm" role="alertdialog" aria-label="אישור חסימה">
+                            <span>לחסום את החשבון? המשתמש ינותק ולא יוכל להיכנס.</span>
+                            <span className="txc-confirm-actions">
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={() => void change(u, 'blocked')}
+                              >
+                                כן, לחסום
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => setConfirmBlock(null)}
+                              >
+                                ביטול
+                              </button>
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="form-actions">
+                            <button type="button" className="btn btn-outline" onClick={() => setPayingUid(u.uid)}>
+                              {u.payment ? 'עריכת תשלום' : 'דרישת תשלום'}
+                            </button>
+                            <button type="button" className="btn btn-outline" onClick={() => setNoticeFor(u.uid)}>
+                              הודעה
+                            </button>
+                            {u.status !== 'approved' && u.status !== 'blocked' && (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={busyUid === u.uid}
+                                onClick={() => void change(u, 'approved')}
+                              >
+                                אישור
+                              </button>
+                            )}
+                            {u.status === 'blocked' ? (
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                disabled={busyUid === u.uid}
+                                onClick={() => void change(u, 'approved')}
+                              >
+                                ביטול חסימה
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                disabled={busyUid === u.uid}
+                                onClick={() => setConfirmBlock(u.uid)}
+                              >
+                                חסימה
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              disabled={busyUid === u.uid}
+                              onClick={() => setConfirmDelete(u.uid)}
+                            >
+                              מחיקה
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </SectionItem>
             </Directory>

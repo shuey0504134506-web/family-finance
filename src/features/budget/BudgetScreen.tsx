@@ -1,25 +1,14 @@
-import {Link} from 'react-router-dom';
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { currencySymbol } from '../../domain/currency';
+import { periodBudgetRows } from '../../domain/budgetRows';
+import { Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import { Amount } from '../../components/Amount';
 import { MonthSwitcher } from '../../components/MonthSwitcher';
 import { ScreenHeader } from '../../components/ScreenHeader';
-import {
-  BUDGET_STATUS_LABELS,
-  budgetDocId,
-  budgetUsage,
-  buildBudgetRowsFromMap,
-  effectiveMonthly,
-  overallBudgetId,
-  savingsGoalId,
-  splitBudgets,
-} from '../../domain/budget';
-import { formatDisplayDate, formatMonthYear } from '../../domain/dates';
-import { MAX_TRANSACTION_AGOROT, parseShekelsToAgorot } from '../../domain/money';
+import { budgetDocId, effectiveMonthly, overallBudgetId, savingsGoalId, splitBudgets } from '../../domain/budget';
+import { formatMonthYear } from '../../domain/dates';
 import { householdTotals, totalsByCategory, totalsOf, transferFromBusinesses } from '../../domain/summary';
-import { SavingsBar } from './SavingsBar';
 import { businessIdOf, inSpace, type Space } from '../../domain/spaces';
-import type { Budget, Category, TransactionRecord } from '../../domain/types';
+import type { Budget, TransactionRecord } from '../../domain/types';
 import { useBudgets } from '../../hooks/useBudgets';
 import { useAnnualPeriod } from '../../hooks/useAnnualPeriod';
 import { useCategories } from '../../hooks/useCategories';
@@ -32,6 +21,10 @@ import { useSettings } from '../settings/SettingsContext';
 import { useSpace } from '../spaces/SpaceRoute';
 import { useSpaces } from '../spaces/SpacesContext';
 import { useSyncNotice } from '../sync/SyncNotice';
+import { type Mode, type Target } from './budgetPeriod';
+import { SavingsGoalLine } from './SavingsGoalLine';
+import { BudgetLine } from './BudgetLine';
+import { CategoryExpenses } from './CategoryExpenses';
 
 /**
  * תקציב לפי קטגוריית הוצאה ותקציב כללי (נפרד לכל עסק ולמשק הבית).
@@ -42,32 +35,31 @@ export function BudgetScreen() {
   return <BudgetContent space={useSpace()} />;
 }
 
-type Mode = 'monthly' | 'annual';
-type Target = 'general' | 'period';
-
 function BudgetContent({ space }: { space: Space }) {
   const scope = space.scope;
   const { nameOf, countedIds } = useSpaces();
   const { user } = useReadyAuth();
   const month = useMonth();
   const { reportFailure } = useSyncNotice();
-  const { categories } = useCategories(user.uid,space);
+  const { categories } = useCategories(user.uid, space);
   const { budgets, loading: budgetsLoading, error: budgetsError } = useBudgets(user.uid);
   const [mode, setMode] = useState<Mode>('monthly');
   const [editing, setEditing] = useState<string | null>(null);
 
   const settings = useSettings();
-  const { period: annual, ready: annualReady } = useAnnualPeriod(user.uid, scope, month.selected, settings.annualMode);
+  const { period: annual, ready: annualReady } = useAnnualPeriod(
+    user.uid,
+    scope,
+    month.selected,
+    settings.annualMode,
+  );
   const monthlyTx = useMonthTransactions(user.uid, scope, month.selected, mode === 'monthly');
   const yearTx = useTransactionsUpTo(user.uid, scope, annual.endYm, mode === 'annual' && annualReady);
 
-  const ofSpace = (items: readonly TransactionRecord[]) =>
-    items.filter((t) => scope === 'household' || businessIdOf(t) === space.businessId);
   const transactions = mode === 'monthly' ? monthlyTx : yearTx;
   const periodItems = useMemo(() => {
-    const own = ofSpace(transactions.items);
+    const own = transactions.items.filter((t) => scope === 'household' || businessIdOf(t) === space.businessId);
     return mode === 'monthly' ? own : own.filter((t) => annual.months.includes(t.yearMonth));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactions.items, mode, annual, scope, space.businessId]);
 
   const period = mode === 'monthly' ? month.selected : annual.id;
@@ -126,30 +118,10 @@ function BudgetContent({ space }: { space: Space }) {
       return next;
     });
 
-  const rows = useMemo(() => {
-    const own = categories.filter((c) => inSpace(c, space) && (c.active || view.byCategory.has(c.id)));
-    // הוצאות בקטגוריה שנמחקה: מופיעות כשורה בשם שנשמר בפעולה, כדי שהסכום לא ייעלם מהמסך
-    const known = new Set(own.map((c) => c.id));
-    const orphans: Category[] = [];
-    for (const t of periodItems) {
-      if (t.type !== 'expense' || known.has(t.categoryId)) continue;
-      known.add(t.categoryId);
-      orphans.push({
-        id: t.categoryId,
-        scope,
-        type: 'expense',
-        name: t.categoryName,
-        active: true,
-        isDefault: false,
-        sortOrder: Number.MAX_SAFE_INTEGER,
-        createdAt: 0,
-        updatedAt: 0,
-      });
-    }
-    const ordered=[...own,...orphans];
-    const order=new Map(ordered.map((c,i)=>[c.id,i]));
-    return buildBudgetRowsFromMap(ordered,view.byCategory,expenseByCategory).sort((a,b)=>order.get(a.categoryId)!-order.get(b.categoryId)!);
-  }, [categories, space, scope, periodItems, view.byCategory, expenseByCategory]);
+  const rows = useMemo(
+    () => periodBudgetRows(categories, space, periodItems, view.byCategory, expenseByCategory),
+    [categories, space, periodItems, view.byCategory, expenseByCategory],
+  );
   const categoriesUsed = useMemo(() => {
     let used = 0;
     for (const row of rows) if (row.usage) used += row.usedAgorot;
@@ -165,7 +137,9 @@ function BudgetContent({ space }: { space: Space }) {
 
   const save = (baseId: string, target: Target, amountAgorot: number) => {
     const per = mode === 'annual' ? period : target === 'period' ? period : undefined;
-    saveBudget(user.uid, scope, baseId, amountAgorot, docOf(baseId, per)?.createdAt, space.businessId, per).catch(failSave);
+    saveBudget(user.uid, scope, baseId, amountAgorot, docOf(baseId, per)?.createdAt, space.businessId, per).catch(
+      failSave,
+    );
   };
   const remove = (baseId: string, target: Target) => {
     const per = mode === 'annual' ? period : target === 'period' ? period : undefined;
@@ -175,8 +149,11 @@ function BudgetContent({ space }: { space: Space }) {
   const monthly = mode === 'monthly';
   const goal = view.own.savingsGoalAgorot ?? view.general.savingsGoalAgorot;
   const needsTransfer = monthly && scope === 'household' && countedIds.length > 0 && goal !== null;
-  const { items: businessItems, error: businessError, loading: businessLoading } =
-    useMonthTransactions(user.uid, 'business', month.selected, needsTransfer);
+  const {
+    items: businessItems,
+    error: businessError,
+    loading: businessLoading,
+  } = useMonthTransactions(user.uid, 'business', month.selected, needsTransfer);
   const savingsBalance = useMemo(() => {
     if (!monthly || goal === null) return 0;
     if (!needsTransfer) return totalsOf(periodItems).balanceAgorot;
@@ -184,10 +161,21 @@ function BudgetContent({ space }: { space: Space }) {
     if (businessLoading) return 'loading';
     const included = new Set(countedIds);
     const net = transferFromBusinesses(
-      businessItems.filter(t => included.has(businessIdOf(t))), settings.businessTransferMode,
+      businessItems.filter((t) => included.has(businessIdOf(t))),
+      settings.businessTransferMode,
     );
     return householdTotals(periodItems, net).balanceAgorot;
-  }, [monthly, goal, needsTransfer, periodItems, countedIds, businessItems, businessError, businessLoading, settings.businessTransferMode]);
+  }, [
+    monthly,
+    goal,
+    needsTransfer,
+    periodItems,
+    countedIds,
+    businessItems,
+    businessError,
+    businessLoading,
+    settings.businessTransferMode,
+  ]);
   const periodLabel = monthly ? formatMonthYear(month.selected) : annual.label;
   const generalOf = (baseId: string, isOverall: boolean): number | null =>
     isOverall ? view.general.overallAgorot : (view.general.byCategory.get(baseId) ?? null);
@@ -250,12 +238,20 @@ function BudgetContent({ space }: { space: Space }) {
 
         <div className="setup-tip budget-tip">
           {monthly ? (
-            <p><strong>תקציב לחודש אחד</strong> בחרו חודש למעלה ובעריכת התקציב בחרו ״לחודש זה בלבד״. התקציב הקבוע יישאר בשאר החודשים.</p>
+            <p>
+              <strong>תקציב לחודש אחד</strong> בחרו חודש למעלה ובעריכת התקציב בחרו ״לחודש זה בלבד״. התקציב הקבוע
+              יישאר בשאר החודשים.
+            </p>
           ) : (
-            <p><strong>תקציב שנתי</strong> הניצול כולל את כל הוצאות השנה שנבחרה. בשנה הנוכחית מוצג גם מספר החודשים שנותרו.</p>
+            <p>
+              <strong>תקציב שנתי</strong> הניצול כולל את כל הוצאות השנה שנבחרה. בשנה הנוכחית מוצג גם מספר החודשים
+              שנותרו.
+            </p>
           )}
           <Link to="/settings?s=manage&panel=formulas">הגדרות חישוב השנה</Link>
-          <p><strong>פעולות במטבע אחר</strong> נכללות בתקציב לאחר המרה למטבע הראשי לפי שער יום הפעולה.</p>
+          <p>
+            <strong>פעולות במטבע אחר</strong> נכללות בתקציב לאחר המרה למטבע הראשי לפי שער יום הפעולה.
+          </p>
         </div>
 
         {budgetsError || transactions.error ? (
@@ -283,7 +279,11 @@ function BudgetContent({ space }: { space: Space }) {
                       סכום התקציבים לפי קטגוריה: <Amount agorot={view.categoriesTotal} />, מתוכם נוצל{' '}
                       <Amount agorot={categoriesUsed} />.
                     </div>
-                    <button type="button" className="link-btn" onClick={() => save(overallId, matchTarget, view.categoriesTotal)}>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => save(overallId, matchTarget, view.categoriesTotal)}
+                    >
                       התאמה לסכום התקציבים לפי קטגוריה (<Amount agorot={view.categoriesTotal} />)
                     </button>
                   </>
@@ -320,7 +320,9 @@ function BudgetContent({ space }: { space: Space }) {
 
             <div className="budget-section-heading">
               <h2 className="section-title">תקציב לפי קטגוריה</h2>
-              <Link className="link-btn" to={`/${space.key}/categories`}>ניהול קטגוריות</Link>
+              <Link className="link-btn" to={`/${space.key}/categories`}>
+                ניהול קטגוריות
+              </Link>
             </div>
 
             <ul className="budget-list">
@@ -350,349 +352,6 @@ function BudgetContent({ space }: { space: Space }) {
           </>
         )}
       </main>
-    </div>
-  );
-}
-
-/**
- * יעד חיסכון חודשי: סכום שרוצים לחסוך (הכנסות פחות הוצאות) בכל חודש.
- * אפשר יעד קבוע לכל החודשים, ויעד מיוחד לחודש שנבחר.
- */
-function SavingsGoalLine({
-  balance,
-  generalAmount,
-  periodAmount,
-  periodLabel,
-  editing,
-  onEdit,
-  onCancel,
-  onSave,
-  onRemove,
-}: {
-  balance: number | 'loading' | 'error';
-  generalAmount: number | null;
-  periodAmount: number | null;
-  periodLabel: string;
-  editing: boolean;
-  onEdit: () => void;
-  onCancel: () => void;
-  onSave: (target: Target, amountAgorot: number) => void;
-  onRemove: (target: Target) => void;
-}) {
-  const effective = periodAmount ?? generalAmount;
-  const [target, setTarget] = useState<Target>('general');
-  const [text, setText] = useState('');
-  const [error, setError] = useState('');
-  const amountFor = (t: Target) => (t === 'period' ? periodAmount : generalAmount);
-  const fill = (t: Target) => {
-    const current = amountFor(t) ?? generalAmount;
-    setText(current === null ? '' : String(current / 100));
-    setError('');
-  };
-  const open = () => {
-    const initial: Target = periodAmount !== null ? 'period' : 'general';
-    setTarget(initial);
-    fill(initial);
-    onEdit();
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const amount = parseShekelsToAgorot(text);
-    if (amount === null || amount <= 0 || amount > MAX_TRANSACTION_AGOROT) {
-      setError('יש להזין סכום תקין גדול מאפס. לדוגמה: 2,000');
-      return;
-    }
-    onSave(target, amount);
-  };
-  return (
-    <section className="card budget-row" aria-label="יעד חיסכון חודשי">
-      <div className="row-between">
-        <strong>יעד חיסכון חודשי</strong>
-        {effective !== null && <Amount agorot={effective} />}
-      </div>
-      {effective !== null && (balance === 'loading' ? <div role="status">טוען נתונים…</div>
-        : balance === 'error' ? <p role="alert">לא ניתן לחשב את החיסכון ללא נתוני העסקים.</p>
-        : <SavingsBar goal={effective} balance={balance} />)}
-      {periodAmount !== null && <div className="small tone-gold">יעד מיוחד לחודש זה</div>}
-      {periodAmount !== null && generalAmount !== null && (
-        <div className="muted small">
-          היעד הקבוע לכל החודשים: <Amount agorot={generalAmount} />
-        </div>
-      )}
-      {effective === null && <div className="muted small">הגדירו יעד כדי לעקוב אחר החיסכון כאן ובמסך הבית.</div>}
-      {editing ? (
-        <form className="budget-edit" onSubmit={submit} noValidate>
-          <div className="segmented" role="group" aria-label="תחולת היעד">
-            {(
-              [
-                ['general', 'לכל החודשים'],
-                ['period', 'לחודש זה בלבד'],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={target === value ? 'is-active' : ''}
-                aria-pressed={target === value}
-                onClick={() => {
-                  setTarget(value);
-                  fill(value);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label htmlFor="b-savings" className="small">
-            {`יעד חיסכון חודשי (${currencySymbol()})`}
-          </label>
-          <input
-            id="b-savings"
-            className={`input${error ? ' input-error' : ''}`}
-            inputMode="decimal"
-            autoFocus
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          {error && <div className="field-error">{error}</div>}
-          <div className="budget-actions">
-            <button type="submit" className="btn btn-primary">
-              שמירה
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={onCancel}>
-              ביטול
-            </button>
-            {amountFor(target) !== null && (
-              <button type="button" className="btn btn-danger-outline" onClick={() => onRemove(target)}>
-                {target === 'period' ? `הסרת היעד המיוחד (${periodLabel})` : 'הסרת היעד הקבוע'}
-              </button>
-            )}
-          </div>
-        </form>
-      ) : (
-        <button type="button" className="link-btn" onClick={open}>
-          {effective !== null ? 'שינוי יעד' : 'הגדרת יעד חיסכון'}
-        </button>
-      )}
-    </section>
-  );
-}
-
-/**
- * שורת תקציב (כללי או קטגוריה): סרגל ניצול, סטטוס ועריכה.
- * חודשי: אפשר לשמור "לכל החודשים" או "לחודש זה בלבד" (דורס את הקבוע).
- * שנתי: תקציב אחד לשנה.
- */
-function BudgetLine({
-  id,
-  title,
-  bare,
-  used,
-  generalAmount,
-  periodAmount,
-  periodLabel,
-  unit,
-  monthsLeft,
-  editing,
-  onEdit,
-  onCancel,
-  onSave,
-  onRemove,
-  noBudgetText,
-  extra,
-}: {
-  id: string;
-  title: string;
-  bare?: boolean;
-  used: number;
-  generalAmount: number | null;
-  periodAmount: number | null;
-  /** null = אין בחירה בין קבוע לתקופה (תקציב שנתי) */
-  periodLabel: string | null;
-  unit: 'חודשי' | 'שנתי';
-  monthsLeft: number | null;
-  editing: boolean;
-  onEdit: () => void;
-  onCancel: () => void;
-  onSave: (target: Target, amountAgorot: number) => void;
-  onRemove: (target: Target) => void;
-  noBudgetText: string;
-  extra?: ReactNode;
-}) {
-  const choosable = periodLabel !== null;
-  const effective = periodAmount ?? generalAmount;
-  const overridden = periodAmount !== null;
-  const usage = effective === null ? null : budgetUsage(effective, used);
-  const percent = usage?.percentUsed ?? 0;
-
-  const [target, setTarget] = useState<Target>('general');
-  const [text, setText] = useState('');
-  const [error, setError] = useState('');
-
-  const amountFor = (t: Target): number | null => (t === 'period' ? periodAmount : generalAmount);
-  const open = () => {
-    const initial: Target = choosable && overridden ? 'period' : 'general';
-    setTarget(initial);
-    const current = amountFor(initial) ?? (initial === 'period' ? generalAmount : null);
-    setText(current === null ? '' : String(current / 100));
-    setError('');
-    onEdit();
-  };
-  const pickTarget = (t: Target) => {
-    setTarget(t);
-    const current = amountFor(t) ?? generalAmount;
-    setText(current === null ? '' : String(current / 100));
-    setError('');
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const amount = parseShekelsToAgorot(text);
-    if (amount === null || amount <= 0 || amount > MAX_TRANSACTION_AGOROT) {
-      setError('יש להזין סכום תקין גדול מאפס. לדוגמה: 1,500');
-      return;
-    }
-    onSave(target, amount);
-  };
-
-  const remainingText =
-    usage && monthsLeft !== null && usage.remainingAgorot > 0 ? (
-      <div className="muted small">
-        עוד {monthsLeft} חודשים בשנה: עד <Amount agorot={Math.floor(usage.remainingAgorot / monthsLeft)} /> בחודש.
-      </div>
-    ) : null;
-
-  const body = (
-    <>
-      <div className="row-between">
-        <strong>{title}</strong>
-        {usage && <span className={`budget-status budget-${usage.status}`}>{BUDGET_STATUS_LABELS[usage.status]}</span>}
-      </div>
-
-      {overridden && choosable && <div className="small tone-gold">תקציב מיוחד לחודש זה</div>}
-
-      {usage ? (
-        <>
-          <div
-            className={`budget-bar budget-${usage.status}`}
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.min(100, Math.round(percent))}
-            aria-label={`ניצול תקציב ${title}`}
-          >
-            <div style={{ width: `${Math.min(100, percent)}%` }} />
-          </div>
-          <div className="row-between small">
-            <span>
-              נוצל <Amount agorot={usage.usedAgorot} /> מתוך <Amount agorot={usage.budgetAgorot} /> ({percent}%)
-            </span>
-            <span className={usage.remainingAgorot < 0 ? 'tone-expense' : 'muted'}>
-              {usage.remainingAgorot < 0 ? 'חריגה של ' : 'נותר '}
-              <Amount agorot={Math.abs(usage.remainingAgorot)} />
-            </span>
-          </div>
-          {overridden && generalAmount !== null && (
-            <div className="muted small">
-              התקציב הקבוע לכל החודשים: <Amount agorot={generalAmount} />
-            </div>
-          )}
-          {remainingText}
-        </>
-      ) : (
-        <div className="muted small">
-          {noBudgetText && <>{noBudgetText} </>}
-          {unit === 'חודשי' ? 'הוצאות החודש' : 'הוצאות השנה'}: <Amount agorot={used} />
-        </div>
-      )}
-
-      {extra}
-
-      {editing ? (
-        <form className="budget-edit" onSubmit={submit} noValidate>
-          {choosable && (
-            <div className="segmented" role="group" aria-label="תחולת התקציב">
-              <button type="button" className={target === 'general' ? 'is-active' : ''} aria-pressed={target === 'general'} onClick={() => pickTarget('general')}>
-                לכל החודשים
-              </button>
-              <button type="button" className={target === 'period' ? 'is-active' : ''} aria-pressed={target === 'period'} onClick={() => pickTarget('period')}>
-                לחודש זה בלבד
-              </button>
-            </div>
-          )}
-          <label htmlFor={`b-${id}`} className="small">
-            {`תקציב ${unit} (${currencySymbol()})`}
-          </label>
-          <input
-            id={`b-${id}`}
-            className={`input${error ? ' input-error' : ''}`}
-            inputMode="decimal"
-            autoFocus
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          {error && <div className="field-error">{error}</div>}
-          <div className="budget-actions">
-            <button type="submit" className="btn btn-primary">
-              שמירה
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={onCancel}>
-              ביטול
-            </button>
-            {amountFor(target) !== null && (
-              <button type="button" className="btn btn-danger-outline" onClick={() => onRemove(target)}>
-                {!choosable ? 'הסרת התקציב' : target === 'period' ? 'הסרת התקציב המיוחד (חזרה לקבוע)' : 'הסרת התקציב הקבוע'}
-              </button>
-            )}
-          </div>
-        </form>
-      ) : (
-        <button type="button" className="link-btn" onClick={open}>
-          {usage ? 'שינוי תקציב' : 'הגדרת תקציב'}
-        </button>
-      )}
-    </>
-  );
-
-  return bare ? body : <section className="card budget-row" aria-label={title}>{body}</section>;
-}
-
-/** רשימת ההוצאות של קטגוריה בתקופה, נפתחת בלחיצה. הסכומים כבר אחרי המרה למטבע הראשי, כמו בניצול התקציב. */
-function CategoryExpenses({
-  id,
-  items,
-  open,
-  onToggle,
-  monthly,
-}: {
-  id: string;
-  items: readonly TransactionRecord[];
-  open: boolean;
-  onToggle: () => void;
-  monthly: boolean;
-}) {
-  if (items.length === 0) return null;
-  const listId = `cat-exp-${id}`;
-  return (
-    <div className="cat-expenses">
-      <button type="button" className="link-btn" aria-expanded={open} aria-controls={listId} onClick={onToggle}>
-        {open
-          ? 'הסתרת ההוצאות'
-          : `${monthly ? 'הצגת ההוצאות של החודש' : 'הצגת ההוצאות של השנה'} (${items.length})`}
-      </button>
-      {open && (
-        <ul id={listId} className="cat-expense-list">
-          {items.map((t) => (
-            <li key={t.id} className="cat-expense-row">
-              <span className="cat-expense-name">
-                {t.counterparty || t.categoryName}
-                <span className="cat-expense-date">{formatDisplayDate(t.date)}</span>
-              </span>
-              <Amount agorot={t.amountAgorot} className="tone-expense" />
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

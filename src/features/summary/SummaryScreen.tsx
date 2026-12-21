@@ -6,7 +6,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { MonthSwitcher } from '../../components/MonthSwitcher';
 import { previousAnnualPeriod, type AnnualPeriod } from '../../domain/annual';
 import { addMonths, formatMonthYear } from '../../domain/dates';
-import { categoryBreakdown, merchantBreakdown, paymentBreakdown, periodTotals, type LabelShare } from '../../domain/periods';
+import { categoryBreakdown, merchantBreakdown, paymentBreakdown, periodTotals } from '../../domain/periods';
 import { businessIdOf } from '../../domain/spaces';
 import { useAnnualPeriod } from '../../hooks/useAnnualPeriod';
 import { useCategories } from '../../hooks/useCategories';
@@ -16,8 +16,7 @@ import { useMonth } from '../month/MonthContext';
 import { useSettings } from '../settings/SettingsContext';
 import { useSpaces } from '../spaces/SpacesContext';
 import { PeriodComparison, type ComparisonColumn } from './PeriodComparison';
-
-
+import { Breakdown, LabelBreakdown } from './Breakdown';
 
 type Period = 'month' | 'year';
 
@@ -37,12 +36,27 @@ export function SummaryScreen() {
   const [period, setPeriod] = useState<Period>('month');
   const { categories } = useCategories(user.uid);
 
-  const { period: annual, ready: annualReady } = useAnnualPeriod(user.uid, scope, month.selected, settings.annualMode);
+  const { period: annual, ready: annualReady } = useAnnualPeriod(
+    user.uid,
+    scope,
+    month.selected,
+    settings.annualMode,
+  );
   // נטענת ההיסטוריה עד סוף התקופה השנתית הנבחרת: מספיקה לחודש, לחודש הקודם, לשנה ולשנה הקודמת.
   const upTo = annual.endYm;
   const hasBusinessSpace = spaces.some((s) => s.scope === 'business');
-  const business = useTransactionsUpTo(user.uid, 'business', upTo, annualReady && (hasBusinessSpace || countedIds.length > 0));
-  const household = useTransactionsUpTo(user.uid, 'household', upTo, annualReady && spaces.some((s) => s.scope === 'household'));
+  const business = useTransactionsUpTo(
+    user.uid,
+    'business',
+    upTo,
+    annualReady && (hasBusinessSpace || countedIds.length > 0),
+  );
+  const household = useTransactionsUpTo(
+    user.uid,
+    'household',
+    upTo,
+    annualReady && spaces.some((s) => s.scope === 'household'),
+  );
   const loading = business.loading || household.loading || !annualReady;
   const error = business.error ?? household.error;
 
@@ -67,11 +81,13 @@ export function SummaryScreen() {
   const scopeItems = scope === 'business' ? businessForCalc : household.items;
   const currentMonthSet = useMemo(() => new Set<string>(currentMonths), [currentMonths]);
   const allScopeItems = useMemo(
-    () => (scope === 'business' ? business.all.filter((t) => businessIdOf(t) === space.businessId) : household.all),
+    () =>
+      scope === 'business' ? business.all.filter((t) => businessIdOf(t) === space.businessId) : household.all,
     [scope, business.all, household.all, space.businessId],
   );
   const names = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
-  const categoryName = (id: string) => names.get(id) ?? scopeItems.find((t) => t.categoryId === id)?.categoryName ?? 'אחר';
+  const categoryName = (id: string) =>
+    names.get(id) ?? scopeItems.find((t) => t.categoryId === id)?.categoryName ?? 'אחר';
   const expenseShares = useMemo(
     () => categoryBreakdown(scopeItems, currentMonths, 'expense'),
     [scopeItems, currentMonths],
@@ -87,12 +103,14 @@ export function SummaryScreen() {
   const [yearCount, setYearCount] = useState(3);
   const columns = useMemo<ComparisonColumn[]>(() => {
     if (period === 'month') {
-      return Array.from({ length: monthCount }, (_, i) => addMonths(month.selected, i - (monthCount - 1))).map((ym) => ({
-        key: ym,
-        label: formatMonthYear(ym),
-        short: `${Number(ym.slice(5))}/${ym.slice(2, 4)}`,
-        months: [ym],
-      }));
+      return Array.from({ length: monthCount }, (_, i) => addMonths(month.selected, i - (monthCount - 1))).map(
+        (ym) => ({
+          key: ym,
+          label: formatMonthYear(ym),
+          short: `${Number(ym.slice(5))}/${ym.slice(2, 4)}`,
+          months: [ym],
+        }),
+      );
     }
     const periods: AnnualPeriod[] = [annual];
     while (periods.length < yearCount) periods.unshift(previousAnnualPeriod(periods[0], settings.annualMode));
@@ -119,7 +137,13 @@ export function SummaryScreen() {
               ['year', 'שנתי'],
             ] as const
           ).map(([value, label]) => (
-            <button key={value} type="button" className={period === value ? 'is-active' : ''} aria-pressed={period === value} onClick={() => setPeriod(value)}>
+            <button
+              key={value}
+              type="button"
+              className={period === value ? 'is-active' : ''}
+              aria-pressed={period === value}
+              onClick={() => setPeriod(value)}
+            >
               {label}
             </button>
           ))}
@@ -146,9 +170,15 @@ export function SummaryScreen() {
                 </div>
                 {scope === 'household' && countedIds.length > 0 && totals.fromBusinessAgorot !== 0 && (
                   <div>
-                    <dt className="small">מתוכן: {totals.fromBusinessAgorot < 0 ? 'הפסד' : 'נטו'} {countedIds.length > 1 ? 'מהעסקים' : 'מהעסק'}</dt>
+                    <dt className="small">
+                      מתוכן: {totals.fromBusinessAgorot < 0 ? 'הפסד' : 'נטו'}{' '}
+                      {countedIds.length > 1 ? 'מהעסקים' : 'מהעסק'}
+                    </dt>
                     <dd className="small">
-                      <Amount agorot={totals.fromBusinessAgorot} className={totals.fromBusinessAgorot < 0 ? 'tone-expense' : undefined} />
+                      <Amount
+                        agorot={totals.fromBusinessAgorot}
+                        className={totals.fromBusinessAgorot < 0 ? 'tone-expense' : undefined}
+                      />
                     </dd>
                   </div>
                 )}
@@ -161,7 +191,10 @@ export function SummaryScreen() {
                 <div>
                   <dt>{totals.balanceAgorot < 0 ? 'מינוס' : 'פלוס'}</dt>
                   <dd>
-                    <Amount agorot={Math.abs(totals.balanceAgorot)} className={totals.balanceAgorot < 0 ? 'tone-expense' : 'tone-income'} />
+                    <Amount
+                      agorot={Math.abs(totals.balanceAgorot)}
+                      className={totals.balanceAgorot < 0 ? 'tone-expense' : 'tone-income'}
+                    />
                   </dd>
                 </div>
               </dl>
@@ -192,64 +225,5 @@ export function SummaryScreen() {
         )}
       </main>
     </div>
-  );
-}
-
-function Breakdown({
-  title,
-  shares,
-  nameOf,
-  tone,
-}: {
-  title: string;
-  shares: ReturnType<typeof categoryBreakdown>;
-  nameOf: (id: string) => string;
-  tone: 'income' | 'expense';
-}) {
-  if (shares.length === 0) return null;
-  return (
-    <section className="card">
-      <h2 className="card-title">{title}</h2>
-      <ul className="share-list">
-        {shares.map((s) => (
-          <li key={s.categoryId}>
-            <div className="row-between">
-              <span>{nameOf(s.categoryId)}</span>
-              <span>
-                <Amount agorot={s.amountAgorot} /> · {s.percent}%
-              </span>
-            </div>
-            <div className={`share-bar share-${tone}`} aria-hidden="true">
-              <div style={{ width: `${Math.max(2, s.percent)}%` }} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** פירוט הוצאות לפי תווית (צורת תשלום, בית עסק), באותו עיצוב כמו הפירוט לפי קטגוריה. */
-function LabelBreakdown({ title, shares }: { title: string; shares: LabelShare[] }) {
-  if (shares.length === 0) return null;
-  return (
-    <section className="card">
-      <h2 className="card-title">{title}</h2>
-      <ul className="share-list">
-        {shares.map((s) => (
-          <li key={s.id}>
-            <div className="row-between">
-              <span>{s.label}</span>
-              <span>
-                <Amount agorot={s.amountAgorot} /> · {s.percent}%
-              </span>
-            </div>
-            <div className="share-bar share-expense" aria-hidden="true">
-              <div style={{ width: `${Math.max(2, s.percent)}%` }} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

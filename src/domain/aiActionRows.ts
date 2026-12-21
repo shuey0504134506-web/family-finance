@@ -1,12 +1,12 @@
-import { isCurrencyCode } from '../../domain/currency';
-import { parseChoiceKey } from '../../domain/payment';
-import { buildTransaction, validateDraft, type TransactionDraft } from '../../domain/transactionInput';
-import type { Space } from '../../domain/spaces';
-import type { Category, TransactionType } from '../../domain/types';
-import { buildTask, buildShoppingItem, validateTaskDraft, validateItemName, type RemindMode } from '../../domain/tasks';
-import { validateDebt, GOODS_CATEGORY, GOODS_AGOROT, type Debt } from '../../domain/debt';
-import { parseShekelsToAgorot } from '../../domain/money';
-import { orderFromTransaction } from '../../domain/standingOrder';
+import { isCurrencyCode } from './currency';
+import { parseChoiceKey } from './payment';
+import { buildTransaction, validateDraft, type TransactionDraft } from './transactionInput';
+import type { Space } from './spaces';
+import type { Category, TransactionType } from './types';
+import { buildTask, buildShoppingItem, validateTaskDraft, validateItemName, type RemindMode } from './tasks';
+import { validateDebt, GOODS_CATEGORY, GOODS_AGOROT, type Debt } from './debt';
+import { parseShekelsToAgorot } from './money';
+import { orderFromTransaction } from './standingOrder';
 
 export type Proposal = {kind: 'transaction'|'standing'|'task'|'shopping'|'debt';type: TransactionType; amountText: string; date: string; currency: string; counterparty: string; note: string; categoryId: string; payment: string; title:string; remind:RemindMode; remindDate:string; direction:'owe'|'owed'|''; dueDate:string; debtCategory:string; evidence?: string};
 export type Row = Proposal & {id: string; createdAt:number; titheStatus: TransactionDraft['titheStatus']; isTithePayment: boolean};

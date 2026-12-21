@@ -53,6 +53,7 @@ const runQuery = (q: Query | Ref) => {
           case '>': return v > t;
           case '<': return v < t;
           case '==': return v === t;
+          case 'in': return Array.isArray(c.value) && c.value.includes(v);
           default: return true;
         }
       });
