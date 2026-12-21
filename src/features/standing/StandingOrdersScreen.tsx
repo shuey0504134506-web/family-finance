@@ -64,7 +64,7 @@ export function StandingOrdersScreen() {
     <div className={`app-shell scope-${space.scope}`}>
       <ScreenHeader title={`הוראות הקבע שלי · ${nameOf(space)}`} />
       <main className="content" aria-busy={loading}>
-        <p className="muted small">
+        <p className="setup-tip">
           הוראת קבע היא הכנסה או הוצאה שחוזרת כל חודש באותו תאריך ונרשמת אוטומטית. מסמנים אותה בטופס ההוספה, תחת &quot;פרטים נוספים&quot;.
         </p>
 

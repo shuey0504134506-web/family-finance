@@ -6,7 +6,7 @@ import {validChange,type Kind,type Item} from '../../domain/categoryManagement';
 import {useCategories} from '../../hooks/useCategories';
 import {useDebts} from '../../hooks/useDebts';
 import {useHiddenDebtCategories} from '../../hooks/useHiddenDebtCategories';
-import {applyCategoryChange} from '../../services/categoryManagement';
+import {applyCategoryChange,mergeHistory,splitMerge,type Merge} from '../../services/categoryManagement';
 import {isLocalAccount} from '../../services/localAccount';
 import {useReadyAuth} from '../auth/AuthContext';
 import {useSpace} from '../spaces/SpaceRoute';
@@ -33,6 +33,18 @@ function Manager(){
   const [edit,open]=useState<Item[]>();
   const [over,highlight]=useState('');
   const [status,report]=useState('');
+  const [history,show]=useState<Merge[]>();
+  const [busy,wait]=useState(false);
+  const [ghost,lift]=useState<{item:Item;x:number;y:number;width:number;dx:number;dy:number}>();
+  async function historyAction(id?:string){
+    if(busy||id&&!window.confirm('לפרק את האיחוד? פעולות שנוספו אחריו יישארו בקטגוריה הראשית.'))return;
+    wait(true);report('');
+    try{
+      if(id)await splitMerge(user.uid,isLocalAccount(user),space,id);
+      show(await mergeHistory(user.uid,isLocalAccount(user),space));
+    }catch{report('בדקו את החיבור. אם הקטגוריות או התקציבים השתנו, יש לפתור את ההתנגשות או לפרק קודם את האיחוד המאוחר.');}
+    finally{wait(false);}
+  }
   const drag=useRef<Item>();
   const cats=useCategories(user.uid);
   const debts=useDebts(user.uid);
@@ -43,7 +55,7 @@ function Manager(){
     :cats.categories.filter(c=>inSpace(c,space)&&c.type===kind);
   const loading=kind==='debt'?debts.loading||prefs.loading:cats.loading;
   const failed=kind==='debt'&&(debts.error||prefs.error);
-  function reset(){drag.current=undefined;highlight('');pick(undefined);report('');}
+  function reset(){lift(undefined);drag.current=undefined;highlight('');pick(undefined);report('');}
   function pair(target?:Item){
     const source=drag.current??first;
     reset();
@@ -59,7 +71,7 @@ function Manager(){
         onClick={()=>{reset();select(value);}}>{title}</button>)}
     </div>
     {!first&&<button type="button" className="btn btn-primary" disabled={loading||failed}
-      onClick={()=>{reset();open([]);}}><span aria-hidden="true">＋</span> קטגוריה חדשה</button>}
+      onClick={()=>{reset();open([]);}}>הוספת קטגוריה</button>}
     <div className="setup-tip">
       <p><strong>שינוי שם</strong> מעדכן את כל הפעולות בקטגוריה, גם משנים קודמות.</p>
       <p><strong>לאיחוד</strong> גררו את הידית של קטגוריה אל קטגוריה אחרת, או לחצו על ״איחוד״ בשתי השורות. בחרו שם ואשרו.</p>
@@ -73,15 +85,25 @@ function Manager(){
     <ul className="card category-list">
       {items.map((item,index)=><li key={item.id} data-category={index}
         className={over===item.id||first?.id===item.id?'picked':''}
-        onDragOver={e=>{if(drag.current){e.preventDefault();highlight(item.id);}}}
-        onDrop={e=>{e.preventDefault();if(drag.current)pair(item);}}>
-        <span className="category-grip" aria-hidden="true" draggable
-          onDragStart={e=>{reset();drag.current=item;e.dataTransfer.setData('text/plain',item.name);e.dataTransfer.effectAllowed='move';}}
-          onDragEnd={reset}
-          onPointerDown={e=>{if(e.pointerType!=='mouse'){e.preventDefault();reset();drag.current=item;e.currentTarget.setPointerCapture(e.pointerId);}}}
-          onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&drag.current)highlight(hit(e)?.id??'');}}
+        style={{opacity:ghost?.item.id===item.id?0.35:1}}>
+        <span className="category-grip" aria-hidden="true"
+          onPointerDown={e=>{
+            if(!e.isPrimary||e.button!==0)return;
+            e.preventDefault();reset();drag.current=item;e.currentTarget.setPointerCapture(e.pointerId);
+            const {x,y,width}=e.currentTarget.parentElement!.getBoundingClientRect();
+            lift({item,x,y,width,dx:e.clientX-x,dy:e.clientY-y});
+          }}
+          onPointerMove={e=>{
+            if(!e.currentTarget.hasPointerCapture(e.pointerId)||!drag.current)return;
+            const {clientX:x,clientY:y}=e;
+            lift(g=>g&&{...g,x:x-g.dx,y:y-g.dy});
+            const list=e.currentTarget.closest('ul')!;
+            const rect=list.getBoundingClientRect();
+            list.scrollTop+=y<rect.top+36?-14:y>rect.bottom-36?14:0;
+            highlight(hit(e)?.id??'');
+          }}
           onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&drag.current)pair(hit(e));}}
-          onPointerCancel={e=>{if(e.pointerType!=='mouse')reset();}}>⠿</span>
+          onLostPointerCapture={()=>{if(drag.current)reset();}} onPointerCancel={reset}>⠿</span>
         <strong dir="auto">{item.name}</strong>
         <div>
           {!first&&<button className="link-btn" onClick={()=>{reset();open([item]);}}>שינוי שם</button>}
@@ -90,10 +112,22 @@ function Manager(){
         </div>
       </li>)}
     </ul>}
+    {ghost&&<ul aria-hidden="true" className="category-list category-ghost" style={{left:ghost.x,top:ghost.y,width:ghost.width}}>
+      <li><span className="category-grip">⠿</span><strong>{ghost.item.name}</strong><div>שינוי שם  איחוד</div></li>
+    </ul>}
+    <button type="button" className="link-btn" disabled={busy} aria-expanded={!!history}
+      onClick={()=>history?show(undefined):void historyAction()}>היסטוריית איחודים</button>
+    {history&&<div className="card stack">
+      {!history.length&&<p>אין איחודים מתועדים במרחב הזה.</p>}
+      {history.map(m=><div className="row-between" key={m.id}>
+        <div>{m.items.map(x=>x.name).join(' + ')} ← {m.name}<br/><small>{tabs.find(t=>t[0]===m.kind)?.[1]} · {new Date(m.at).toLocaleDateString('he-IL')}</small></div>
+        <button type="button" className="link-btn" disabled={busy} onClick={()=>void historyAction(m.id)}>פירוק איחוד</button>
+      </div>)}
+    </div>}
     {edit&&<Editor kind={kind} items={edit} all={items} close={()=>open(undefined)}
       save={async name=>{
         await applyCategoryChange(user.uid,isLocalAccount(user),space,{kind,items:edit,name});
-        open(undefined);report(edit.length?'השינוי נשמר בכל התקופות.':'הקטגוריה נוספה בהצלחה.');
+        show(undefined);open(undefined);report(edit.length?'השינוי נשמר בכל התקופות.':'הקטגוריה נוספה בהצלחה.');
       }}/>}
   </div>;
 }
@@ -137,7 +171,7 @@ function Editor({kind,items,all,close,save}:{kind:Kind;items:Item[];all:Item[];c
       })}</div>}
       {choice<0&&<label>שם הקטגוריה<input className="input" required disabled={busy}
         value={draft} maxLength={kind==='debt'?40:60} onChange={e=>{set(e.target.value);fail('');}}/></label>}
-      {!creating&&<p>{merge?'כל הפעולות בשתי הקטגוריות יעברו לשם הנבחר. אי אפשר לבטל את האיחוד.':'השם החדש יופיע בכל הפעולות הקודמות.'}</p>}
+      {!creating&&<p>{merge?'כל הפעולות בשתי הקטגוריות יעברו לשם הנבחר. ניתן לפרק את האיחוד בהיסטוריית האיחודים.':'השם החדש יופיע בכל הפעולות הקודמות.'}</p>}
       {kind==='expense'&&merge&&<p>התקציבים של שתי הקטגוריות יחוברו בכל תקופה.</p>}
       {error&&<p className="form-error" role="alert">{error}</p>}
       <button className="btn btn-primary" disabled={busy||!name||(items.length===1&&name===items[0].name)}>{busy?'שומר…':creating?'הוספה':merge?'אישור האיחוד':'שמירה'}</button>

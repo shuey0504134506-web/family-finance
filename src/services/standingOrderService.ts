@@ -1,3 +1,4 @@
+import {cheque} from "../domain/cheque";
 import {
   collection,
   doc,
@@ -98,6 +99,12 @@ export async function runDueOrders(uid: string, orders: readonly StandingOrder[]
     const legacyBatch = writeBatch(db);
     for (const date of dates) {
       const tx = transactionFromOrder(order, date, now);
+      if(tx.paymentMethod==='check'){
+        const pending=doc(db,'users',uid,'settings','cheque_'+tx.id);
+        batch.set(pending,cheque(order.scope,tx,date));
+        legacyBatch.set(pending,cheque(order.scope,tx,date));
+        continue;
+      }
       const txRef = doc(transactionsCollection(uid, order.scope), tx.id);
       batch.set(txRef, tx);
       legacyBatch.set(txRef, tx);

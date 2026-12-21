@@ -1,3 +1,7 @@
+import {cheque} from "../../domain/cheque";
+import {ChequeDialog} from "./ChequeDialog";
+import {doc as checkDoc,writeBatch} from "firebase/firestore";
+import {db as checkDb} from "../../firebase/config";
 import {applyCategoryChange} from '../../services/categoryManagement';
 import {isLocalAccount} from '../../services/localAccount';
 import { privateStorage } from '../../services/devicePrivacy';
@@ -323,8 +327,9 @@ function TransactionForm({
     else navigate(`/${space.key}`, { replace: true });
   };
 
-  const onSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const [chequeDate,ask]=useState('');
+  const onSubmit = async (event?: FormEvent, due?:string) => {
+    event?.preventDefault();
     if (submitted.current) return;
 
     const found = validateDraft(draft, options.map((c) => c.id));
@@ -334,10 +339,12 @@ function TransactionForm({
 
     const category = options.find((c) => c.id === draft.categoryId);
     if (!category) return;
-    if (!await manualRate.ensure(draft.date,draft.currency,getCurrency())) return;
+    const pending=draft.paymentMethod==='check'&&existing?.paymentMethod!=='check';
+    if(pending&&!due){ask(draft.date||todayIso());return;}
+    if (!await manualRate.ensure(due??draft.date,draft.currency,getCurrency())) return;
     if (submitted.current) return;
 
-    const transaction = buildTransaction({ ...draft, standingOrder: !!draft.standingOrder && standingAllowed }, {
+    const transaction = buildTransaction({ ...draft, standingOrder: !!draft.standingOrder && standingAllowed && !pending }, {
       id,
       categoryName: category.name,
       now: Date.now(),
@@ -364,7 +371,14 @@ function TransactionForm({
         reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.'),
       );
     }
-    saveTransaction(user.uid, scope, transaction).catch(() =>
+    const save=()=>{
+      if(!pending||!due)return saveTransaction(user.uid, scope, transaction);
+      const batch=writeBatch(checkDb);
+      batch.set(checkDoc(checkDb,'users',user.uid,'settings','cheque_'+id),cheque(scope,transaction,due));
+      if(existing)batch.delete(checkDoc(checkDb,'users',user.uid,scope==='business'?'businessTransactions':'householdTransactions',id));
+      return batch.commit();
+    };
+    save().catch(() =>
       reportFailure('לא הצלחנו לסנכרן פעולה אחרונה, והיא לא נשמרה בשרת. יש לבדוק ולהזין אותה שוב.'),
     );
     if (!attLoading && !attFailed && JSON.stringify(attachments) !== JSON.stringify(savedAttachments.current)) {
@@ -373,7 +387,8 @@ function TransactionForm({
       );
     }
     if (!newOrder) {
-      leave(transaction.yearMonth);
+      if(pending)navigate('/'+space.key+'/future',{replace:true});
+      else leave(transaction.yearMonth);
       return;
     }
     // מחפשים פעולות דומות בחודשים שאחרי, כדי להציע לקטלג גם אותן. לא מעכבים את המשתמש יותר מרגע.
@@ -410,6 +425,7 @@ function TransactionForm({
       <ScreenHeader title={`${title} · ${nameOf(space)}`} />
       <main className="content">
         {!existing && AI_SUPPORTED && canUseAi && <button type="button" className="card ai-card" disabled={categoriesLoading} onClick={()=>setAiOpen(true)}><span className="ai-card-icon" aria-hidden="true">✦</span><span className="ai-card-text"><b>יצירת פעולות באמצעות AI</b></span></button>}
+        {chequeDate&&<ChequeDialog initial={chequeDate} close={()=>ask('')} accept={date=>{ask('');void onSubmit(undefined,date);}}/>}
         {aiEditor}
         <form className="card form-card" onSubmit={onSubmit} noValidate>
           <Field
@@ -672,7 +688,7 @@ function TransactionForm({
             </label>
           )}
 
-          {standingAllowed && (
+          {standingAllowed && draft.paymentMethod!=='check' && (
           <label className="check-row">
             <input
               type="checkbox"

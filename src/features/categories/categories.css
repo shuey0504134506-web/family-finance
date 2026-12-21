@@ -26,3 +26,8 @@
   overscroll-behavior:contain;
 }
 .category-editor > form > *{flex-shrink:0}
+.category-manager .category-list.card {max-height:54dvh;overflow-y:auto;scrollbar-gutter:stable}
+.category-list li:first-child {border-start-start-radius:16px;border-start-end-radius:16px}
+.category-list li:last-child {border-end-start-radius:16px;border-end-end-radius:16px}
+.category-ghost {position:fixed;pointer-events:none;z-index:9999;margin:0;padding:0;list-style:none;background:white;box-shadow:0 12px 30px #103b5540;border-radius:16px;transform:translateY(-4px) rotate(-1deg);outline:2px solid var(--business)}
+.category-ghost * {pointer-events:none}

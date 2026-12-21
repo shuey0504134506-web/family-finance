@@ -298,6 +298,7 @@ const USER_COLLECTIONS = [
   'householdTransactions',
   'businesses',
   'categories',
+  'categoryMerges',
   'debts',
   'standingOrders',
   'attachments',

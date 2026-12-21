@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
+import { TrashIcon } from '../../components/icons';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { buildShoppingItem, sortItems, validateItemName, type ShoppingItem } from '../../domain/tasks';
 import { inSpace, type Space } from '../../domain/spaces';
@@ -10,7 +11,7 @@ import { useSpaces } from '../spaces/SpacesContext';
 import { useSpace } from '../spaces/SpaceRoute';
 import { useSyncNotice } from '../sync/SyncNotice';
 import { useLists } from './ListsContext';
-import { ScopeSwitch } from './ScopeSwitch';
+
 
 /** רשימת קניות לעסק או למשק בית. "נקנה" מסמן ומעביר לתחתית הרשימה. */
 export function ShoppingScreen() {
@@ -47,9 +48,9 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
 
   return (
     <div className="app-shell">
-      <ScreenHeader title={`רשימת קניות · ${nameOf(space)}`} />
+      <ScreenHeader rows={mine.map(i=>[i.name,i.bought?'✓':'○'])} title={`רשימת קניות · ${nameOf(space)}`} />
       <main className="content lists-page" aria-busy={loading}>
-        <ScopeSwitch space={space} page="shopping" />
+
 
         <form className="card settings-form" onSubmit={onAdd} noValidate>
           <Field label="פריט חדש" value={name} onChange={(e) => setName(e.target.value)} error={nameError || undefined} autoComplete="off" />
@@ -71,8 +72,7 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
             {toBuy.map((item) => (
               <li id={`shopping-${item.id}`} key={item.id} className="task-row">
                 <span className="task-main task-title">{item.name}</span>
-                <button type="button" className="btn btn-secondary btn-small" onClick={() => toggle(item)}>
-                  נקנה
+                <button type="button" className="icon-btn" onClick={() => toggle(item)} aria-label="נקנה">✓
                 </button>
               </li>
             ))}
@@ -86,8 +86,7 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
               {bought.map((item) => (
                 <li id={`shopping-${item.id}`} key={item.id} className="task-row is-done">
                   <span className="task-main task-title">{item.name}</span>
-                  <button type="button" className="btn btn-secondary btn-small" onClick={() => toggle(item)}>
-                    החזרה
+                  <button type="button" className="icon-btn" onClick={() => toggle(item)} aria-label="החזרה">↶
                   </button>
                   <button
                     type="button"
@@ -95,7 +94,7 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
                     aria-label={`מחיקת ${item.name}`}
                     onClick={() => deleteShoppingItem(uid, item.id).catch(() => reportFailure('לא הצלחנו לסנכרן את המחיקה.'))}
                   >
-                    מחיקה
+                    <TrashIcon />
                   </button>
                 </li>
               ))}

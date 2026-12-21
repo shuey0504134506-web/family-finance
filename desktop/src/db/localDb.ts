@@ -109,6 +109,13 @@ function matches(data: DocData, w: Where): boolean {
 }
 
 export class LocalDb {
+  private collections = new Map<string,Set<string>>();
+  private indexPath(path:string){
+    const key=parentOf(path);
+    let paths=this.collections.get(key);
+    if(!paths){paths=new Set();this.collections.set(key,paths);}
+    paths.add(path);
+  }
   private docs = new Map<string, DocData>();
   private outbox = new Map<string, 'set' | 'delete'>();
   private revisions = new Map<string, number>();
@@ -121,7 +128,7 @@ export class LocalDb {
 
   constructor(state?: DbState, private readonly trackOutbox = false) {
     if (state) {
-      for (const [p, d] of Object.entries(state.docs)) this.docs.set(p, d);
+      for (const [p, d] of Object.entries(state.docs)) {this.docs.set(p, d);this.indexPath(p);}
       for (const [p, o] of Object.entries(state.outbox ?? {})) this.outbox.set(p, o);
     }
   }
@@ -146,8 +153,8 @@ export class LocalDb {
 
   list(spec: QuerySpec): DocEntry[] {
     let rows: DocEntry[] = [];
-    for (const [path, data] of this.docs) {
-      if (parentOf(path) !== spec.collection) continue;
+    for (const path of this.collections.get(spec.collection)??[]) {
+      const data=this.docs.get(path)!;
       if (!spec.wheres.every((w) => matches(data, w))) continue;
       rows.push(this.entry(path, data));
     }
@@ -167,7 +174,7 @@ export class LocalDb {
   set(path: string, data: Record<string, unknown>, merge = false): void {
     const base: DocData = merge && this.docs.has(path) ? structuredClone(this.docs.get(path)!) : {};
     mergeInto(base, data);
-    this.docs.set(path, base);
+    this.docs.set(path, base);this.indexPath(path);
     this.mark(path, 'set');
     this.touched();
   }
@@ -184,7 +191,7 @@ export class LocalDb {
 
   delete(path: string): void {
     if (!this.docs.has(path)) return;
-    this.docs.delete(path);
+    this.docs.delete(path);this.collections.get(parentOf(path))?.delete(path);
     this.mark(path, 'delete');
     this.touched();
   }
@@ -198,6 +205,7 @@ export class LocalDb {
       for (const op of ops) op();
     } catch (e) {
       this.docs = new Map(Object.entries(snapshot.docs));
+      this.collections.clear();for(const path of this.docs.keys())this.indexPath(path);
       this.outbox = new Map(Object.entries(snapshot.outbox));
       this.revisions = revisions;
       throw e;
@@ -218,8 +226,8 @@ export class LocalDb {
   // ---- יישום שינויים מהענן (בלי לסמן כממתין) ----
   applyRemote(path: string, data: DocData | null): void {
     if (this.outbox.has(path)) return; // שינוי מקומי שעוד לא עלה גובר
-    if (data === null) this.docs.delete(path);
-    else this.docs.set(path, data);
+    if (data === null) {this.docs.delete(path);this.collections.get(parentOf(path))?.delete(path);}
+    else {this.docs.set(path, data);this.indexPath(path);}
     this.touched();
   }
 

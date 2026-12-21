@@ -1,3 +1,4 @@
+import {validSchedule} from "./repayment";
 import {validCatalog} from './categoryManagement';
 import { isAnnualMode } from './annual';
 import { cleanAttachments } from './attachment';
@@ -151,6 +152,7 @@ function cleanDebt(raw: unknown): RestoreDoc | null {
   if (!isObj(raw)) return null;
   const d = pick(raw, ['id', 'scope', 'direction', 'name', 'amountAgorot', 'category', 'paymentMethod', 'date', 'note', 'payments', 'createdAt', 'updatedAt']);
   if (!d) return null;
+  if(raw.schedule!==undefined){if(!validSchedule(raw.schedule,d.amountAgorot)||d.direction!=="owe")return null;d.schedule=raw.schedule;}
   if (raw.currency !== undefined) {
     if (!isCurrencyCode(raw.currency)) return null;
     d.currency = raw.currency;
@@ -294,6 +296,13 @@ const LOGO_ID = /^logo_.{1,64}$/;
 function cleanExtraSetting(raw: unknown): RestoreDoc | null {
   if (!isObj(raw) || typeof raw.id !== 'string') return null;
   const updatedAt = isInt(raw.updatedAt) ? raw.updatedAt : Date.now();
+  if(raw.id==='chequeMode'&&typeof raw.automatic==='boolean')return {id:raw.id,data:{automatic:raw.automatic}};
+  if(raw.kind==='cheque'&&(raw.scope==='household'||raw.scope==='business')&&typeof raw.issued==='string'&&DATE_RE.test(raw.issued)){
+    const t=cleanTransaction(raw.transaction);
+    if(t&&raw.id==='cheque_'+t.id&&!t.id.includes('/')&&t.data.paymentMethod==='check')
+      return {id:raw.id,data:{kind:'cheque',scope:raw.scope,issued:raw.issued,transaction:t.data}};
+    return null;
+  }
   if (raw.id === 'paymentMethods') {
     const list = (v: unknown) => (Array.isArray(v) && v.length <= 12 && v.every((x) => isNonEmpty(x, 30)) ? (v as string[]) : null);
     const income = list(raw.income);

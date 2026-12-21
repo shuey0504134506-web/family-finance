@@ -1,3 +1,4 @@
+import {FutureScreen} from "../../../src/features/home/FutureScreen";
 import {FirstRun} from '../../../src/features/settings/FirstRun';
 import { useEffect, useState } from 'react';
 import { SyncNoticeProvider, useSyncNotice } from '../../../src/features/sync/SyncNotice';
@@ -147,6 +148,7 @@ export function DesktopRoutes({ phone = false }: { phone?: boolean } = {}) {
           <Route path="/:scope/menu" element={phone ? <PhoneMenu /> : <MenuToHome />} />
           <Route path="/:scope/import" element={<ImportScreen />} />
           <Route path="/:scope/debts" element={<DebtsScreen />} />
+          <Route path="/:scope/future" element={<FutureScreen />} />
           <Route path="/:scope/standing" element={<StandingOrdersScreen />} />
           <Route path="/:scope/tasks" element={<TasksScreen />} />
           <Route path="/:scope/shopping" element={<ShoppingScreen />} />

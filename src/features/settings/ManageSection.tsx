@@ -1,3 +1,4 @@
+import {ChequeSettings} from "../home/FutureScreen";
 import { DataSection } from './DataSection';
 import { FormulasSection } from './FormulasSection';
 
@@ -5,6 +6,7 @@ import { FormulasSection } from './FormulasSection';
 export function ManageSection() {
   return (
     <div className="stack">
+      <ChequeSettings />
       <h3 className="subhead">מעשרות וחישובים</h3>
       <FormulasSection />
       <hr className="divider" />

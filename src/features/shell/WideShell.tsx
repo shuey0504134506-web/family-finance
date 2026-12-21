@@ -35,7 +35,7 @@ export function WideShell({
   const loc = useLocation();
   const navigate = useNavigate();
   const first = loc.pathname.split('/')[1] ?? '';
-  const current = parseSpaceKey(first) ?? defaultSpace;
+  const current = parseSpaceKey(first) ?? spaces.find(s=>s.key===(loc.state as {spaceKey?:string}|null)?.spaceKey) ?? defaultSpace;
   const key = current.key;
   // List/search/form routes must use their actual history rather than redirecting home.
   useEffect(() => {
@@ -74,6 +74,7 @@ export function WideShell({
     { to: `/${key}/categories`, label: 'ניהול קטגוריות' },
     { to: '/summary', label: 'סיכומים והשוואות' },
     { to: `/${key}/debts`, label: 'חובות' },
+    { to: `/${key}/future`, label: 'הוצאות והכנסות עתידיות' },
     { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },
     { to: `/${key}/import`, label: 'ייבוא נתונים' },
     ...(current.scope === 'household' ? [{ to: '/tithes', label: 'מעשרות' }] : []),
@@ -109,7 +110,7 @@ export function WideShell({
 
         <nav className="side-nav" aria-label="מסכים">
           {rows.map((r) => (
-            <NavLink key={r.to} to={r.to} end={r.end} onClick={e => {
+            <NavLink key={r.to} to={r.to} state={r.to==='/summary'?{spaceKey:key}:undefined} end={r.end} onClick={e => {
               if (r.to === '/search' && (loc.state as { fromSearch?: boolean } | null)?.fromSearch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 navigate(-1);

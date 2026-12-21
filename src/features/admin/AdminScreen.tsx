@@ -1,3 +1,4 @@
+import {Directory} from "../settings/Directory";
 import { tr } from "../../i18n/translate";
 import { NoticeEditor } from './NoticeEditor';
 import { PollResults } from './NoticeExtras';
@@ -553,7 +554,7 @@ function AdminContent() {
           </div>
         ) : data ? (
           <>
-            <div className="acc-list">
+            <Directory admin>
               <SectionItem id="summary" title="סיכום כללי">
                 <div className="stack">
               <dl className="detail-list">
@@ -957,7 +958,7 @@ function AdminContent() {
             </ul>
                 </div>
               </SectionItem>
-            </div>
+            </Directory>
           </>
         ) : null}
       </main>

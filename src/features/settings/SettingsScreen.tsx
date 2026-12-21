@@ -1,3 +1,4 @@
+import {Directory} from "./Directory";
 import {isLocalAccount} from '../../services/localAccount';
 import {AiEngines} from './AiEngines';
 import { PhoneSettings } from '../transactions/PhoneExpense';
@@ -62,7 +63,7 @@ export function SettingsScreen() {
     <div className="app-shell">
       <ScreenHeader {...header} />
       <main className="content">
-        <div className="acc-list">
+        <Directory>
           <SectionItem id="account" title="פרטי חשבון">
             <AccountSection />
           </SectionItem>
@@ -90,7 +91,7 @@ export function SettingsScreen() {
             <LanguageCurrencySection />
           </SectionItem>
 
-          <SectionItem id="manage" title="ניהול האפליקציה">
+          <SectionItem id="manage" title="ניהול האפליקציה · צ׳קים, חישובים וגיבוי">
             <ManageSection />
           </SectionItem>
 
@@ -107,10 +108,10 @@ export function SettingsScreen() {
             <AboutSection />
           </SectionItem>
 
-          <SectionItem id="delete" title="מחיקת חשבון">
+          <SectionItem id="delete" danger title="מחיקת חשבון">
             <DeleteAccountSection />
           </SectionItem>
-        </div>
+        </Directory>
 
         {isAdminEmail(user.email) && openSection === null ? (
           <Link to="/admin" className="btn btn-secondary btn-borderless">

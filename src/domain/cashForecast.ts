@@ -14,7 +14,7 @@ export interface ForecastEntry {
   amountAgorot: number;
   currency: CurrencyCode;
   date?: IsoDate;
-  source: 'entered' | 'order' | 'pattern' | 'category';
+  source: 'cheque' | 'loan' | 'entered' | 'order' | 'pattern' | 'category';
   interval?: number;
   intervalDays?: number;
 }

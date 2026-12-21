@@ -697,3 +697,52 @@ describe('Personal setup and money moves',()=>{
     expect((await getDocs(collection(db,'users/alice/categories'))).size).toBe(1);
   });
 });
+
+it('isolates pending cheques and merge records by owner',async()=>{
+  for(const [path,value] of [
+    ['settings/cheque_tx1',{kind:'cheque',issued:'2026-10-01',scope:'household',transaction:transaction({paymentMethod:'check'})}],
+    ['categoryMerges/m1',{id:'m1',space:'household',at:1,kind:'expense',items:['a','b']}],
+  ] as const){
+    const key='users/alice/'+path;
+    await assertSucceeds(setDoc(doc(alice(),key),value));
+    await assertFails(getDoc(doc(bob(),key)));
+    await assertFails(deleteDoc(doc(bob(),key)));
+    await assertSucceeds(deleteDoc(doc(alice(),key)));
+  }
+});
+
+it('round trips a merge, clears a cheque once and posts only due interest once',async()=>{
+  vi.resetModules();
+  const db=alice();
+  vi.doMock('../src/firebase/config',()=>({auth:{currentUser:{uid:'alice'}},db}));
+  const {applyCategoryChange,mergeHistory,splitMerge}=await import('../src/services/categoryManagement');
+  const {HOUSEHOLD_SPACE:space}=await import('../src/domain/spaces');
+  const ref=(table:string,id:string)=>doc(db,'users/alice/'+table+'/'+id);
+  const items=[{id:'c1',name:'Food'},{id:'c2',name:'Bread'}];
+  for(const item of items){
+    await setDoc(ref('categories',item.id),{...item,type:'expense',scope:'household',active:true,isDefault:false,sortOrder:1,createdAt:1,updatedAt:1});
+    await setDoc(ref('householdTransactions',item.id),transaction({categoryId:item.id,categoryName:item.name},item.id));
+    await setDoc(ref('budgets',item.id),{id:item.id,scope:'household',categoryId:item.id,amountAgorot:1000,createdAt:1,updatedAt:1});
+  }
+  await applyCategoryChange('alice',false,space,{kind:'expense',items,name:'Merged'});
+  const [m]=await mergeHistory('alice',false,space);
+  expect((await getDoc(ref('budgets','c1'))).data()?.amountAgorot).toBe(2000);
+  await updateDoc(ref('householdTransactions','c2'),{note:'later'});
+  await splitMerge('alice',false,space,m.id);
+  expect((await getDoc(ref('householdTransactions','c2'))).data()).toMatchObject({categoryId:'c2',note:'later'});
+  expect((await getDoc(ref('budgets','c2'))).data()?.amountAgorot).toBe(1000);
+  const {settle}=await import('../src/services/cheques');
+  const check={kind:'cheque',scope:'household',issued:'2026-10-01',transaction:transaction({paymentMethod:'check'})} as unknown as import('../src/domain/cheque').Cheque;
+  await setDoc(ref('settings','cheque_tx1'),check);
+  await settle('alice',false,check,'automatic','2026-10-07');
+  expect((await getDoc(ref('householdTransactions','tx1'))).exists()).toBe(false);
+  await settle('alice',false,check,'manual','2026-11-02');
+  await settle('alice',false,check,'manual','2026-11-03');
+  expect((await getDoc(ref('householdTransactions','tx1'))).data()?.date).toBe('2026-11-02');
+  const {postDue}=await import('../src/services/repayment');
+  const debt=ref('debts','demo');
+  await setDoc(debt,{id:'demo',scope:'household',name:'demo',direction:'owe',amountAgorot:10000,category:'loan',paymentMethod:'cash',date:'2026-01-01',payments:[],note:'',createdAt:1,updatedAt:1,schedule:[{date:'2026-02-01',principal:5000,interest:200},{date:'2026-03-01',principal:5000,interest:100}]});
+  for(let i=0;i<2;i++)await postDue('alice',false,'demo','2026-02-01');
+  expect((await getDoc(debt)).data()?.payments).toHaveLength(1);
+  expect((await getDoc(ref('householdTransactions','interest-demo-2026-02-01'))).data()?.amountAgorot).toBe(200);
+},60000);

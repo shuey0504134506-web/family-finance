@@ -1,3 +1,4 @@
+import {ChequeDialog} from "../transactions/ChequeDialog";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { suppressLock } from '../../services/lockSuppress';
 import { Link } from 'react-router-dom';
@@ -211,14 +212,18 @@ export function ImportScreen() {
     });
   };
 
+  const [ask,choose]=useState<{id:string;date:string;counterparty:string}>();
+  const [dates,saveDates]=useState<Record<string,string>>({});
   const onImport = async () => {
     if (existingFailed || stats.pending.length > 0 || stats.missing > 0) return;
     const items = planned.map((p) => ({ planned: p, choice: choiceOf(p) })).filter(({ planned: p, choice }) => choice.selected && !rowProblem(p, choice, categoryIds));
     const transactions = buildImportTransactions(items, { categories: catOptions, now: Date.now(), businessId: space.scope === 'business' ? space.businessId : undefined });
     if (transactions.length === 0) return;
+    const pending=transactions.find(t=>t.paymentMethod==='check'&&!dates[t.id]);
+    if(pending){choose(pending);return;}
     setBusy(true);
     try {
-      const { outcome, settled } = await commitImport(user.uid, space, transactions);
+      const { outcome, settled } = await commitImport(user.uid, space, transactions,dates);
       settled.catch(() => reportFailure('חלק מהפעולות המיובאות לא נשמרו בשרת. יש לבדוק את החיבור ולנסות שוב: ייבוא חוזר אינו יוצר כפילויות.'));
       setResult({ saved: transactions.length, skipped: stats.selected - transactions.length, queued: outcome === 'queued' });
       setStage('done');
@@ -230,7 +235,7 @@ export function ImportScreen() {
   };
 
   const reset = () => {
-    setStage('pick');
+    setStage('pick');saveDates({});
     setSheets([]);
     setOverrides({});
     setChoices({});
@@ -269,10 +274,10 @@ export function ImportScreen() {
         <ScreenHeader title={title} />
         <main className="content">
           <div className="card stack">
-            <p>
+            <div className="setup-tip"><p>
               מעלים קובץ תנועות מהבנק או מחברת האשראי (Excel או CSV). האפליקציה מזהה את מבנה הקובץ, משייכת קטגוריות לפי מה שכבר הזנת, ומסמנת שורות שכבר קיימות אצלך. לפני השמירה אפשר לבחור מה לייבא.
             </p>
-            <p className="muted small">נתמכים: קובצי xlsx, xls ו-csv, וגם קבצי "אקסל" שהבנק שומר כטבלת HTML. קובצי PDF לא נתמכים. הקובץ נקרא רק במכשיר שלך ואינו נשלח לשום מקום.</p>
+            <p className="muted small">נתמכים: קובצי xlsx, xls ו-csv, וגם קבצי "אקסל" שהבנק שומר כטבלת HTML. קובצי PDF לא נתמכים. הקובץ נקרא רק במכשיר שלך ואינו נשלח לשום מקום.</p></div>
             <input ref={fileInput} type="file" hidden accept=".xlsx,.xls,.csv,.txt,.htm,.html,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { suppressLock(); fileInput.current?.click(); }}>
               {busy ? 'קורא…' : 'בחירת קובץ'}
@@ -289,6 +294,7 @@ export function ImportScreen() {
     <div className="app-shell">
       <ScreenHeader title={title} />
       <main className="content imp">
+        {ask&&<ChequeDialog name={ask.counterparty} initial={ask.date} close={()=>choose(undefined)} accept={date=>{saveDates({...dates,[ask.id]:date});choose(undefined);}}/>}
         <div className="card imp-summary">
           <div className="imp-file">{fileName}</div>
           <div className="muted small">

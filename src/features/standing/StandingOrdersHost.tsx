@@ -1,3 +1,5 @@
+import {ChequeHost} from "../home/FutureScreen";
+import {ScheduleHost} from "../debts/ScheduleHost";
 import { useEffect, useRef } from 'react';
 import { todayIso } from '../../domain/dates';
 import { dueDatesUpTo } from '../../domain/standingOrder';
@@ -38,5 +40,5 @@ export function StandingOrdersHost() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [user.uid, orders, loading, error, reportFailure]);
 
-  return null;
+  return <><ScheduleHost/><ChequeHost/></>;
 }

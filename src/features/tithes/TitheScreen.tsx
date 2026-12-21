@@ -33,7 +33,7 @@ export function TitheScreen() {
     <div className="app-shell scope-household">
       <ScreenHeader title={`מעשרות · ${nameOf(HOUSEHOLD_SPACE)}`} backTo="/household" />
       <main className="content" aria-busy={loading}>
-        <p className="muted small">פעולות במטבע אחר נכללות אחרי המרה למטבע הראשי, לפי שער יום הפעולה.</p>
+        <div className="setup-tip">המסך מציג את המעשר המחושב לפי ההגדרות, את התשלומים שסימנתם ואת היתרה. <Link to="/settings?s=manage">שינוי אחוז המעשר</Link><p className="small">פעולות במטבע אחר נכללות אחרי המרה למטבע הראשי, לפי שער יום הפעולה.</p></div>
 
         {error ? (
           <div className="card error-card" role="alert">

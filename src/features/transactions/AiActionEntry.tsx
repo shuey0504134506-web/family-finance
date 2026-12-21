@@ -1,3 +1,5 @@
+import {cheque} from "../../domain/cheque";
+import {ChequeDialog} from "./ChequeDialog";
 import {ActionMethod} from './ActionMethod';
 import {sessionPayload,useSessionProviders} from '../../services/sessionAi';
 import {useEngines} from '../settings/AiEngines';
@@ -287,6 +289,8 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
   }
   const update=(id:string,patch:Partial<Row>)=>setRows(previous=>previous.map(row=>row.id===id?{...row,...patch}:row));
   const valid = (row: Row) => validActionRow(row, available, payments);
+  const [dates,setDates]=useState<Record<string,string>>({});
+  const [asking,ask]=useState<Row>();
   async function save(){
     if(lock.current||!rows.length||!rows.every(valid)||(unresolved.length>0&&!allowPartial))return;
     lock.current=true;setSaving(true);setError('');
@@ -295,6 +299,11 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
       const batch=writeBatch(db);
       for(const row of rows){
         const write = buildActionWrite(row, space, available, now, todayIso());
+        if(write.collection==='transactions'&&write.value.paymentMethod==='check'){
+          if(!dates[row.id]){ask(row);return;}
+          batch.set(doc(db,'users',uid,'settings','cheque_'+row.id),cheque(space.scope,write.value,dates[row.id]));
+          continue;
+        }
         const ref = write.collection === 'transactions'
           ? doc(transactionsCollection(uid, space.scope), row.id)
           : doc(db, 'users', uid, write.collection, row.id);
@@ -422,6 +431,7 @@ export function AiActionEntry({uid, space, categories, onClose, onSaved, inline=
     </ScrollArea>
     {reviewing&&<footer className="ai-action-review-footer">
       <div className="ai-action-footer-content">
+        {asking&&<ChequeDialog name={asking.counterparty} initial={asking.date} close={()=>ask(undefined)} accept={date=>{setDates({...dates,[asking.id]:date});ask(undefined);}}/>}
         <button type="button" className="btn btn-primary" disabled={saving||!canSave} onClick={()=>void save()}>{saving?'שומר…':tr(`אישור ושמירת כל הפעולות (${rows.length})`)}</button>
         <button type="button" className="btn btn-secondary" disabled={saving} onClick={()=>{setEditingDescription(true);setReplacement(null);setError('');}}>עריכת התיאור</button>
       </div>

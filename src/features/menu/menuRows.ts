@@ -12,6 +12,7 @@ export function menuRows(space: Space, { allowAi = false, allowAiActions = false
     { to: `/${key}/categories`, label: 'ניהול קטגוריות' },
     { to: '/summary', label: 'סיכומים והשוואות', state: { spaceKey: key } },
     { to: `/${key}/debts`, label: 'חובות' },
+    { to: `/${key}/future`, label: 'הוצאות והכנסות עתידיות' },
     { to: `/${key}/standing`, label: 'הוראות הקבע שלי' },
     { to: `/${key}/import`, label: 'ייבוא נתונים' },
     ...(space.scope === 'household' ? [{ to: '/tithes', label: 'מעשרות' }] : []),

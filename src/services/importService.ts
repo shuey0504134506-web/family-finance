@@ -1,3 +1,4 @@
+import {cheque} from "../domain/cheque";
 import { getDocs, query, where, writeBatch } from 'firebase/firestore';
 import { doc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -102,12 +103,14 @@ export async function commitImport(
   uid: string,
   space: Space,
   transactions: readonly Transaction[],
+  dates:Record<string,string>={},
 ): Promise<{ outcome: 'synced' | 'queued'; settled: Promise<void> }> {
   const commits: Promise<void>[] = [];
   for (let i = 0; i < transactions.length; i += BATCH_SIZE) {
     const batch = writeBatch(db);
     for (const t of transactions.slice(i, i + BATCH_SIZE)) {
-      batch.set(doc(transactionsCollection(uid, space.scope), t.id), t);
+      if(t.paymentMethod==='check')batch.set(doc(db,'users',uid,'settings','cheque_'+t.id),cheque(space.scope,t,dates[t.id]??t.date));
+      else batch.set(doc(transactionsCollection(uid, space.scope), t.id), t);
     }
     commits.push(batch.commit());
   }

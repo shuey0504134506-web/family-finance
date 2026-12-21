@@ -1,3 +1,4 @@
+import {FutureScreen} from "./features/home/FutureScreen";
 import {FirstRun} from './features/settings/FirstRun';
 import { PhoneAccess } from './features/transactions/PhoneExpense';
 const phoneEntry = import.meta.env.VITE_PHONE_ENTRY === 'true';
@@ -211,6 +212,7 @@ export function AppRoutes() {
           <Route path="/:scope/menu" element={<MenuScreen />} />
           <Route path="/:scope/import" element={<ImportScreen />} />
           <Route path="/:scope/debts" element={<DebtsScreen />} />
+          <Route path="/:scope/future" element={<FutureScreen />} />
           <Route path="/:scope/standing" element={<StandingOrdersScreen />} />
           <Route path="/:scope/ai" element={<AiReviewScreen />} />
           <Route path="/:scope/ai-actions" element={<AiActionPage />} />

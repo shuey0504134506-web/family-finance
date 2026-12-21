@@ -96,3 +96,23 @@ select.input:not(.input-error):not(:focus) {
   :is(.segmented,.side-spaces,.scope-tabs,.spend-tabs,.imp-tabs,.landing-lang-options,.background-choices,.seg,.chip-group)
     :is(.is-active,.chip-active,[aria-pressed=true],[aria-selected=true]) {outline:2px solid Highlight;outline-offset:-3px}
 }
+
+.side-spaces .side-space.scope-tab-household {order:-1;color:#204b85;background:#e6f0ff}
+.side-spaces .side-space.scope-tab-household.is-active {box-shadow:inset 0 0 0 2px #406daf}
+.landing-bar.access-bar {height:auto;min-height:72px;flex-wrap:wrap;gap:8px;padding-block:10px}
+.access-bar .landing-bar-actions,.access-bar .landing-lang-options {flex:0 1 auto;width:fit-content;max-width:100%;margin-inline-start:auto}
+.access-bar .landing-brand {white-space:normal;min-width:0}
+.first-run .choice-rows,.first-run .segmented,.first-run .check-row {min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.task-row .icon-btn {flex-shrink:0;font-size:1.25rem}
+.settings-directory .subhead{margin:0 4px 8px;font-weight:700;color:#315376}
+.settings-directory .acc-list{border-radius:18px;overflow:hidden;border:1px solid #dde6eb}
+.settings-directory .acc-trigger{min-height:50px;text-align:start;gap:10px}
+.settings-directory .is-danger .acc-trigger{color:#ac3543}
+.settings-form fieldset.radio-group{margin-inline:0;box-sizing:border-box;width:100%;max-width:100%;min-inline-size:0}
+.settings-form fieldset.radio-group :is(legend,.check-row,.check-row span){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+@media(max-width:520px){
+  .app-header .header-row{grid-template-columns:1fr auto;grid-template-rows:auto auto}
+  .app-header .header-row .month-nav{grid-row:2;grid-column:1/-1}
+  .app-header .header-side{flex-wrap:wrap}
+  .app-header .header-row .icon-btn{width:36px;margin:0}
+}
