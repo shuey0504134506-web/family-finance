@@ -6,6 +6,34 @@ it stores. Keep main-only changes separate from refactor regressions. Use
 fictitious data; record browser, emulator and installed-client evidence
 separately.
 
+## 22 December 2026 - integration checkpoint, not release sign-off
+
+Trial started at `4cc43fe1f081f95f0d46688fc3107c784e8929a2`. The code checkpoint
+[`fadd256`](https://github.com/shuey0504134506-web/family-finance/commit/fadd2565cc425076aa3f8644144c02efb01bbcb3)
+integrates main `38b7d3b25267915bf7d581f5d1aeb9065c29d1b0` (26 main-only commits at fetch).
+The subsequent mobile month CSS change from `5a509d47323a78d373e50eedafca01e5889d1ae5`
+touches only `src/styles/choices.css`. Its preimage was identical on both sides.
+Previous entries below are historical and may describe earlier behavior.
+
+| Path through the application | Integrated and checked | Still open |
+| --- | --- | --- |
+| Web routes and desktop DesktopRoutes -> /:scope/categories, FirstRun -> SetupCategories, transaction form | Shared newCategory record shape, scoped reader, active/inactive labels, transaction-backed manager create, rename and merge, categoryMergeHistory split. New synthetic split test passes on both sides including later, deleted and edited transactions and restored limits. | Concurrent creation after discovery, offline conflict recovery and full gestures on installed clients. Form creation retains the queue, manager creation retains the transactional preconditions. |
+| /:scope/future and ?checks=1, StandingOrdersHost -> ChequeHost and ScheduleHost | Forecast calculations and dates, useCheques, saveChequeEntry, settlement and mode settings, two-write import limit of 200 rows per batch, repayment validation and lazy XLSX import. Synthetic workbook and split tests. | Full pending/returned cheque lifecycle, schedule posting after suspension and reconnection on real devices. |
+| Settings and admin Directory -> SectionPages | Shared filter and panel clearing, backup notification deep link, direct Back behavior, language coverage. | Screen-by-screen signed-in navigation, mobile month layout and language review. |
+| FirstRun -> AiEngines, PhoneSettings -> phoneTicket -> functions/phone | Current onboarding steps, dirty draft, partial provider saves, account-scoped ticket and code reconciliation, menu and scoped reads inherited from main. Simulated server and pilot tests. | Actual call audio, provider availability and native microphone. No live calls or keys used. |
+| AdminScreen -> NoticeForm -> structured-notice-delivery -> Notifications | Trial preview, scoped broadcast confirmation and survey handling retained. Main poll access checks and recipient binding. | Compare all labels, links, limits and interactions to main. Trial confirmation and audience safeguards remain a known difference. No deliveries made. |
+| Auth, shared-device logout, Firestore and storage | Server removal, pending-write deadline and explicit discard confirmation, account-change rejection, main Firestore rules. Emulator verified revocation, reassignment and deletion retry for two accounts and businesses. | Clean-device recovery, legacy encrypted backups, real network loss and exactly-once replay. Verify Desktop localDb, firebaseCloud, IPC and Android native entry points end to end. |
+| Other project code | Main-only features were reconciled with the existing trial. This includes unmodified main components. | Remaining source audit and refactoring across forms, shell, server, platform adapters, helpers and tools. A merge or a green suite is not evidence of a full rewrite. |
+
+### Evidence and limits
+
+- Main app 602 tests plus one new split regression = 603. Trial 769 app tests and 74 desktop simulation tests.
+- Node server and pilot suites 174 passed. The one emulator-only test passed separately with the project rules on port 8181.
+- Earlier integration build passed 75 Firestore emulator tests. No final rerun result recorded after service extraction.
+- Earlier offline Chromium comparison checked entry text, direction and page width for Hebrew and English on web and phone renderer at 240px and desktop renderer at 1280px. This did not exercise native Android or Windows, signed-in screens or the later CSS revision.
+- Local execution disconnected during final verification. Re-run typecheck, lint, all suites, renderer builds and device flows on the latest tree before sign-off. No deployment or production data access.
+- Security-sensitive changes from main include deletion blocking and current authorization on phone and poll actions. Trial merge-history reads check the current UID before and after retrieval. No production permission changes.
+
 ## Phone entry and related screens
 
 Pinned main: `d5d4a2d57596c5845b2f1c883c567e510c58a943`.
