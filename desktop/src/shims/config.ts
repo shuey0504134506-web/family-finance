@@ -13,3 +13,5 @@ export const canVerifyAdminEmail = true;
 export { verifyAdminEmail } from './auth';
 export const googleOnly = () => false;
 export async function verifyGoogle():Promise<void>{throw Error('auth/operation-not-supported');}
+
+export { deleteUser as deleteCloudAccount } from './auth';

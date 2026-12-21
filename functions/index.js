@@ -287,10 +287,12 @@ exports.adminSetStatus = onCall({ region: REGION }, async (request) => {
   if (uid === request.auth.uid || ADMIN_EMAILS.includes(String(target.email ?? '').toLowerCase())) {
     throw new HttpsError('failed-precondition', 'אי אפשר לשנות את חשבון המנהל.');
   }
-  await getFirestore().collection('approvals').doc(uid).set(
-    { status, createdAt: Date.now(), decidedAt: Date.now() },
-    { merge: true },
-  );
+  const db = getFirestore(), ref = db.collection('approvals').doc(uid);
+  await db.runTransaction(async tx => {
+    if ((await tx.get(ref)).get('deletionPending') === true)
+      throw new HttpsError('failed-precondition','מחיקת החשבון החלה');
+    tx.set(ref,{status,createdAt:Date.now(),decidedAt:Date.now()},{merge:true});
+  });
   await getAuth().updateUser(uid, { disabled: status === 'blocked' });
   if (status === 'blocked') await getAuth().revokeRefreshTokens(uid);
   await logAction(`status:${status}`, uid, target.email, '');
@@ -398,8 +400,12 @@ exports.adminPendingCount = onCall({ region: REGION }, async (request) => {
 });
 
 /**
- * מחיקת חשבון סופית: כל הנתונים, רשומות האישור והשימוש, וההתחברות. אין שחזור.
+ * מחיקת חשבון משאירה רשומת חסימה מינימלית למניעת גישה מסשן ישן.
  */
+const {removeAccount,selfRemoval} = require('./account-removal');
+exports.deleteOwnAccount = onCall({region:REGION,timeoutSeconds:300}, request =>
+  selfRemoval(request,getAuth(),getFirestore(),ADMIN_EMAILS));
+
 exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
   await requireAdmin(request);
   const { uid } = request.data ?? {};
@@ -410,19 +416,7 @@ exports.adminDeleteAccount = onCall({ region: REGION, timeoutSeconds: 300 }, asy
     throw new HttpsError('failed-precondition', 'אי אפשר למחוק את חשבון המנהל.');
   }
   const db = getFirestore();
-  await db.recursiveDelete(db.collection('users').doc(uid));
-  const msgs = await db.collection('messages').where('uid', '==', uid).get();
-  await Promise.all([
-    db.collection('approvals').doc(uid).delete(),
-    db.collection('usage').doc(uid).delete(),
-    // שאריות שנשמרות מחוץ לתיקיית המשתמש: הערת מנהל, גישת AI ושימוש ב-AI
-    db.collection('adminNotes').doc(uid).delete(),
-    db.collection('aiAccess').doc(uid).delete(),
-    db.collection('aiVault').doc(uid).delete(),
-    db.collection('aiUsage').doc(uid).delete(),
-    ...msgs.docs.map((d) => d.ref.delete()),
-  ]);
-  await getAuth().deleteUser(uid);
+  await removeAccount(db,getAuth(),uid);
   await logAction('delete-account', uid, target.email, '');
   return { ok: true };
 });
@@ -436,9 +430,8 @@ exports.downloadNoticeFile=onCall({region:REGION},async request=>{
   const uid=await requireActiveAccount(request);
   return download(getFirestore(),uid,request.data?.id);
 });
-const { vote } = require('./notice-polls');
-exports.voteNotice = onCall({ region: REGION }, request =>
-  vote(getFirestore(), request.auth?.uid, request.data?.id, request.data?.choice));
+const { noticeVoteHandler } = require('./notice-polls');
+exports.voteNotice = onCall({ region: REGION }, noticeVoteHandler({getAuth,getFirestore}));
 
 exports.adminNoticePolls = onCall({ region: REGION }, async request => {
   await requireAdmin(request);

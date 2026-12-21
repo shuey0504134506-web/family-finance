@@ -300,7 +300,13 @@ export class Controller {
       },
       deleteAccount: async () => {
         const meta = need().meta;
-        if (meta.kind === 'online') { requireNet(); await this.cloud.deleteAccount(); }
+        if (meta.kind === 'online') {
+          requireNet();
+          await this.connecting;
+          if (need().meta.id !== meta.id) throw appErr('auth/user-changed');
+          await this.cloud.deleteAccount(meta.uid);
+          if (need().meta.id !== meta.id) throw appErr('auth/user-changed');
+        }
         await this.logout();
         await this.session.remove(meta.id);
         this.set({ accounts: await this.session.list() });
