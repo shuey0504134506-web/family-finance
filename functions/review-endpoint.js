@@ -1,7 +1,7 @@
 'use strict';
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { safeFinishReason } = require('./security');
+const { readReviewStream } = require('./ai/review-stream');
 const { requireActiveAccount, REGION, dayKey } = require('./access');
 const { secrets, providerMeter, usageTokens, takeAiQuota, cleanText } = require('./ai-runtime');
 const { personalConfig } = require('./ai/personal');
@@ -13,25 +13,7 @@ const AI_MAX_HISTORY = 10;
 const { buildReviewPrompt, selectReviewData } = require('./ai/review-policy');
 const { createReviewCache } = require('./ai/review-cache');
 const reviewCache = createReviewCache();
-/** שגיאת המודל האחרונה, לאבחון במסך הניהול (בלי תוכן הנתונים). */
-async function saveAiLast(last) {
-  const ref = getFirestore().collection('aiUsage').doc('_global');
-  try {
-    // update מחליף את כל השדה (set עם merge היה משאיר שדות ישנים, למשל שגיאה קודמת)
-    await ref.update({ last });
-  } catch {
-    try {
-      await ref.set({ last }, { merge: true });
-    } catch {
-      // האבחון הוא עזר בלבד
-    }
-  }
-}
-
-async function recordAiError(uid, model, message) {
-  console.error('aiAsk error', model, message);
-  await saveAiLast({ at: Date.now(), uid, model, error: String(message).slice(0, 400) });
-}
+const { recordAiError, recordReviewUsage } = require('./review-usage');
 
 exports.aiAsk = onCall(
   { secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 },
@@ -56,10 +38,7 @@ exports.aiAsk = onCall(
         limit: cfg.perUserDaily,
       };
     }
-    const data = cleanText(
-      typeof summary === 'string' ? summary : JSON.stringify(summary ?? {}),
-      AI_MAX_SUMMARY,
-    );
+    const data = cleanText(typeof summary === 'string' ? summary : JSON.stringify(summary ?? {}), AI_MAX_SUMMARY);
     const past = (Array.isArray(history) ? history : [])
       .filter((m) => m && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string')
       .slice(-AI_MAX_HISTORY)
@@ -256,8 +235,7 @@ exports.aiAsk = onCall(
       }
       return null;
     };
-    const streaming =
-      request.acceptsStreaming === true && response && typeof response.sendChunk === 'function';
+    const streaming = request.acceptsStreaming === true && response && typeof response.sendChunk === 'function';
     let text = '';
     let lastUsage = null;
     let finishReason = '';
@@ -271,11 +249,7 @@ exports.aiAsk = onCall(
       const unavailableProviders = new Set();
       let attempts = 0;
       for (const candidate of candidates) {
-        if (
-          Date.now() >= deadline ||
-          attempts >= budget.maxAttempts ||
-          outboundAttempts >= maxProviderRequests
-        )
+        if (Date.now() >= deadline || attempts >= budget.maxAttempts || outboundAttempts >= maxProviderRequests)
           break;
         if (unavailableProviders.has(candidate.provider) || !availableCandidate(candidate)) continue;
         attempts++;
@@ -326,88 +300,22 @@ exports.aiAsk = onCall(
         });
         // קוראים את התשובה תוך כדי הגעתה ומעבירים אותה ללקוח מיד, כדי שהמשתמש יראה אותה נבנית ולא יחכה לסוף
         const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        const handle = (json) => {
-          if (activeProvider !== 'google') {
-            if (json.type === 'error' || json.error) throw new Error('Provider stream error');
-            const choice = json.choices?.[0];
-            const delta =
-              activeProvider === 'anthropic'
-                ? json.delta?.type === 'text_delta'
-                  ? json.delta.text
-                  : ''
-                : choice?.delta?.content;
-            finishReason = safeFinishReason(choice?.finish_reason ?? json.delta?.stop_reason ?? finishReason);
-            const usage = json.usage ?? json.x_groq?.usage ?? json.message?.usage;
-            if (usage)
-              lastUsage = {
-                ...lastUsage,
-                ...(usage.prompt_tokens_details?.cached_tokens != null
-                  ? { cachedContentTokenCount: usage.prompt_tokens_details.cached_tokens }
-                  : {}),
-                ...(usage.prompt_tokens != null || usage.input_tokens != null
-                  ? { promptTokenCount: usage.prompt_tokens ?? usage.input_tokens }
-                  : {}),
-                ...(usage.completion_tokens != null || usage.output_tokens != null
-                  ? { candidatesTokenCount: usage.completion_tokens ?? usage.output_tokens }
-                  : {}),
-              };
-            if (typeof delta === 'string' && delta) {
-              titleStream.push(delta);
-            }
-            return;
-          }
-          if (json.usageMetadata) lastUsage = json.usageMetadata;
-          const candidate = json.candidates?.[0];
-          finishReason = safeFinishReason(
-            candidate?.finishReason ?? json.promptFeedback?.blockReason ?? finishReason,
-          );
-          const delta = (candidate?.content?.parts ?? [])
-            .filter((part) => !part.thought)
-            .map((part) => (typeof part.text === 'string' ? part.text : ''))
-            .join('');
-          if (!delta) return;
-          titleStream.push(delta);
-        };
-        const handleLine = (line) => {
-          if (!line.startsWith('data:')) return;
-          const payload = line.slice(5).trim();
-          if (!payload || payload === '[DONE]') return;
-          let event;
-          try {
-            event = JSON.parse(payload);
-          } catch {
-            return;
-          }
-          handle(event);
-        };
+        const state = { lastUsage: null, finishReason: '' };
         try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            let newline = buffer.indexOf('\n');
-            while (newline >= 0) {
-              const line = buffer.slice(0, newline).trim();
-              buffer = buffer.slice(newline + 1);
-              handleLine(line);
-              newline = buffer.indexOf('\n');
-            }
-          }
-          handleLine((buffer + decoder.decode()).trim());
+          await readReviewStream(reader, activeProvider, titleStream, state);
         } catch {
           // נקטע באמצע (זמן או רשת): אם כבר יש תשובה חלקית, מחזירים אותה עם סימון במקום לזרוק הכול
           if (!text.trim()) {
             text = '';
             timing.close();
-            await attempt.report(false, usageTokens(lastUsage ?? {}), 'stream');
+            await attempt.report(false, usageTokens(state.lastUsage ?? {}), 'stream');
             recordProviderFailure(candidate, 0);
             failures.push({ model, status: 0, detail: 'stream failed before answer' });
             continue;
           }
           interrupted = true;
         }
+        ({ lastUsage, finishReason } = state);
         generatedTitle = titleStream.finish();
         timing.close();
         text = text.trim();
@@ -438,43 +346,7 @@ exports.aiAsk = onCall(
       await recordAiError(uid, usedModel, `empty answer, finish=${finishReason || '?'}`);
       return localAnswer();
     }
-    // צריכת טוקנים לפי משתמש וחודש, כדי שאפשר יהיה לדעת מי גרם לעלות
-    try {
-      const usage = (await Promise.resolve(lastUsage)) ?? {};
-      const tokens =
-        (Number(usage.promptTokenCount) || 0) +
-        (Number(usage.candidatesTokenCount) || 0) +
-        (Number(usage.thoughtsTokenCount) || 0);
-      // אבחון השאלה האחרונה (מוצג במסך הניהול): למה תשובה קצרה, האם נחתכה, כמה חשב
-      const metrics = {
-        at: Date.now(),
-        model: usedModel,
-        finish: finishReason,
-        promptTokens: Number(usage.promptTokenCount) || 0,
-        thoughtTokens: Number(usage.thoughtsTokenCount) || 0,
-        outputTokens: Number(usage.candidatesTokenCount) || 0,
-        answerChars: text.length,
-        ms: Date.now() - startedMs,
-      };
-      console.log('aiAsk', JSON.stringify(metrics));
-      await saveAiLast({ ...metrics, uid });
-      if (tokens > 0) {
-        const ym = dayKey(Date.now()).slice(0, 7);
-        const add = FieldValue.increment(tokens);
-        await Promise.all([
-          db
-            .collection('aiUsage')
-            .doc(uid)
-            .set({ tokens: { [ym]: add } }, { merge: true }),
-          db
-            .collection('aiUsage')
-            .doc('_global')
-            .set({ tokens: { [ym]: add } }, { merge: true }),
-        ]);
-      }
-    } catch {
-      // המונה הוא עזר בלבד
-    }
+    await recordReviewUsage({ db, uid, usedModel, finishReason, lastUsage, startedMs, answerChars: text.length });
     const cutOff = interrupted || /^(max_tokens|length)$/i.test(finishReason) || text.length > 6000;
     const cutOffNotice = lang === 'en' ? '\n\n(The answer was cut off.)' : '\n\n(התשובה נקטעה.)';
     const answer = cutOff ? text.slice(0, 6000 - cutOffNotice.length).trimEnd() + cutOffNotice : text;
