@@ -723,6 +723,7 @@ test('spoken lists paginate and repeat without reading bought, completed or unre
   const first=await choose(call,menu,'5');
   assert.match(first,/פריט 1.*פריט 5.*להמשך הרשימה הקישו ארבע/);
   assert.doesNotMatch(first,/פריט 6|חסוי/);
+  assert.equal(first.split('.t-').length,2);
   const repeat=await choose(call,first,'1');
   assert.match(repeat,/פריט 1.*פריט 5/);
   const second=await choose(call,repeat,'4');
@@ -732,6 +733,7 @@ test('spoken lists paginate and repeat without reading bought, completed or unre
   assert.match(back,/פריט 1/);
   const tasks=await choose(call,await choose(call,back,'2'),'6');
   assert.match(tasks,/לשלם חשבון/);
+  assert.equal(tasks.split('.t-').length,2);
   assert.doesNotMatch(tasks,/חסוי|&|go_to_folder/);
   await request({cancel:true});
   assert.doesNotMatch(await choose(call,tasks,'1'),/לשלם חשבון/);
@@ -791,4 +793,31 @@ test('each guided key batches session and permissions without reusing an old aut
   records['approvals/demo'].status='blocked';
   assert.match(await choose(call,actions,'1'),/לא ניתן לאשר/);
   assert.equal(batches.length,4);
+});
+
+test('5 and 6 include open legacy rows after completed batches and isolate spaces',async()=>{
+  for(const [digit,col,flag,title] of [['5','shoppingItems','bought','name'],['6','tasks','done','title']]){
+    const {request,call,records}=guidedSetup();
+    const menu=await call({pin:(await request({consent:true})).pin});
+    const path='users/demo/'+col+'/';
+    for(let i=0;i<32;i++)records[path+'a'+i]={scope:'household',[flag]:true,[title]:'סגור'};
+    records[path+'b']={scope:'business',[title]:'עסקי'};
+    records[path+'c']={scope:'household',[title]:'פתוח'};
+    const result=await choose(call,menu,digit);
+    assert.match(result,/פתוח/);
+    assert.doesNotMatch(result,/סגור|עסקי/);
+  }
+});
+test('a long completed history can be continued and long titles survive paging',async()=>{
+  const {request,call,records}=guidedSetup();
+  const menu=await call({pin:(await request({consent:true})).pin});
+  for(let i=0;i<100;i++)records['users/demo/tasks/a'+i]={scope:'household',done:true,title:'סגור'};
+  const title='א'.repeat(200);
+  records['users/demo/tasks/z']={scope:'household',done:false,title};
+  const page=await choose(call,menu,'6');
+  assert.match(page,/להמשך הרשימה הקישו ארבע/);
+  const next=await choose(call,page,'4');
+  assert.ok(next.includes(title));
+  assert.doesNotMatch(next,/סגור/);
+  assert.match(await choose(call,next,'4'),/להמשך הרשימה הקישו ארבע/);
 });
