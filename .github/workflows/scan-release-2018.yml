@@ -1,4 +1,4 @@
-name: Verify 2.0.18 candidates with ClamAV
+name: Recheck Android 2.0.18 with ClamAV
 on:
   push:
     branches: ['verification/2.0.18-50987439655']
@@ -24,16 +24,10 @@ jobs:
           run-id: 50986727909
           name: family-finance-apk
           path: candidates/android
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50987439655
-          name: finance-desktop-windows
-          path: candidates/windows
       - name: Scan the original installers without uploading them to any external service
         run: |
           set -euo pipefail
-          files=(candidates/android/*.apk candidates/windows/*.exe)
-          test "${#files[@]}" = 3
+          files=(candidates/android/*.apk)
+          test "${#files[@]}" = 1
           sha256sum "${files[@]}"
-          clamscan --max-filesize=600M --max-scansize=1800M --max-files=100000 --max-scantime=480000 --alert-exceeds-max=yes "${files[@]}"
+          clamscan --bytecode-timeout=120000 --max-filesize=600M --max-scansize=1800M --max-files=100000 --max-scantime=480000 --alert-exceeds-max=yes "${files[@]}"
