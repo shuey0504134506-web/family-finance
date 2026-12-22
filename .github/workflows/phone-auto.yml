@@ -1,0 +1,23 @@
+name: Test continuous lists on emulated Auth and Firestore
+on:
+  push:
+    branches: ['checks/auto-lists-84']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --prefix functions --ignore-scripts
+      - run: npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-family-finance 'node functions/phone-auto.cjs'
