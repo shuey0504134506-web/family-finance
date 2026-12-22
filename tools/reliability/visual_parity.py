@@ -128,6 +128,8 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path, help="A new directory for screenshots and report")
     parser.add_argument("--chromium", help="Use this executable instead of bundled Chromium")
+    parser.add_argument("--software-raster", action="store_true",
+                        help="Repeat both captures with software rendering and sRGB for troubleshooting")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     directories = [args.output / name for name in ("baseline", "candidate")]
@@ -137,8 +139,10 @@ def main():
     with ExitStack() as stack:
         origins = [stack.enter_context(serve_fixture(build)) for build in (args.baseline, args.candidate)]
         playwright = stack.enter_context(sync_playwright())
-        browser = playwright.chromium.launch(executable_path=args.chromium,
-                                           args=["--disable-smooth-scrolling"])
+        flags = ["--disable-smooth-scrolling"]
+        if args.software_raster:
+            flags.extend(["--disable-gpu", "--disable-partial-raster", "--force-color-profile=srgb"])
+        browser = playwright.chromium.launch(executable_path=args.chromium, args=flags)
         stack.callback(browser.close)
         browser_version = browser.version
         for width in (240, 390, 1200):
@@ -150,7 +154,7 @@ def main():
     checkpoints = {old.name: compare(old, directories[1] / old.name)
                    for old in sorted(directories[0].glob("*.png"))}
     (args.output / "report.json").write_text(
-        json.dumps({"chromium": browser_version, "checkpoints": checkpoints,
+        json.dumps({"chromium": browser_version, "flags": flags, "checkpoints": checkpoints,
                     "settings_observations": observations}, indent=2) + "\n"
     )
     for name, result in checkpoints.items():

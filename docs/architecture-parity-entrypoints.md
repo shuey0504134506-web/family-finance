@@ -6,6 +6,44 @@ it stores. Keep main-only changes separate from refactor regressions. Use
 fictitious data; record browser, emulator and installed-client evidence
 separately.
 
+## 22 December 2026 - payment changes and runtime verification
+
+The resumed checkout started at `540b187152951abb3e3b46a210a8be7ce06fa0a1`.
+GitHub had advanced to trial `26a4ddc9cc017c9c5512b0f1e797143c1b1cc99b`
+and main `177405aa920080ac58ce0bea07660eeb75bc556d`. Commit
+[e21ecde](https://github.com/shuey0504134506-web/family-finance/commit/e21ecde2d89b8b46b49b6cd16250d4b95947d83f)
+incorporates that main parent. The split screens keep the shared PaymentOptions
+component. The header and menu CSS matches main. All older entries below
+describe earlier checkpoints. This trial has no deployment or device sign-off.
+
+| Component and execution path | Changes and evidence | Open work |
+| --- | --- | --- |
+| Categories, transaction and debt forms | TransactionCategoryField, categoryStore, planCategoryEdit and prepareDebtEntry isolate editing, account checks, affected rows and debt validation. The same filtered rows drive history and writes. Browser comparisons covered create, rename, merge, undo and switching spaces for expense, income and debt in household, first business and second business at 240, 390 and 1200px. All 27 combinations passed. | The fixture stages writes until callback success. Concurrent clients, offline conflicts, drag gestures and native input remain unverified. |
+| Payments and month header | Both builds exercised removal of a selected custom method, explicit reselection, hiding cash and restoring it. Adding, editing, cancelling, receipt persistence and standing orders matched in all three widths. The 18 header checks covered both languages, touch, wide layout and a desktop bridge stub. At 240px the 19px month label was centered in both languages. | Native WebView and installed Electron. Check historical payments after an installed-client upgrade. |
+| Forecast, history, pending cheques and schedules | The paired forecast comparison matched synthetic outputs. Tested first-business field omission, second-business IDs, atomic cheque staging, paid debt limits and schedule validation. | Device suspension and automatic settlement after reconnect, returns and cancellations with two writers. |
+| First run, settings, phone and AI | First-run focus, back, skip, business inclusion and exclusion passed in both languages at all three widths. usePhonePairing delegates typed line operations to phonePairing. Tests cover direct vs code, business permission changes, disconnect and failures. Separate AI capture, review, save, streaming and usage code. | End-to-end signed-in settings search, real provider and microphone, carrier playback for tasks and shopping. No external calls or customer data used. |
+| Admin and notifications | Account actions, chart rendering, notification subscriptions, scheduling and filtering are separate. Tests cover hidden rows, duplicate replies, pending phone corrections and debt deadlines. | Trial-only adminPrepareNoticeBroadcast checks audience before delivery. This security-related difference remains intentional. No live notices sent. |
+| Storage, sync and recovery | Indexed direct children, queue count and overlap tests on a reloaded local database. Browser smoke covered encrypted save, failed rotation, scheduled retry, reopening and repeated restore in clean profiles using old and new backups. IndexedDB isolation and aborted writes passed. | No real network outage or native restart tested. A single simulated successful write does not guarantee exactly-once delivery after ambiguous server acknowledgment. |
+| Runtime coverage | Run `node tools/reliability/runtime-modules.mjs` for the Vite graphs and Node entry bundles. Checked routes and dynamic references before dropping ScopeSwitch. Keep desktop app alias, controller test probe, budget types, parser test helper, development JSX runtime and locale build plugin. | Module reachability cannot prove a rewrite. Native Android, Electron IPC, residual screens, test helpers and maintenance tools still need individual review and refactoring where necessary. |
+
+### Local test boundaries
+
+- Main checkout with the added split regression passed 604 tests. Trial passed 790 app tests, 76 simulated desktop tests and 177 server and pilot tests. The emulator-only account removal case passed separately. All 75 Firestore emulator tests passed. Firestore rules and storage rules have no source changes from main.
+- Type checks, lint, Web, Electron main/preload, desktop renderer and phone offline renderer builds ran locally. No signed installer or Android APK was built. Browser comparisons use identical isolated help fixtures and block requests outside loopback. They do not authenticate real users.
+- For paired comparisons, prepare separate clean main and trial directories and use the trial's help fixture entry, fake Firebase modules and fixture config in both. Build with `vite build -c tools/helpcap/vite.config.ts` into separate output folders. Run `category_parity.py`, `transaction_parity.py --receipts --standing --payments`, `visual_parity.py` and `home_readiness.py` from `tools/reliability` with their documented path arguments.
+- Paired medians for a 6,000-row forecast were 47.87 ms on main and 20.14 ms on trial. For 100 local task selections among 20,150 documents, medians were 87.51 ms and 0.022 ms. These isolated measurements exclude transport and rendering.
+- In seven alternating browser pairs, cold balance medians in ms for main/trial were 179/215 at 240px, 167/180 at 390px and 184/183 at 1200px. A second series of eleven pairs gave 169/173, 169/158 and 194/189. No consistent whole-screen speedup was established. These timings preceded the final reminder extraction.
+
+- Last normal Chromium comparison on the reminder change matched the header and settings observations in all six combinations of locale and width. Four of 18 images differed by 2 to 57 pixels. A control run of main against itself also produced four differences, up to 132 pixels. No threshold, crop or baseline change was used to suppress these results. Two runs with software rasterization and sRGB matched all 18 images exactly. Use `--software-raster` to repeat the diagnostic. Default-renderer pixel parity remains open.
+
+### Checkpoint commits
+
+- [Transaction categories and debt validation](https://github.com/shuey0504134506-web/family-finance/commit/99c4855639be5bbf53add12e51b7e3b4936ae34a)
+- [Category store, edit plan and paired browser tests](https://github.com/shuey0504134506-web/family-finance/commit/172b43cd6671a7e854c157152e3a218fb5e4dadc)
+- [Phone pairing](https://github.com/shuey0504134506-web/family-finance/commit/a66b48251d048cb238b74bf268a942395b57816b)
+- [Runtime dependency report and list cleanup](https://github.com/shuey0504134506-web/family-finance/commit/f34b156ca249bd0aa0b16cd12d1c13fdfa0ca7ee)
+- [Reminder scheduling and inbox filtering](https://github.com/shuey0504134506-web/family-finance/commit/1abe9833158ba4d702f17636fef4d45b4d9a082c)
+
 ## 22 December 2026 - integration checkpoint, not release sign-off
 
 Trial started at `4cc43fe1f081f95f0d46688fc3107c784e8929a2`. The code checkpoint
