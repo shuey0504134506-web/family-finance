@@ -1,0 +1,48 @@
+name: Deploy phone callbacks only for PR 81
+on:
+  push:
+    branches: ['deploy/phone-only-2ea0cf2baf']
+    paths: ['.github/workflows/phone-only-81.yml']
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2ea0cf2baf4cbd493d11aa6276123d31a213037e
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: התקנת חבילות הפונקציות
+        run: npm ci --prefix functions --omit=dev
+
+      - name: בדיקת תחביר של קוד הפונקציות
+        run: |
+          test "$(git rev-parse HEAD)" = "2ea0cf2baf4cbd493d11aa6276123d31a213037e"
+          node --check functions/index.js
+          node --check functions/phone/bridge.js
+          node --test pilot/*.test.cjs
+
+      - name: כתיבת מפתח השירות לקובץ זמני
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: פריסה
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: npx --yes firebase-tools@14 deploy --only functions:phoneExpense,functions:phoneTicket --project "$PROJECT_ID" --non-interactive
+
+      - name: מחיקת המפתח הזמני
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
