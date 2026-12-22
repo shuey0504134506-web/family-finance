@@ -1,0 +1,29 @@
+name: Aggregate phone latency
+on:
+  push:
+    branches: ['checks/phone-timing-1fd101f1']
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate request durations only, no payloads
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          umask 077
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          printf '%s' "$KEY" > "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
+          unset KEY
+          gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="phoneexpense" AND httpRequest.requestMethod="POST"' --freshness=24h --project="$PROJECT_ID" --limit=500 --format='value(httpRequest.latency,httpRequest.status)' | python3 -c '
+          import sys
+          rows=[s.split() for s in sys.stdin]
+          d=sorted(float(a.rstrip("s")) for a,b in rows)
+          print("requests",len(d),"non200",sum(b!="200" for a,b in rows),"over1s",sum(t>1 for t in d),"over5s",sum(t>5 for t in d),"over15s",sum(t>15 for t in d))
+          if d: print("median p95 max seconds",d[len(d)//2],d[int(len(d)*.95)],d[-1])'
+          gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="phoneexpense" AND jsonPayload.event="slowPhoneRequest"' --freshness=24h --project="$PROJECT_ID" --limit=50 --format='value(jsonPayload.stage,jsonPayload.totalMs,jsonPayload.authMs,jsonPayload.configMs,jsonPayload.attempts)' | sort | uniq -c
