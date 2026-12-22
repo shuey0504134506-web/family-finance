@@ -1,0 +1,21 @@
+name: Measure phone endpoint response time
+on:
+  push:
+    branches: ['checks/phone-response-1fd101f']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Time rejected empty requests only
+        env:
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          for i in 1 2 3 4; do
+            curl -fsS --max-time 35 -o "$RUNNER_TEMP/response" -w 'Timing %{http_code} tls=%{time_appconnect} first_byte=%{time_starttransfer} total=%{time_total}\n' -d '' "https://europe-west1-$PROJECT_ID.cloudfunctions.net/phoneExpense"
+            grep -q 'go_to_folder=hangup' "$RUNNER_TEMP/response"
+            sleep 1
+          done
