@@ -709,7 +709,7 @@ test('direct invitations expire, can be cancelled and cannot replace another act
   }
 });
 
-test('spoken lists paginate and repeat without reading bought, completed or unrelated entries',async()=>{
+test('spoken lists play continuously and repeat without reading bought, completed or unrelated entries',async()=>{
   const {request,call,records}=guidedSetup();
   const {pin}=await request({consent:true});
   const menu=await call({pin});
@@ -721,17 +721,12 @@ test('spoken lists paginate and repeat without reading bought, completed or unre
   records['users/demo/tasks/a']={scope:'household',done:false,title:'לשלם חשבון&go_to_folder=/9'};
   records['users/demo/tasks/b']={scope:'household',done:true,title:'חסוי'};
   const first=await choose(call,menu,'5');
-  assert.match(first,/פריט 1.*פריט 5.*להמשך הרשימה הקישו ארבע/);
-  assert.doesNotMatch(first,/פריט 6|חסוי/);
+  assert.match(first,/פריט 1.*פריט 5.*פריט 7.*לשמיעה חוזרת/);
+  assert.doesNotMatch(first,/להמשך הרשימה|חסוי|Ok,next/);
   assert.equal(first.split('.t-').length,2);
   const repeat=await choose(call,first,'1');
-  assert.match(repeat,/פריט 1.*פריט 5/);
-  const second=await choose(call,repeat,'4');
-  assert.match(second,/פריט 6.*פריט 7.*לעמוד הקודם/);
-  assert.doesNotMatch(second,/פריט 1|חסוי/);
-  const back=await choose(call,second,'4');
-  assert.match(back,/פריט 1/);
-  const tasks=await choose(call,await choose(call,back,'2'),'6');
+  assert.match(repeat,/פריט 1.*פריט 7/);
+  const tasks=await choose(call,await choose(call,repeat,'2'),'6');
   assert.match(tasks,/לשלם חשבון/);
   assert.equal(tasks.split('.t-').length,2);
   assert.doesNotMatch(tasks,/חסוי|&|go_to_folder/);
@@ -815,9 +810,37 @@ test('a long completed history can be continued and long titles survive paging',
   const title='א'.repeat(200);
   records['users/demo/tasks/z']={scope:'household',done:false,title};
   const page=await choose(call,menu,'6');
-  assert.match(page,/להמשך הרשימה הקישו ארבע/);
-  const next=await choose(call,page,'4');
+  assert.match(page,/Ok,next$/);
+  const middle=await choose(call,page,'next');
+  assert.match(middle,/Ok,next$/);
+  const next=await choose(call,middle,'next');
   assert.ok(next.includes(title));
-  assert.doesNotMatch(next,/סגור/);
-  assert.match(await choose(call,next,'4'),/להמשך הרשימה הקישו ארבע/);
+  assert.doesNotMatch(next,/סגור|Ok,next/);
+  assert.match(await choose(call,next,'1'),/Ok,next$/);
 });
+for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title']]){
+  test('auto playback '+digit+' delivers every item once, tolerates retries and permits interruption',async()=>{
+    const {request,call,records}=guidedSetup();
+    const menu=await call({pin:(await request({consent:true})).pin});
+    const names=Array.from({length:125},(_,i)=>'בדיקה '+(1000+i)+' '+'א'.repeat(i%7?4:110));
+    names.forEach((name,i)=>records['users/demo/'+col+'/'+(1000+i)]={scope:'household',[field]:name});
+    let prompt=await choose(call,menu,digit);
+    const spoken=[];
+    for(let i=0;i<100;i++){
+      assert.doesNotMatch(prompt,/להמשך הרשימה|לעמוד הקודם/);
+      spoken.push(...prompt.match(/בדיקה [0-9]+ א+/gu));
+      if(!prompt.endsWith('Ok,next'))break;
+      assert.doesNotMatch(prompt,/הקישו/);
+      const previous=prompt;
+      prompt=await choose(call,previous,'next');
+      assert.equal(await choose(call,previous,'next'),prompt);
+    }
+    assert.deepEqual(spoken,names);
+    assert.match(prompt,/לשמיעה חוזרת/);
+    prompt=await choose(call,prompt,'1');
+    assert.match(prompt,/בדיקה 1000/);
+    const main=await choose(call,prompt,'2');
+    assert.match(main,/התפריט הראשי/);
+    assert.match(await choose(call,await choose(call,main,digit),'3'),/hangup/);
+  });
+}
