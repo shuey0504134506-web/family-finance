@@ -1,0 +1,40 @@
+name: Aggregate phone latency
+on:
+  push:
+    branches: ['checks/phone-metrics-1fd101f1']
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate request durations only, no payloads
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          umask 077
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          printf '%s' "$KEY" > "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
+          unset KEY
+          python3 - <<'PY'
+          import subprocess,os,datetime,json,urllib.parse,urllib.request,urllib.error,math
+          project=os.environ['PROJECT_ID']
+          now=datetime.datetime.now(datetime.timezone.utc)
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          p={'filter':'metric.type="run.googleapis.com/request_latencies" AND resource.type="cloud_run_revision" AND resource.labels.service_name="phoneexpense"','interval.startTime':(now-datetime.timedelta(hours=24)).isoformat(),'interval.endTime':now.isoformat()}
+          url='https://monitoring.googleapis.com/v3/projects/'+project+'/timeSeries?'+urllib.parse.urlencode(p)
+          try:
+              data=json.load(urllib.request.urlopen(urllib.request.Request(url,headers={'Authorization':'Bearer '+token}),timeout=25))
+          except urllib.error.HTTPError as e:
+              print('metrics status',e.code)
+              raise SystemExit(1)
+          for ts in data.get('timeSeries',[]):
+              vals=[v['value']['distributionValue'] for v in ts['points']]
+              n=sum(int(v['count']) for v in vals)
+              if not n: continue
+              print('metrics',ts.get('unit'),ts['metric']['labels'].get('response_code_class'),n,'avg',sum(v.get('mean',0)*int(v['count']) for v in vals)/n,'maximum upper bound',max(v.get('mean',0)+math.sqrt(v.get('sumOfSquaredDeviation',0)) for v in vals))
+          PY
