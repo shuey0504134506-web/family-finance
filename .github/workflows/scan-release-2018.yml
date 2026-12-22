@@ -1,0 +1,39 @@
+name: Verify 2.0.18 candidates with ClamAV
+on:
+  push:
+    branches: ['verification/2.0.18-50987439655']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install and update signatures
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --version
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50986727909
+          name: family-finance-apk
+          path: candidates/android
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50987439655
+          name: finance-desktop-windows
+          path: candidates/windows
+      - name: Scan the original installers without uploading them to any external service
+        run: |
+          set -euo pipefail
+          files=(candidates/android/*.apk candidates/windows/*.exe)
+          test "${#files[@]}" = 3
+          sha256sum "${files[@]}"
+          clamscan --max-filesize=600M --max-scansize=1800M --max-files=100000 --max-scantime=480000 --alert-exceeds-max=yes "${files[@]}"
