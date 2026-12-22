@@ -830,7 +830,7 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
       assert.doesNotMatch(prompt,/להמשך הרשימה|לעמוד הקודם/);
       spoken.push(...prompt.match(/בדיקה [0-9]+ א+/gu));
       if(!prompt.endsWith('Ok,next'))break;
-      assert.doesNotMatch(prompt,/הקישו/);
+      assert.doesNotMatch(prompt,/להמשך הרשימה|לשמיעה חוזרת/);
       const previous=prompt;
       prompt=await choose(call,previous,'next');
       assert.equal(await choose(call,previous,'next'),prompt);
@@ -842,5 +842,55 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     const main=await choose(call,prompt,'2');
     assert.match(main,/התפריט הראשי/);
     assert.match(await choose(call,await choose(call,main,digit),'3'),/hangup/);
+  });
+}
+
+async function numberedShopping(){
+  const {request,records,call}=guidedSetup();
+  const path='users/demo/shoppingItems/';
+  for(let i=1;i<=15;i++)records[path+(100+i)]={name:'מוצר '+i,scope:'household',bought:false,createdAt:i,updatedAt:i};
+  const menu=await call({pin:(await request({consent:true})).pin});
+  const list=await choose(call,menu,'5');
+  const pick=async(p,n)=>choose(call,await choose(call,p,'4'),n);
+  return {request,records,path,call,list,pick};
+}
+test('press 4, number and confirm marks exactly the spoken item, then continues without renumbering',async()=>{
+  const {records,path,call,list,pick}=await numberedShopping();
+  assert.match(list,/מספר 12 מוצר 12/);
+  const confirm=await pick(list,'12');
+  assert.match(confirm,/לסמן כנקנה את מוצר 12/);
+  assert.equal(records[path+'112'].bought,false);
+  const resumed=await choose(call,confirm,'1');
+  assert.match(resumed,/סומן כנקנה.*מספר 13 מוצר 13/);
+  const updated=records[path+'112'].updatedAt;
+  assert.equal(await choose(call,confirm,'1'),resumed);
+  assert.equal(records[path+'112'].updatedAt,updated);
+  assert.match(await pick(resumed,'2'),/לסמן כנקנה את מוצר 2/);
+  assert.deepEqual(saved(records,'shoppingItems').filter(x=>x.bought).map(x=>x.name),['מוצר 12']);
+});
+test('cancel, unknown item, and timeout cannot buy items',async()=>{
+  const {records,call,list,pick}=await numberedShopping();
+  const retry=await pick(list,'999');
+  assert.match(retry,/לא נמצא/);
+  const preview=await choose(call,retry,'1');
+  const back=await choose(call,preview,'2');
+  assert.match(back,/מספר 1 מוצר 1/);
+  await choose(call,await pick(back,'1'),'next');
+  assert.ok(saved(records,'shoppingItems').every(x=>!x.bought));
+});
+for(const action of ['rename','move','delete','revoke','already bought']){
+  test('reject shopping confirmation after '+action,async()=>{
+    const {records,path,call,list,pick,request}=await numberedShopping();
+    const confirm=await pick(list,'3');
+    const row=records[path+'103'];
+    if(action==='rename')row.name='חדש';
+    if(action==='move')row.scope='business';
+    if(action==='delete')delete records[path+'103'];
+    if(action==='revoke')await request({cancel:true});
+    if(action==='already bought')row.bought=true;
+    const before=structuredClone(records[path+'103']);
+    const result=await choose(call,confirm,'1');
+    assert.doesNotMatch(result,/סומן כנקנה/);
+    assert.deepEqual(records[path+'103'],before);
   });
 }
