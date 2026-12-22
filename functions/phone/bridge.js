@@ -47,13 +47,19 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
   }
   async function access(t,db,uid,ai=true){
     const get=p=>t.get(db.doc(p)).then(d=>d.data());
-    const a=await get('approvals/'+uid);
+    // Each step still rechecks identity and grants, including transaction retries.
+    // Overlap Auth with one Firestore round trip for the access documents.
+    const refs=[db.doc('approvals/'+uid)];
+    if(ai)refs.push(db.doc('aiAccess/'+uid));
+    const [[approval,permission]]=await Promise.all([
+      t.getAll(...refs),requirePhoneIdentity(getAuth(),uid)
+    ]);
+    const a=approval.data();
     if(!a||(a.status!=='approved'&&!(a.status==='pending'&&(await get('config/approval'))?.required!==true))||
        (a.payment&&!(a.payment.dueAt>Date.now())))fail();
     // Older clients can remove Auth without removing approvals.
-    await requirePhoneIdentity(getAuth(),uid);
     if(!ai)return;
-    const grant=await get('aiAccess/'+uid);
+    const grant=permission.data();
     if(grant?.actionsEnabled!==true)fail();
     if(grant.personal===true){
       if(!grant.providers?.includes('groq'))fail();
@@ -214,6 +220,8 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
     });
   });
   const phoneExpense=onRequest({...opts,secrets},async(req,res)=>{
+    const started=performance.now();
+    let stage='config',configMs=0,authMs=0,attempts=0;
     res.set('Cache-Control','no-store').type('text/plain');
     try{
       const b=req.body;
@@ -222,20 +230,23 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         typeof b.ApiCallId!=='string'||!/^[-\w.]{1,100}$/.test(b.ApiCallId))fail();
       const {db,c,hash}=await config();
       if(!timingSafeEqual(Buffer.from(b.secret),Buffer.from(c.hook))||c.did!==b.ApiDID)fail();
+      configMs=Math.round(performance.now()-started);
+      stage='session';
       const number=hash('number:'+b.ApiPhone),call=hash('call:'+c.did+':'+b.ApiCallId);
       const linkRef=db.doc('phoneLinks/'+number),ref=db.doc('phoneCalls/'+call);
       const dry=c.live!==true;
-      async function verify(t,s){
+      async function verify(t,s,link){
         if(!s||s.phone!==number||s.call!==call||s.until<=Date.now()||s.dry!==dry)fail();
-        const link=(await t.get(linkRef)).data();
         if(link?.uid!==s.uid||link.version!==s.version||link.epoch!==await access(t,db,s.uid))fail();
         checkBusinessSession(link,s);
         return true;
       }
       const outcome=await db.runTransaction(async t=>{
-        const now=Date.now(),s=(await t.get(ref)).data();
+        attempts++;
+        const [sessionDoc,linkDoc]=await t.getAll(ref,linkRef);
+        const now=Date.now(),s=sessionDoc.data();
         if(!s){
-          let link=(await t.get(linkRef)).data();
+          let link=linkDoc.data();
           let available=[];
           if(!link){
             const guard=db.doc('phoneAttempts/'+number);
@@ -295,7 +306,10 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
           return session.prompt||read((dry?'בדיקה ללא שמירה ':'')+'ברוכים הבאים לניהול כספים.t-להוספת פעולות באמצעות בינה מלאכותית הקישו אחת','agree');
         }
         if(s.phase==='closed')return end('השיחה הסתיימה');
-        await verify(t,s);
+        const beforeCheck=performance.now();
+        await verify(t,s,linkDoc.data());
+        authMs=Math.round(performance.now()-beforeCheck);
+        stage=s.phase.startsWith('guided')?'menu':'classic';
         if(s.phase.startsWith('guided')){
           const replay=!Object.hasOwn(b,s.key);
           let job;
@@ -370,6 +384,7 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         return next;
       });
       if(outcome.job){
+        stage='saving';
         // Keep the request alive until processing ends, even if the caller hangs up.
         // Only the transaction which created the draft can reach this branch.
         try{await finishApproved(db,c,outcome.job);}
@@ -377,10 +392,12 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         return res.send(outcome.prompt);
       }
       if(!outcome.file)return res.send(outcome);
+      stage='speech';
       const check=async t=>{
-        const s=(await t.get(ref)).data();
+        const [sessionDoc,linkDoc]=await t.getAll(ref,linkRef);
+        const s=sessionDoc.data();
         if(s?.phase!=='working'||s.file!==outcome.file)fail();
-        await verify(t,s);
+        await verify(t,s,linkDoc.data());
         return {s};
       };
       const audio=await download(outcome.file,c.token);
@@ -404,6 +421,11 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
         return preview(s,text);
       }));
     }catch{return res.send(end('לא ניתן לאשר את הפעולה בדקו באפליקציה לפני ניסיון נוסף'));}
+    finally{
+      // Only slow requests. No audio, input, identifiers, URLs or response text.
+      const totalMs=Math.round(performance.now()-started);
+      if(totalMs>=1500)console.info(JSON.stringify({event:'slowPhoneRequest',stage,totalMs,configMs,authMs,attempts}));
+    }
   });
   async function finishApproved(db,c,job){
     await processJob({

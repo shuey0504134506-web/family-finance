@@ -23,10 +23,16 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
       orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,field,length);},
       startAfter:id=>query(name,filters,sort,length,id),limit:limit=>query(name,filters,sort,limit,after)};
   }
+  const batches=[];
   db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,guided,initialized:true})})}:path,collection:c=>({...query(c),doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
     runTransaction:async fn=>{
       const path=r=>r.path||r;
-      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
+      return fn({
+        async getAll(...refs){
+          batches.push(refs);
+          return Promise.all(refs.map(r=>this.get(r)));
+        },
+        get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
           .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
@@ -50,7 +56,7 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
     assert.match(await call({agree:'1'}),/=clip1/);
     return call({clip1:'ok'});
   }
-  return {request,call,start,records,rows:()=>Object.entries(records).filter(([k])=>k.startsWith('users/demo/householdTransactions/'))};
+  return {request,call,start,records,batches,rows:()=>Object.entries(records).filter(([k])=>k.startsWith('users/demo/householdTransactions/'))};
 }
 test('dry run creates no ledger row',async()=>{
   const {start,call,rows}=setup();
@@ -769,4 +775,20 @@ test('guided categories rank by count, respect household and page without record
   prompt=await choose(call,prompt,'4');
   for(const value of ['1','1','1'])prompt=await choose(call,prompt,value);
   assert.ok(rows().some(([,t])=>t.categoryId==='a9'&&t.amountAgorot===10000));
+});
+
+test('each guided key batches session and permissions without reusing an old authorization',async()=>{
+  const {request,call,batches,records}=guidedSetup();
+  const {pin}=await request({consent:true});
+  const menu=await call({pin});
+  batches.length=0;
+  const actions=await choose(call,menu,'1');
+  assert.match(actions,/להוצאה הקישו אחת/);
+  assert.equal(batches.length,2);
+  assert.match(batches[0][0],/^phoneCalls\//);
+  assert.match(batches[0][1],/^phoneLinks\//);
+  assert.deepEqual(batches[1],['approvals/demo','aiAccess/demo']);
+  records['approvals/demo'].status='blocked';
+  assert.match(await choose(call,actions,'1'),/לא ניתן לאשר/);
+  assert.equal(batches.length,4);
 });
