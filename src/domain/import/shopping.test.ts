@@ -14,3 +14,7 @@ it('separates bank sheets from shopping sheets', () => {
   expect(shoppingPreview([bank, { name: 'list', rows: [['פריט'],['לחם']] }]))
     .toEqual({ lines: ['לחם'], skipped: 0, ignored: 1 });
 });
+
+it('accepts one product per line without headers', () => {
+  expect(shoppingPreview([{name: 'simple', rows: [['לחם'], ['חלב'], ['לחם']]}])?.lines).toEqual(['לחם','חלב']);
+});

@@ -11,8 +11,8 @@ export function shoppingPreview(sheets: Sheet[]) {
   let matched = 0;
   for (const { rows } of sheets) {
     const index = rows.slice(0, 15).findIndex(row => row.some(v => product.test(clean(v))));
-    if (index < 0) continue;
-    const header = rows[index]!.map(clean);
+    if (index < 0 && (sheets.length !== 1 || !rows.every(row => row.slice(1).every(v => !clean(v))))) continue;
+    const header = index < 0 ? ['product'] : rows[index]!.map(clean);
     const col = (pattern: RegExp) => header.findIndex(s => pattern.test(s));
     const qty = col(/^(כמות( נדרשת| לקנייה| לקניה| כוללת)?|quantity|qty)$/i);
     const unit = col(/^(יחידת מידה|יחידה|יחידות|units?)$/i);

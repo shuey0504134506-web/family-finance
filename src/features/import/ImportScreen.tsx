@@ -1,5 +1,3 @@
-import { shoppingPreview } from '../../domain/import/shopping';
-import { ShoppingReview } from './ShoppingReview';
 import {CategoryBubbles} from '../../components/CategoryBubbles';
 import {ChequeDialog} from "../transactions/ChequeDialog";
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -58,10 +56,8 @@ export function ImportScreen() {
   const custom = useCustomMethods(user.uid);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const [shopping, setShopping] = useState<ReturnType<typeof shoppingPreview>>(null);
   const [stage, setStage] = useState<'pick' | 'review' | 'done'>('pick');
   const [fileName, setFileName] = useState('');
-  const [pendingSheets, setPendingSheets] = useState<Sheet[]>([]);
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [overrides, setOverrides] = useState<Record<string, Layout>>({});
   const [error, setError] = useState('');
@@ -163,13 +159,6 @@ export function ImportScreen() {
     setBusy(true);
     try {
       const read = await readImportFile(file);
-      const preview = shoppingPreview(read);
-      if (preview) {
-        setShopping(preview);
-        setPendingSheets(read);
-        setFileName(file.name);
-        return;
-      }
       setSheets(read);
       setOverrides({});
       setChoices({});
@@ -248,8 +237,6 @@ export function ImportScreen() {
 
   const reset = () => {
     setStage('pick');saveDates({});
-    setShopping(null);
-    setPendingSheets([]);
     setSheets([]);
     setOverrides({});
     setChoices({});
@@ -260,12 +247,6 @@ export function ImportScreen() {
   };
 
   const title = `ייבוא נתונים · ${nameOf(space)}`;
-
-  if (shopping) return <ShoppingReview preview={shopping} title={title} reset={reset} financial={() => {
-    setShopping(null);
-    setSheets(pendingSheets);
-    setStage('review');
-  }} />;
 
   if (stage === 'done' && result) {
     return (
@@ -297,7 +278,6 @@ export function ImportScreen() {
             <div className="setup-tip"><p>
               מעלים קובץ תנועות מהבנק או מחברת האשראי (Excel או CSV). האפליקציה מזהה את מבנה הקובץ, משייכת קטגוריות לפי מה שכבר הזנת, ומסמנת שורות שכבר קיימות אצלך. לפני השמירה אפשר לבחור מה לייבא.
             </p>
-            <p>אפשר גם לייבא רשימת קניות מ־Excel או CSV. בשורה הראשונה כתבו ״מוצר״ ואפשר להוסיף עמודות ״כמות״, ״יחידה״ ו״יש לי״. סמנו ״כן״ ליד מה שכבר יש בבית. לפני ההוספה בוחרים פריטים ומאשרים. פריטים זהים יופיעו פעם אחת בלבד, ללא רישום הוצאה.</p>
             <p className="muted small">נתמכים: קובצי xlsx, xls ו-csv, וגם קבצי "אקסל" שהבנק שומר כטבלת HTML. קובצי PDF לא נתמכים. הקובץ נקרא רק במכשיר שלך ואינו נשלח לשום מקום.</p></div>
             <input ref={fileInput} type="file" hidden accept=".xlsx,.xls,.csv,.txt,.htm,.html,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { suppressLock(); fileInput.current?.click(); }}>
