@@ -40,6 +40,7 @@ function options(s,prefix=''){
   // timeout and HTTP round trip between consecutive menu choices.
   const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
   if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
+  if(s.phase==='guidedList')return read(prefix+'.t-'+parts.join(' '),nextKey(s));
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
 }
@@ -248,17 +249,20 @@ async function listPrompt(t,db,s){
   const items=[];
   let cursor=starts.at(-1);
   let query=db.collection('users/'+s.uid+(shopping?'/shoppingItems':'/tasks'))
-    .where('scope','==',businessId?'business':'household')
-    .where(shopping?'bought':'done','==',false);
+    .where('scope','==',businessId?'business':'household');
   // Older entries of the main business have no businessId.
   if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
   query=query.orderBy(FieldPath.documentId());
-  const batch=businessId==='main'?30:size+1;
+  let batch=businessId==='main'?30:size+1;
+  let remaining=96;
+  let more=false;
   while(items.length<=size){
+    batch=Math.min(remaining,batch);
     const snap=await t.get((cursor?query.startAfter(cursor):query).limit(batch));
     for(const doc of snap.docs){
       const row=doc.data();
-      if(!matchesCategory(row,businessId))continue;
+      // Match the app even when a legacy row lacks the completion flag.
+      if(!matchesCategory(row,businessId)||row[shopping?'bought':'done'])continue;
       const raw=shopping?row.name:row.title;
       const title=typeof raw==='string'?safe(raw).replace(/ +/g,' ').trim():'';
       if(title)items.push({id:doc.id,title});
@@ -266,13 +270,23 @@ async function listPrompt(t,db,s){
     }
     if(snap.docs.length<batch)break;
     cursor=snap.docs.at(-1).id;
+    remaining-=batch;
+    if(!remaining){more=true;break;}
+    batch=30;
   }
-  s.list.next=items.length>size?items[size-1].id:'';
+  s.list.next=items.length>size?items[size-1].id:more?cursor:'';
   const labels=['לשמיעה חוזרת','לתפריט הראשי','לסיום'];
   if(s.list.next)labels.push('להמשך הרשימה');
   if(starts.length>1)labels.push('לעמוד הקודם');
-  const message=items.length?
-    [shopping?'רשימת הקניות':'משימות פתוחות',...items.slice(0,size).map(item=>item.title)].join('.t-'):
+  // Group short items so the provider need not synthesize each one separately.
+  // Keep long titles intact and never insert raw protocol delimiters.
+  const chunks=[shopping?'רשימת הקניות':'משימות פתוחות'];
+  for(const [i,item] of items.slice(0,size).entries()){
+    const phrase=i===0?item.title:(shopping?'הפריט הבא ':'המשימה הבאה ')+item.title;
+    if(chunks.at(-1).length+1+phrase.length>180)chunks.push(phrase.length<=180?phrase:item.title);
+    else chunks[chunks.length-1]+=' '+phrase;
+  }
+  const message=items.length?chunks.join('.t-'):more?'להמשך החיפוש ברשימה הקישו ארבע':
     starts.length>1?'אין פריטים נוספים':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
   return play(s,'guidedList',labels,message);
 }
