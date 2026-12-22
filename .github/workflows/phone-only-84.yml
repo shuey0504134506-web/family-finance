@@ -1,0 +1,56 @@
+name: Deploy phoneExpense only for PR 84
+on:
+  push:
+    branches: ['deploy/phone-only-7b7a0a62b1']
+    paths: ['.github/workflows/phone-only-84.yml']
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7b7a0a62b19bc415e2437b3fc6ca575aea3bb094
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: התקנת חבילות הפונקציות
+        run: npm ci --prefix functions --omit=dev
+
+      - name: בדיקת תחביר של קוד הפונקציות
+        run: |
+          test "$(git rev-parse HEAD)" = "7b7a0a62b19bc415e2437b3fc6ca575aea3bb094"
+          node --check functions/index.js
+          node --check functions/phone/bridge.js
+          node --test pilot/*.test.cjs
+
+      - name: כתיבת מפתח השירות לקובץ זמני
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: פריסה
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eo pipefail
+          report="$RUNNER_TEMP/deploy.log"
+          if ! npx --yes firebase-tools@14 deploy --only functions:phoneExpense --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$report"; then
+            grep -Fq "Successful update operation" "$report" && grep -Fq "Functions successfully deployed but could not set up cleanup policy" "$report" || exit 1
+            echo "::warning::Function updated. Artifact cleanup policy remains unset."
+          fi
+          curl -fsS --max-time 35 -o "$RUNNER_TEMP/health" -w 'Timing %{http_code} total=%{time_total}\n' -d '' "https://europe-west1-$PROJECT_ID.cloudfunctions.net/phoneExpense"
+          grep -q 'go_to_folder=hangup' "$RUNNER_TEMP/health"
+
+      - name: מחיקת המפתח הזמני
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
