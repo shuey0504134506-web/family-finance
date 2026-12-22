@@ -114,7 +114,8 @@ select.input:not(.input-error):not(:focus) {
   /* Keep the month over the return button even with unequal toolbar actions. */
   .app-header .header-row{grid-template-columns: minmax(0,1fr) minmax(0,auto) minmax(0,1fr)}
   .app-header .header-row .month-label{min-width:0;font-size:clamp(16px,5.6vw,21px);font-weight:700;white-space:normal;line-height:1.18}
-  .app-header .header-side-end > button:first-child svg{width:32px;height:32px;stroke-width:2.3}
+  .app-header .header-row .icon-btn svg{width:clamp(22px,6.8vw,26px);height:clamp(22px,6.8vw,26px);flex:none}
+  .app-header .header-side{gap:0}
   .app-header .header-row .icon-btn{width:clamp(30px,10vw,44px);flex:none;margin:0;padding:0}
   .app-header .header-row .month-nav{gap:0}
   .app-header .header-row .month-nav .icon-btn{width:clamp(24px,8vw,40px)}

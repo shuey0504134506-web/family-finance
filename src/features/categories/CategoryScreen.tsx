@@ -1,4 +1,4 @@
-import {TrashIcon} from '../../components/icons';
+import {PencilIcon,TrashIcon} from '../../components/icons';
 import {updateCategory} from '../../services/categoryService';
 import {setDebtHidden} from '../../services/debtCategoriesService';
 import type {Space} from '../../domain/spaces';
@@ -61,6 +61,46 @@ function Manager({space,setup=false}:{space:Space;setup?:boolean}){
     finally{wait(false);}
   }
   const drag=useRef<Item>();
+  const point=useRef({clientX:0,clientY:0});
+  const listRef=useRef<HTMLUListElement>(null);
+  const dragging=!!ghost;
+  useLayoutEffect(()=>{
+    if(!dragging||!listRef.current)return;
+    const list=listRef.current;
+    const parents:Element[]=[];
+    for(let el:Element|null=list;el;el=el.parentElement){
+      if(/auto|scroll/.test(getComputedStyle(el).overflowY))parents.push(el);
+    }
+    const root=document.scrollingElement;
+    if(root&&!parents.includes(root))parents.push(root);
+    let frame=0;
+    let last=performance.now();
+    function scroll(now:number){
+      if(!drag.current)return;
+      const y=point.current.clientY;
+      const delta=Math.min(32,now-last);
+      last=now;
+      for(const el of parents){
+        if(el.scrollHeight<=el.clientHeight)continue;
+        const box=el.getBoundingClientRect();
+        const top=el===root?0:Math.max(0,box.top);
+        const bottom=el===root?innerHeight:Math.min(innerHeight,box.bottom);
+        const edge=Math.min(76,(bottom-top)/4);
+        const speed=y>bottom-edge?1:y<top+edge?-1:0;
+        if(!speed)continue;
+        const before=el.scrollTop;
+        el.scrollTop+=speed*delta*.52;
+        if(before!==el.scrollTop){
+          const row=document.elementFromPoint(point.current.clientX,y)?.closest<HTMLElement>('[data-category]');
+          highlight(row&&list.contains(row)?row.dataset.id??'':'');
+          break;
+        }
+      }
+      frame=requestAnimationFrame(scroll);
+    }
+    frame=requestAnimationFrame(scroll);
+    return ()=>cancelAnimationFrame(frame);
+  },[dragging]);
   const cats=useCategories(user.uid,space);
   const debts=useDebts(user.uid);
   const prefs=useHiddenDebtCategories(user.uid,space.key);
@@ -89,7 +129,7 @@ function Manager({space,setup=false}:{space:Space;setup?:boolean}){
     reset();
     if(target&&source&&target.id!==source.id)open([source,target]);
   }
-  function hit(e:PointerEvent){
+  function hit(e:Pick<PointerEvent,"clientX"|"clientY">){
     const id=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-category]')?.dataset.category;
     return id===undefined?undefined:items[Number(id)];
   }
@@ -102,7 +142,7 @@ function Manager({space,setup=false}:{space:Space;setup?:boolean}){
       onClick={()=>{reset();open([]);}}>הוספת קטגוריה</button>}
     {!setup&&<div className="setup-tip">
       <p><strong>שינוי שם</strong> מעדכן את כל הפעולות בקטגוריה, גם משנים קודמות.</p>
-      <p><strong>לאיחוד</strong> גררו את הידית של קטגוריה אל קטגוריה אחרת, או לחצו על ״איחוד״ בשתי השורות. בחרו שם ואשרו.</p>
+      <p><strong>לאיחוד</strong> גררו את הידית של קטגוריה אל קטגוריה אחרת, או לחצו על סמל החצים המתאחדים בשתי השורות. בחרו שם ואשרו.</p>
     </div>}
     {first&&<div className="category-choice" role="status">
       <span>בחרו קטגוריה לאיחוד עם <bdi>{first.name}</bdi></span>
@@ -110,14 +150,14 @@ function Manager({space,setup=false}:{space:Space;setup?:boolean}){
     </div>}
     {status&&<p role="status">{status}</p>}
     {failed?<p role="alert">טעינת הקטגוריות נכשלה.</p>:loading?<p>טוען…</p>:!items.length?<p>אין קטגוריות להצגה.</p>:
-    <ul className="category-list">
-      {items.map((item,index)=><li key={item.id} data-category={index}
+    <ul ref={listRef} className="category-list">
+      {items.map((item,index)=><li key={item.id} data-category={index} data-id={item.id}
         className={over===item.id||first?.id===item.id?'picked':''}
         style={{opacity:ghost?.item.id===item.id?0.35:1}}>
         {setup?<input type="checkbox" aria-label={item.name} checked disabled={busy} onChange={()=>void toggle(item,true)}/>:<span className="category-grip" aria-hidden="true"
           onPointerDown={e=>{
             if(!e.isPrimary||e.button!==0)return;
-            e.preventDefault();reset();drag.current=item;e.currentTarget.setPointerCapture(e.pointerId);
+            e.preventDefault();reset();point.current={clientX:e.clientX,clientY:e.clientY};drag.current=item;e.currentTarget.setPointerCapture(e.pointerId);
             const {x,y,width}=e.currentTarget.parentElement!.getBoundingClientRect();
             lift({item,x,y,width,dx:e.clientX-x,dy:e.clientY-y});
           }}
@@ -125,19 +165,17 @@ function Manager({space,setup=false}:{space:Space;setup?:boolean}){
             if(!e.currentTarget.hasPointerCapture(e.pointerId)||!drag.current)return;
             const {clientX:x,clientY:y}=e;
             lift(g=>g&&{...g,x:x-g.dx,y:y-g.dy});
-            const list=e.currentTarget.closest('ul')!;
-            const rect=list.getBoundingClientRect();
-            list.scrollTop+=y<rect.top+36?-14:y>rect.bottom-36?14:0;
+            point.current={clientX:x,clientY:y};
             highlight(hit(e)?.id??'');
           }}
           onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&drag.current)pair(hit(e));}}
           onLostPointerCapture={()=>{if(drag.current)reset();}} onPointerCancel={reset}>⠿</span>}
         <strong dir="auto">{item.name}</strong>
         <div>
-          {!first&&<button className="link-btn" onClick={()=>{reset();open([item]);}}>שינוי שם</button>}
+          {!first&&<button className="txc-icon" title="שינוי שם" aria-label={`שינוי שם: ${item.name}`} onClick={()=>{reset();open([item]);}}><PencilIcon/></button>}
           {!setup&&!first&&<button type="button" className="txc-icon" disabled={busy} aria-label={`מחיקה: ${item.name}`} onClick={()=>void toggle(item,true)}><TrashIcon/></button>}
-          {!setup&&items.length>1&&<button className="link-btn" aria-pressed={first?.id===item.id}
-            onClick={()=>{if(first)pair(item);else{report('');pick(item);}}}>{first?.id===item.id?'ביטול':'איחוד'}</button>}
+          {!setup&&items.length>1&&<button className="txc-icon" title="איחוד" aria-label={`${first?.id===item.id?"ביטול":"איחוד"}: ${item.name}`} aria-pressed={first?.id===item.id}
+            onClick={()=>{if(first)pair(item);else{report('');pick(item);}}}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={first?.id===item.id?'M6 6l12 12M18 6L6 18':'M5 21v-3c0-5 7-4 7-10V3m7 18v-3c0-5-7-4-7-10M7 8l5-5 5 5'}/></svg></button>}
         </div>
       </li>)}
     </ul>}
