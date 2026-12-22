@@ -10,13 +10,8 @@ export function backgroundImage(value: string | null): string {
   return BACKGROUND_CHOICES.find(b => value === `preset:${b.id}`)?.src ?? (value?.startsWith('data:image/') ? value : mountains);
 }
 
-/**
- * רקע מותאם אישית למסך הבית (במשק הבית ובעסק). נשמר במכשיר בלבד: כל מכשיר, גם של אותו חשבון, בוחר תמונה משלו.
- * התמונה מוקטנת לפני השמירה, והעיצוב מציג אותה בדיוק באותה בהירות של נוף ההרים (שכבת הקרם שמעליה).
- */
-
 const MAX_SIDE = 1600;
-const MAX_CHARS = 1_500_000;
+const MAX_CHARS = 900_000;
 const EVENT = 'ff-home-bg-change';
 const storageKey = (uid: string) => `ff.homeBg.v1.${uid}`;
 

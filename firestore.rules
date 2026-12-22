@@ -480,6 +480,18 @@ service cloud.firestore {
           && request.resource.data.ciphertext.size() <= 2752 && request.resource.data.createdAt is int;
       }
 
+      match /appearance/{kind} {
+        allow get: if isReader(uid) && kind in ['photo', 'background'];
+        allow create, update: if isReader(uid) && isWriter(uid)
+          && kind in ['photo', 'background']
+          && request.resource.data.keys().hasOnly(['value'])
+          && (request.resource.data.value == null ||
+              (request.resource.data.value is string
+               && request.resource.data.value.size() <= (kind == 'photo' ? 150000 : 900000)
+               && (request.resource.data.value.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+=*')
+                   || (kind == 'background' && request.resource.data.value in ['preset:lake','preset:desert','preset:forest']))));
+      }
+
       match /settings/{settingsId} {
         allow read: if isReader(uid);
         allow create, update: if isWriter(uid)

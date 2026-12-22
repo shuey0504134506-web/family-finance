@@ -1,8 +1,6 @@
 import {Directory} from "../settings/Directory";
-import { tr } from "../../i18n/translate";
-import { NoticeEditor } from './NoticeEditor';
-import { PollResults } from './NoticeExtras';
-import { parseContent, type Content } from '../../../functions/notice-content.mjs';
+import {Development} from './Development';
+import {Outgoing} from './Outgoing';
 import {FilePicker,filePayload} from './NoticeFile';
 import { useCallback, useEffect, useState } from 'react';
 import { canVerifyAdminEmail, verifyAdminEmail } from '../../firebase/config';
@@ -18,13 +16,11 @@ import {
   type AdminMessage,
   loadAdminLog,
   loadAdminOverview,
-  sendNoticeToGroup,
   setAccountNote,
   type AdminLogEntry,
   setAccountStatus,
   setApprovalRequired,
   subscribeApprovalRequired,
-  sendNotice,
   setPaymentRequest,
   type AdminOverview,
   type AdminUserRow,
@@ -142,77 +138,6 @@ function AccountUsage({uid}:{uid:string}){
   },[uid]);
   if(!usage)return null;
   return <div><dt>שימוש ב־AI החודש</dt><dd>{usage.requests} בקשות · {usage.tokens.toLocaleString()} טוקנים שדווחו</dd></div>;
-}
-
-function NoticeForm({
-  target,
-  groupUids,
-  existing,
-  onDone,
-  onCancel,
-}: {
-  /** מזהה חשבון, 'all', או 'group' (עם groupUids) */
-  target: string;
-  groupUids?: string[];
-  existing?: boolean;
-  onDone: (message: string) => void;
-  onCancel: () => void;
-}) {
-  const [content,setContent] = useState<Content>({buttons:[]});
-  const [code,setCode] = useState<string|null>(null);
-  const [file,choose]=useState<File>();
-  const [title, setTitle] = useState('');
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async (remove: boolean) => {
-    if (!remove && !text.trim()) {
-      setError('יש לכתוב הודעה.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const extra = !remove && (content.buttons.length || content.poll) ? parseContent(content) : undefined;
-      const sent = groupUids
-        ? await sendNoticeToGroup(groupUids, title.trim(), text.trim(),await filePayload(file),extra)
-        : await sendNotice(target, title.trim(), remove ? '' : text.trim(),remove?null:await filePayload(file),extra);
-      onDone(remove ? 'ההודעה הוסרה.' : target === 'all' || groupUids ? `ההודעה נשלחה ל-${sent} חשבונות.` : 'ההודעה נשלחה. תקפוץ אצל המשתמש כשיפתח את האפליקציה.');
-    } catch {
-      setError('השליחה נכשלה. יש לבדוק חיבור ולנסות שוב.');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="stack" role="group" aria-label="שליחת הודעה">
-      <fieldset className="stack" disabled={busy} style={{border:0,padding:0,minWidth:0,margin:0}}>
-      <label className="field-label" htmlFor={`notice-title-${target}`}>כותרת (לא חובה)</label>
-      <input id={`notice-title-${target}`} className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
-      <label className="field-label" htmlFor={`notice-text-${target}`}>
-        {target === 'all' ? 'הודעה לכל החשבונות המאושרים' : groupUids ? `הודעה ל-${groupUids.length} החשבונות המסוננים` : 'הודעה'}
-      </label>
-      <textarea id={`notice-text-${target}`} className="input" rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
-      <NoticeEditor title={title} text={text} content={content} code={code} setCode={setCode}
-        change={draft=>{setTitle(draft.title);setText(draft.text);setContent(draft.content);setError(null);}}/>
-      <FilePicker file={file} choose={choose} busy={busy}/>
-      </fieldset>
-      <p className="muted small">ההודעה תופיע במסך ההתראות. אפשר לסגור את החלון או לדחות את התזכורת בחודש.</p>
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
-      <div className="form-actions">
-        <button type="button" className="btn btn-primary" disabled={busy || code !== null} onClick={() => {
-          try { parseContent(content); } catch(e) { setError((e as Error).message); return; }
-          if (text.trim() && (target === "all" || groupUids) && !window.confirm(tr(groupUids ? "לשלוח לקבוצה המסוננת?" : "לשלוח לכל החשבונות המאושרים?"))) return;
-          void run(false);
-        }}>שליחה</button>
-        {existing ? (
-          <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void run(true)}>הסרת ההודעה הקיימת</button>
-        ) : null}
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>ביטול</button>
-      </div>
-    </div>
-  );
 }
 
 function Messages({
@@ -409,8 +334,9 @@ function AdminContent() {
   const [confirmAll, setConfirmAll] = useState(false);
   const [payingUid, setPayingUid] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [noticeFor, setNoticeFor] = useState<string | null>(null);
-  const [openId] = useOpenSection();
+  const [targets,setTargets]=useState<string[]>();
+  const [openId,openSection] = useOpenSection();
+  useEffect(()=>{if(openId!=='outgoing')setTargets(undefined);},[openId]);
   const header = useSectionHeader('ניהול מתקדם');
   const [openDay, setOpenDay] = useState<string | null>(null);
   // פרטי בעל החשבון: פתוחים כברירת מחדל בחשבון שממתין להחלטה, וניתנים להצגה והסתרה בכפתור
@@ -667,24 +593,10 @@ function AdminContent() {
                 </div>
               </SectionItem>
 
+              <SectionItem id="development" title="הודעות לפיתוח"><Development/></SectionItem>
+              <SectionItem id="outgoing" title="ניהול הודעות"><Outgoing users={data.users} initial={targets}/></SectionItem>
               <SectionItem id="messages" title={`הודעות ממשתמשים${unanswered > 0 ? ` (${unanswered} ללא מענה)` : ''}`}>
                 <div className="stack">
-                <PollResults/>
-                {noticeFor === 'all' ? (
-                  <NoticeForm
-                    target="all"
-                    onCancel={() => setNoticeFor(null)}
-                    onDone={(m) => {
-                      setNoticeFor(null);
-                      setNotice(m);
-                    }}
-                  />
-                ) : (
-                  <button type="button" className="btn btn-outline" onClick={() => setNoticeFor('all')}>
-                    הודעה לכל החשבונות
-                  </button>
-                )}
-                  {notice ? <p className="muted small" role="status">{notice}</p> : null}
                   <SearchBox value={messageSearch} onChange={setMessageSearch} label="חיפוש בהודעות" />
                   <Messages list={messages.list} loadError={messages.error} search={messageSearch} emailOf={emailOf} />
                 </div>
@@ -780,23 +692,10 @@ function AdminContent() {
                     <button type="button" className="btn btn-outline" disabled={filteredUsers.length === 0} onClick={() => void exportCsv()}>
                       ייצוא לאקסל (CSV)
                     </button>
-                    {noticeFor !== 'group' ? (
-                      <button type="button" className="btn btn-outline" disabled={filteredUsers.length === 0} onClick={() => setNoticeFor('group')}>
-                        הודעה לחשבונות המסוננים
-                      </button>
-                    ) : null}
+                    <button type="button" className="btn btn-outline" disabled={!filteredUsers.length} onClick={()=>{
+                      setTargets(filteredUsers.filter(u=>!isAdminEmail(u.email)).map(u=>u.uid));openSection('outgoing');
+                    }}>הודעה לחשבונות המסוננים</button>
                   </div>
-                  {noticeFor === 'group' ? (
-                    <NoticeForm
-                      target="group"
-                      groupUids={filteredUsers.filter((u) => !isAdminEmail(u.email)).map((u) => u.uid)}
-                      onCancel={() => setNoticeFor(null)}
-                      onDone={(m) => {
-                        setNoticeFor(null);
-                        setNotice(m);
-                      }}
-                    />
-                  ) : null}
             <ul className="tx-list admin-list" aria-label="חשבונות">
               {filteredUsers.map((u) => (
                 <li key={u.uid} className={`txc${isAdminEmail(u.email) ? ' txc-admin' : ''}`}>
@@ -882,18 +781,7 @@ function AdminContent() {
                   <div className="txc-note">
                     פעולות: {u.txTotal} בסך הכול, {u.tx7d} בשבוע האחרון · פתיחות בשבוע: {u.opens7d}
                   </div>
-                  {isAdminEmail(u.email) ? null : noticeFor === u.uid ? (
-                    <NoticeForm
-                      target={u.uid}
-                      existing={Boolean(u.notice)}
-                      onCancel={() => setNoticeFor(null)}
-                      onDone={(m) => {
-                        setNoticeFor(null);
-                        setNotice(m);
-                        load();
-                      }}
-                    />
-                  ) : payingUid === u.uid ? (
+                  {isAdminEmail(u.email) ? null : payingUid === u.uid ? (
                     <PaymentForm
                       row={u}
                       onCancel={() => setPayingUid(null)}
@@ -931,7 +819,7 @@ function AdminContent() {
                       <button type="button" className="btn btn-outline" onClick={() => setPayingUid(u.uid)}>
                         {u.payment ? 'עריכת תשלום' : 'דרישת תשלום'}
                       </button>
-                      <button type="button" className="btn btn-outline" onClick={() => setNoticeFor(u.uid)}>
+                      <button type="button" className="btn btn-outline" onClick={()=>{setTargets([u.uid]);openSection('outgoing');}}>
                         הודעה
                       </button>
                       {u.status !== 'approved' && u.status !== 'blocked' && (

@@ -1115,3 +1115,12 @@ if(vaultEnabled)exports.cleanupAiKeys=onDocumentDeleted({document:'users/{uid}',
     for(const name of ['aiAccess','aiVault'])tx.delete(db.collection(name).doc(uid));
   });
 });
+
+exports.adminWorkspace = onCall({region: REGION, timeoutSeconds: 300}, async request => {
+  await requireAdmin(request);
+  const result = await require('./admin-workspace').workspace(getFirestore(),request.data,FieldValue);
+  if(request.data?.area==='sent' && request.data.action==='remove'){
+    await logAction('notice:withdraw','','',String(result));
+  }
+  return result;
+});

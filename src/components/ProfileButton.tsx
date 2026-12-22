@@ -1,18 +1,23 @@
 import {useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
-import {privateStorage} from '../services/devicePrivacy';
+import {saveImage,usePhoto} from '../services/accountImages';
+import {isLocalAccount} from '../services/localAccount';
 import {useReadyAuth} from '../features/auth/AuthContext';
 
 export function ProfileButton({edit=false}:{edit?:boolean}){
   const {user,profile}=useReadyAuth();
   const picker=useRef<HTMLInputElement>(null);
   const navigate=useNavigate();
-  const key='profile-image-'+user.uid;
-  const [photo,set]=useState(()=>{try{return privateStorage.getItem(key)||'';}catch{return '';}});
+  const photo=usePhoto(user.uid);
+  async function save(value:string|null){
+    fail('');
+    try{await saveImage(user,'photo',value);}
+    catch{fail('שמירת התמונה נכשלה. בדקו את החיבור ואת המקום הפנוי.');}
+  }
   const [error,fail]=useState('');
   async function update(file?:File){
     try{
-      if(!file){privateStorage.removeItem(key);set('');return;}
+      if(!file){return save(null);}
       if(file.size>8000000||!/^image\/(png|jpeg|webp)$/.test(file.type))throw Error();
       const image=await createImageBitmap(file);
       const canvas=document.createElement('canvas');
@@ -21,7 +26,7 @@ export function ProfileButton({edit=false}:{edit?:boolean}){
       canvas.getContext('2d')!.drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,160,160);
       image.close();
       const url=canvas.toDataURL('image/jpeg',0.85);
-      privateStorage.setItem(key,url);set(url);fail('');
+      await save(url);
     }catch{fail('בחרו תמונת JPG, PNG או WebP עד 8 MB.');}
   }
   const avatar=photo.startsWith('data:image/jpeg;base64,')?<img style={{borderRadius:'50%'}} src={photo} width={edit?72:32} height={edit?72:32} alt=""/>:profile.firstName?.trim().slice(0,1)||'●';
@@ -34,10 +39,11 @@ export function ProfileButton({edit=false}:{edit?:boolean}){
         if(file)void update(file);
       }}/>
       <div className="profile-actions">
-        <button type="button" onClick={()=>picker.current?.click()}>שינוי תמונה במכשיר זה</button>
+        <button type="button" onClick={()=>picker.current?.click()}>שינוי תמונה</button>
         {photo&&<button type="button" onClick={()=>void update()}>הסרה</button>}
       </div>
     </div>
+    {!isLocalAccount(user)&&<p className="muted small">תמונה חדשה תסונכרן עם החשבון בכל המכשירים. {photo&&<button type="button" className="link-btn" onClick={()=>void save(photo)}>סנכרון התמונה הקיימת</button>}</p>}
     {error&&<p role="alert">{error}</p>}
   </div>:<button type="button" className="icon-btn profile-disc" aria-label="פרטי חשבון" onClick={()=>navigate('/settings?s=account')}>{avatar}</button>;
 }
