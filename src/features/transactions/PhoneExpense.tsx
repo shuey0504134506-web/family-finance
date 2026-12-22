@@ -1,7 +1,4 @@
-import { requestPhoneTicket as call, type Ticket } from '../../services/phoneTicket';
-import { reconcilePairingStatus } from './phonePairingStatus';
-import { phoneDefaults } from '../../services/phoneDefaults';
-import { useEffect, useState } from 'react';
+import { usePhonePairing } from './usePhonePairing';
 import { isLocalAccount } from '../../services/localAccount';
 import { useReadyAuth } from '../auth/AuthContext';
 export { type PhoneDraft, PhoneCorrection } from './PhoneCorrection';
@@ -19,84 +16,24 @@ export function PhoneAccess() {
   );
 }
 export function PhoneExpense({ uid }: { uid: string }) {
-  const [ticket, setTicket] = useState<Ticket | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, notify] = useState('');
-  const [consent, approve] = useState(false);
-  const [phone, setPhone] = useState('');
-  const [byCode, setByCode] = useState(false);
-  const number = phone.replace(/[ ()-]/g, '').replace(/^\+972/, '0');
-  const validNumber = /^0(?:[57]\d{8}|[23489]\d{7})$/.test(number);
-  const direct = ticket?.directSupported && !byCode;
-  const [allowLine, setAllowLine] = useState('');
-  const [disconnect, setDisconnect] = useState('');
-  useEffect(() => {
-    if (busy) return;
-    let active = true;
-    let timer: number | undefined;
-    async function refresh() {
-      try {
-        const r = await call(uid, { status: true });
-        if (!active) return;
-        notify('');
-        setTicket((old) => reconcilePairingStatus(old, r, Date.now()));
-        if (r.pending) timer = window.setTimeout(refresh, 7000);
-      } catch {
-        if (active) notify('לא ניתן לבדוק את השיוך. בדקו את החיבור ואת הרשאת הפעולות בחשבון ונסו שוב.');
-      }
-    }
-    if (!ticket) void refresh();
-    else if (ticket.pending)
-      timer = window.setTimeout(
-        refresh,
-        Math.min(7000, Math.max(500, (ticket.until ?? Date.now() + 7000) - Date.now())),
-      );
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [busy, ticket, uid]);
-  async function request(
-    mode: 'direct' | 'issue' | 'cancelCode' | 'disconnect' | 'refresh' | 'business',
-    lineId?: string,
-    businessAccess?: boolean,
-  ) {
-    if (busy) return;
-    setBusy(true);
-    notify('');
-    try {
-      if (mode === 'issue' || mode === 'direct') {
-        const r = await call(uid, {
-          consent,
-          additional: true,
-          defaults: phoneDefaults(),
-          ...(mode === 'direct' ? { addNumber: number } : {}),
-        });
-        setTicket(r);
-        approve(false);
-        setPhone('');
-      } else {
-        if (mode === 'business') await call(uid, { lineId, businessAccess });
-        if (mode === 'disconnect') await call(uid, { cancel: true, lineId: disconnect });
-        if (mode === 'cancelCode') await call(uid, { cancelCode: true });
-        const r = await call(uid, { status: true });
-        setTicket((old) => reconcilePairingStatus(old, r, Date.now()));
-        if (mode === 'disconnect') notify('המספר נותק והקוד בוטל.');
-      }
-      setAllowLine('');
-      setDisconnect('');
-    } catch {
-      notify(
-        mode === 'direct'
-          ? 'לא ניתן לחבר את המספר כרגע. בדקו את המספר או נסו חיבור בקוד.'
-          : mode === 'issue'
-            ? 'לא ניתן להפיק קוד כעת.'
-            : 'לא ניתן לבדוק את השיוך. בדקו את החיבור ואת הרשאת הפעולות בחשבון ונסו שוב.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
+  const {
+    ticket,
+    busy,
+    message,
+    consent,
+    approve,
+    phone,
+    setPhone,
+    validNumber,
+    direct,
+    allowLine,
+    setAllowLine,
+    disconnect,
+    setDisconnect,
+    number,
+    request,
+    switchMode,
+  } = usePhonePairing(uid);
   return (
     <div className="stack">
       <a className="btn btn-secondary" href="tel:0772293354">
@@ -110,7 +47,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
             type="button"
             className="btn btn-secondary"
             disabled={busy}
-            onClick={() => void request('refresh')}
+            onClick={() => void request({ mode: 'refresh' })}
           >
             בדיקת השיוך
           </button>
@@ -132,7 +69,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
                   type="button"
                   disabled={busy}
                   className="btn btn-secondary"
-                  onClick={() => void request('business', line.id, false)}
+                  onClick={() => void request({ mode: 'business', lineId: line.id, businessAccess: false })}
                 >
                   ביטול גישה לעסקים
                 </button>
@@ -146,7 +83,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
                     type="button"
                     disabled={busy}
                     className="btn btn-primary"
-                    onClick={() => void request('business', line.id, true)}
+                    onClick={() => void request({ mode: 'business', lineId: line.id, businessAccess: true })}
                   >
                     אישור גישה לעסקים
                   </button>
@@ -170,7 +107,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
                   className="btn btn-secondary"
                   type="button"
                   disabled={busy}
-                  onClick={() => void request('disconnect')}
+                  onClick={() => void request({ mode: 'disconnect', lineId: disconnect })}
                 >
                   אישור ניתוק המספר וביטול הקוד
                 </button>
@@ -207,16 +144,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
       ) : (
         <>
           {ticket?.directSupported && !ticket.pin && (
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => {
-                setByCode(!byCode);
-                approve(false);
-                notify('');
-              }}
-            >
+            <button type="button" className="link-btn" disabled={busy} onClick={switchMode}>
               {direct ? 'חיבור באמצעות קוד במקום מספר' : 'חיבור בהזנת מספר ללא קוד'}
             </button>
           )}
@@ -290,7 +218,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
                     type="button"
                     className="btn btn-primary"
                     disabled={busy || !consent || !validNumber}
-                    onClick={() => void request('direct')}
+                    onClick={() => void request({ mode: 'direct', consent, number })}
                   >
                     הוספת מספר ללא קוד
                   </button>
@@ -299,7 +227,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
                     type="button"
                     className="btn btn-primary"
                     disabled={busy || !consent}
-                    onClick={() => void request('issue')}
+                    onClick={() => void request({ mode: 'issue', consent })}
                   >
                     {ticket.linked ? 'הפקת קוד למספר נוסף' : 'הפקת קוד חד־פעמי'}
                   </button>
@@ -310,7 +238,12 @@ export function PhoneExpense({ uid }: { uid: string }) {
         </>
       )}
       {ticket?.pending && (
-        <button type="button" className="link-btn" disabled={busy} onClick={() => void request('cancelCode')}>
+        <button
+          type="button"
+          className="link-btn"
+          disabled={busy}
+          onClick={() => void request({ mode: 'cancelCode' })}
+        >
           {ticket.directLast ? 'ביטול בקשת החיבור' : 'ביטול הקוד'}
         </button>
       )}
@@ -319,7 +252,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
           type="button"
           className="btn btn-secondary"
           disabled={busy}
-          onClick={() => void request('refresh')}
+          onClick={() => void request({ mode: 'refresh' })}
         >
           בדיקת השיוך
         </button>
