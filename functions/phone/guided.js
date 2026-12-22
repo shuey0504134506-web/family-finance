@@ -1,6 +1,6 @@
 'use strict';
 
-const {end, payments, read, safe}=require('./core');
+const {end, payments, read, safe, timed}=require('./core');
 
 const {belongs,matchesCategory}=require('./spaces');
 const {FieldPath}=require('firebase-admin/firestore');
@@ -40,7 +40,11 @@ function options(s,prefix=''){
   // timeout and HTTP round trip between consecutive menu choices.
   const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
   if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
-  if(s.phase==='guidedList')return read(prefix+'.t-'+parts.join(' '),nextKey(s));
+  if(s.phase==='guidedList'){
+    // The read timeout is armed after playback. Emit controls only at the end.
+    if(s.list.next)return timed(prefix,nextKey(s));
+    return read(prefix+'.t-'+parts.join(' '),nextKey(s));
+  }
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
 }
@@ -170,6 +174,10 @@ function guidedStep(s,b,random,date){
     return advance(s,random);
   }
   if(input==='0'&&s.businesses?.length)return selectSpace(s);
+  if(s.phase==='guidedList'&&input==='next'&&s.list.next){
+    s.list.cursor=s.list.next;
+    return {list:true};
+  }
   if(input==='next'&&Object.hasOwn(s,'prefix')){
     delete s.prefix;
     // Calls started on the previous release may still send a timeout marker.
@@ -196,15 +204,15 @@ function guidedStep(s,b,random,date){
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
       if(choice>=4){
-        s.list={shopping:choice===4,starts:['']};
+        s.list={shopping:choice===4,cursor:''};
         return {list:true};
       }
       return {account:choice};
     case 'guidedList':
       if(choice===1)return main(s,'התפריט הראשי');
       if(choice===2)return close(s,'תודה ולהתראות');
-      if(choice===3&&s.list.next)s.list.starts.push(s.list.next);
-      else if(choice>=3&&s.list.starts.length>1)s.list.starts.pop();
+      // 1 restarts the whole list. Honor a pending 4 from an older call.
+      s.list.cursor=choice===3&&s.list.next?s.list.next:'';
       return {list:true};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
@@ -241,54 +249,41 @@ function combinedPost(s,message){
   return play(s,'guidedCombined',['לסיום','לבחירת חשבון'],message);
 }
 
-// Keep only document cursors in the call state. Refresh open items on each page.
+// One bounded read per callback. Advance only past rows already handled.
+// Short lists play in a single response, long lists continue on timed silence.
 async function listPrompt(t,db,s){
-  const {shopping,starts}=s.list;
+  const {shopping,cursor}=s.list;
   const businessId=s.business?.id;
-  const size=5;
-  const items=[];
-  let cursor=starts.at(-1);
   let query=db.collection('users/'+s.uid+(shopping?'/shoppingItems':'/tasks'))
     .where('scope','==',businessId?'business':'household');
-  // Older entries of the main business have no businessId.
   if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
   query=query.orderBy(FieldPath.documentId());
-  let batch=businessId==='main'?30:size+1;
-  let remaining=96;
-  let more=false;
-  while(items.length<=size){
-    batch=Math.min(remaining,batch);
-    const snap=await t.get((cursor?query.startAfter(cursor):query).limit(batch));
-    for(const doc of snap.docs){
-      const row=doc.data();
-      // Match the app even when a legacy row lacks the completion flag.
-      if(!matchesCategory(row,businessId)||row[shopping?'bought':'done'])continue;
+  if(cursor)query=query.startAfter(cursor);
+  const limit=48;
+  const {docs}=await t.get(query.limit(limit+1));
+  const chunks=[];
+  let length=0,processed=0;
+  for(const doc of docs){
+    if(processed===limit)break;
+    const row=doc.data();
+    if(matchesCategory(row,businessId)&&!row[shopping?'bought':'done']){
       const raw=shopping?row.name:row.title;
       const title=typeof raw==='string'?safe(raw).replace(/ +/g,' ').trim():'';
-      if(title)items.push({id:doc.id,title});
-      if(items.length>size)break;
+      if(title){
+        if(length&&length+title.length+5>420)break;
+        if(!length&&!cursor)chunks.push(shopping?'רשימת הקניות':'משימות פתוחות');
+        const separator=length?' וגם ':' ';
+        if(!chunks.length||chunks.at(-1).length+separator.length+title.length>180)chunks.push(title);
+        else chunks[chunks.length-1]+=separator+title;
+        length+=separator.length+title.length;
+      }
     }
-    if(snap.docs.length<batch)break;
-    cursor=snap.docs.at(-1).id;
-    remaining-=batch;
-    if(!remaining){more=true;break;}
-    batch=30;
+    processed++;
   }
-  s.list.next=items.length>size?items[size-1].id:more?cursor:'';
-  const labels=['לשמיעה חוזרת','לתפריט הראשי','לסיום'];
-  if(s.list.next)labels.push('להמשך הרשימה');
-  if(starts.length>1)labels.push('לעמוד הקודם');
-  // Group short items so the provider need not synthesize each one separately.
-  // Keep long titles intact and never insert raw protocol delimiters.
-  const chunks=[shopping?'רשימת הקניות':'משימות פתוחות'];
-  for(const [i,item] of items.slice(0,size).entries()){
-    const phrase=i===0?item.title:(shopping?'הפריט הבא ':'המשימה הבאה ')+item.title;
-    if(chunks.at(-1).length+1+phrase.length>180)chunks.push(phrase.length<=180?phrase:item.title);
-    else chunks[chunks.length-1]+=' '+phrase;
-  }
-  const message=items.length?chunks.join('.t-'):more?'להמשך החיפוש ברשימה הקישו ארבע':
-    starts.length>1?'אין פריטים נוספים':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
-  return play(s,'guidedList',labels,message);
+  s.list.next=processed<docs.length?docs[processed-1].id:'';
+  const message=length?chunks.join('.t-'):s.list.next?'מחפש פריטים נוספים':
+    cursor?'סוף הרשימה':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
+  return play(s,'guidedList',['לשמיעה חוזרת','לתפריט הראשי','לסיום'],message);
 }
 
 async function monthly(t,rows,date,include){
