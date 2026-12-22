@@ -75,6 +75,20 @@ def capture(browser, origin, lang, width, directory):
         add_expense.wait_for()
         page.locator('main[aria-busy="false"]').wait_for()
         snapshot("home")
+        header = page.locator(".app-header .header-row").evaluate("""row => {
+            const geometry = selector => {
+                const element = row.querySelector(selector);
+                if (!element) return null;
+                const {x, y, width, height} = element.getBoundingClientRect();
+                return {x, y, width, height, fontSize: getComputedStyle(element).fontSize};
+            };
+            return {
+                month: geometry(".month-label"),
+                menu: geometry(".header-side-end > button:first-child svg"),
+                navigation: geometry(".month-nav"),
+            };
+        }""")
+        assert header["month"] and (width >= 1200 or header["menu"]), (width, lang, header)
 
         add_expense.click()
         button("פרטים נוספים", "More details").click()
@@ -89,7 +103,7 @@ def capture(browser, origin, lang, width, directory):
         snapshot("settings")
         assert not errors, errors
         phone_title = "Record actions by phone" if lang == "en" else "רישום פעולות בטלפון"
-        return {"phone_entry_in_settings": page.get_by_text(phone_title, exact=True).is_visible()}
+        return {"header": header, "phone_entry_in_settings": page.get_by_text(phone_title, exact=True).is_visible()}
     finally:
         context.close()
 

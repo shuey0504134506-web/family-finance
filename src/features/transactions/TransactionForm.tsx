@@ -1,10 +1,9 @@
+import { useTransactionCategory, TransactionCategoryField } from './TransactionCategoryField';
 import { saveChequeEntry } from '../../services/saveChequeEntry';
 import { useMode, useCheques } from '../../hooks/useCheques';
 import { ChequeDialog } from './ChequeDialog';
-import { renameTransactionCategory } from '../../services/renameTransactionCategory';
-import { isLocalAccount } from '../../services/localAccount';
 
-import { useContext, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useContext, useRef, useState, type FormEvent } from 'react';
 import { AttachmentsField } from './AttachmentsField';
 import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
 import { findStandingOrderSuggestions } from '../../services/standingOrderSuggestions';
@@ -20,11 +19,8 @@ import { choiceKey, type PaymentChoice } from '../../domain/payment';
 import { PaymentOptions } from '../../components/PaymentOptions';
 import { CURRENCY_CODES, CURRENCY_SYMBOLS, currencySymbol, getCurrency } from '../../domain/currency';
 import { useNavigate } from 'react-router-dom';
-import { CategoryChip } from '../../components/CategoryChip';
-import { CategoryDialog } from '../../components/CategoryDialog';
 import { Field } from '../../components/Field';
 import { useManualRate } from '../../components/ManualRateDialog';
-import { Icon } from '../../components/Icon';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { todayIso } from '../../domain/dates';
 import {
@@ -34,15 +30,7 @@ import {
   type TransactionDraft,
 } from '../../domain/transactionInput';
 import { type Space } from '../../domain/spaces';
-import {
-  planTransactionCategory,
-  transactionCategoryNameError,
-  transactionCategoryOptions,
-  type CategoryOption,
-} from '../../domain/transactionCategories';
 import { type StandingOrder, type Transaction } from '../../domain/types';
-import { useCategories } from '../../hooks/useCategories';
-import { createCategory, deleteCategory, updateCategory } from '../../services/categoryService';
 import { newId } from '../../services/ids';
 import { queueTransactionFormSave } from '../../services/transactionFormSave';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -70,7 +58,7 @@ export function TransactionForm({
   const month = useMonth();
   const scope = space.scope;
   const { reportFailure } = useSyncNotice();
-  const { categories, loading: categoriesLoading } = useCategories(user.uid, space);
+
   const canUseAi = useAiActionAccess(user.uid, (user as { offlineOnly?: boolean }).offlineOnly === true);
   const [aiOpen, setAiOpen] = useState(false);
   const wide = useContext(WideLayoutContext);
@@ -97,12 +85,8 @@ export function TransactionForm({
 
   const receipts = useTransactionAttachments(user.uid, id, existing !== null, setShowDetails, reportFailure);
 
-  // קטגוריות שנוספו עכשיו מהטופס, כדי שיופיעו מיד גם לפני שהמנוי מתעדכן
-  const [added, setAdded] = useState<CategoryOption[]>([]);
-  const [addingCategory, setAddingCategory] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
-  const [categoryError, setCategoryError] = useState('');
-
+  const categoryField = useTransactionCategory(space, draft, existing, setDraft);
+  const { categories, categoriesLoading, options } = categoryField;
   const catalog = usePaymentOptions(user.uid, draft.type);
   const selectedPayment = { method: draft.paymentMethod, label: draft.paymentLabel };
   const selectedPaymentKey = choiceKey(selectedPayment);
@@ -112,44 +96,6 @@ export function TransactionForm({
     setErrors((previous) => ({ ...previous, paymentMethod: undefined }));
     setDraft((draft) => ({ ...draft, paymentMethod: choice.method, paymentLabel: choice.label ?? '' }));
   }
-
-  const options = useMemo(
-    () => transactionCategoryOptions(categories, space, draft.type, existing, added),
-    [categories, space, draft.type, existing, added],
-  );
-
-  const [managing, setManaging] = useState<string | null>(null);
-  const managed = managing ? categories.find((c) => c.id === managing) : undefined;
-  const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
-
-  const onAddCategory = () => {
-    const action = planTransactionCategory(newCategoryName, options, categories, space, draft.type);
-    switch (action.kind) {
-      case 'invalid':
-        return setCategoryError(action.error);
-      case 'select':
-        update('categoryId', action.id);
-        break;
-      case 'reactivate': {
-        const { category } = action;
-        updateCategory(user.uid, category, { active: true }).catch(failCategory);
-        setAdded((previous) => [...previous, { id: category.id, name: category.name }]);
-        update('categoryId', category.id);
-        break;
-      }
-      case 'create': {
-        const { name, sortOrder } = action;
-        const { id, saved } = createCategory(user.uid, scope, draft.type, name, sortOrder, space.businessId);
-        saved.catch(() => reportFailure('לא הצלחנו לסנכרן את הקטגוריה החדשה. יש לנסות שוב.'));
-        setAdded((previous) => [...previous, { id, name }]);
-        update('categoryId', id);
-        break;
-      }
-    }
-    setNewCategoryName('');
-    setCategoryError('');
-    setAddingCategory(false);
-  };
 
   const isIncome = draft.type === 'income';
   const title = `${existing ? 'עריכת' : 'הוספת'} ${isIncome ? 'הכנסה' : 'הוצאה'}`;
@@ -331,87 +277,7 @@ export function TransactionForm({
             error={errors.counterparty}
           />
 
-          <div className="field">
-            <span className="field-label" id="tx-category-label">
-              קטגוריה
-            </span>
-            <div
-              className={`chip-group${errors.category ? ' chip-group-error' : ''}`}
-              role="radiogroup"
-              aria-labelledby="tx-category-label"
-              aria-invalid={errors.category ? true : undefined}
-            >
-              {categoriesLoading && options.length === 0 && <span className="muted small">טוען…</span>}
-              {options.map((c) => (
-                <CategoryChip
-                  key={c.id}
-                  label={c.name}
-                  selected={draft.categoryId === c.id}
-                  onSelect={() => update('categoryId', c.id)}
-                  onManage={categories.some((x) => x.id === c.id) ? () => setManaging(c.id) : undefined}
-                />
-              ))}
-            </div>
-            {errors.category && <div className="field-error">{errors.category}</div>}
-            {managed && (
-              <CategoryDialog
-                name={managed.name}
-                onClose={() => setManaging(null)}
-                nameError={(name) => transactionCategoryNameError(name, managed, categories, space)}
-                onRename={(n) => {
-                  void renameTransactionCategory(user.uid, isLocalAccount(user), space, managed, n)
-                    .then(() =>
-                      setAdded((previous) => previous.map((x) => (x.id === managed.id ? { ...x, name: n } : x))),
-                    )
-                    .catch(failCategory);
-                }}
-                onDelete={() => {
-                  if (draft.categoryId === managed.id) update('categoryId', '');
-                  setAdded((previous) => previous.filter((x) => x.id !== managed.id));
-                  deleteCategory(user.uid, managed.id).catch(failCategory);
-                }}
-                deleteText="למחוק את הקטגוריה? פעולות שכבר נרשמו בה נשארות עם שמה, והתקציב שלה יימחק."
-              />
-            )}
-            {addingCategory ? (
-              <div className="inline-add">
-                <input
-                  className={`input${categoryError ? ' input-error' : ''}`}
-                  aria-label="שם הקטגוריה החדשה"
-                  autoFocus
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      onAddCategory();
-                    }
-                  }}
-                />
-                {categoryError && <div className="field-error">{categoryError}</div>}
-                <div className="inline-add-actions">
-                  <button type="button" className="btn btn-primary" onClick={onAddCategory}>
-                    הוספה
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => {
-                      setAddingCategory(false);
-                      setCategoryError('');
-                    }}
-                  >
-                    ביטול
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="link-btn" onClick={() => setAddingCategory(true)}>
-                <Icon name="plus" /> קטגוריה חדשה
-              </button>
-            )}
-          </div>
-
+          <TransactionCategoryField model={categoryField} errors={errors} />
           <div className="field">
             <span className="field-label" id="tx-payment-label">
               {isIncome ? 'צורת הכנסה' : 'צורת תשלום'}

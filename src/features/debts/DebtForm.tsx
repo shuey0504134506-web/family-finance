@@ -1,5 +1,6 @@
+import { prepareDebtEntry } from '../../domain/debtEntry';
 import { SchedulePicker } from './SchedulePicker';
-import { validSchedule, type Instalment } from '../../domain/repayment';
+import { type Instalment } from '../../domain/repayment';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { CategoryChip } from '../../components/CategoryChip';
@@ -10,25 +11,14 @@ import {
   CURRENCY_SYMBOLS,
   currencyOf,
   getCurrency,
-  LEGACY_CURRENCY,
   type CurrencyCode,
 } from '../../domain/currency';
-import {
-  GOODS_AGOROT,
-  GOODS_CATEGORY,
-  isGoodsDebt,
-  MAX_DEBT_CATEGORY,
-  paidAgorot,
-  validateDebt,
-  type Debt,
-  type DebtDirection,
-} from '../../domain/debt';
+import { isGoodsDebt, MAX_DEBT_CATEGORY, validateDebt, type Debt, type DebtDirection } from '../../domain/debt';
 import { managedDebtCategoryNames } from '../../domain/categoryManagement';
 import { formatDisplayDate, todayIso } from '../../domain/dates';
 import { parseShekelsToAgorot } from '../../domain/money';
 import { choiceKey, parseChoiceKey } from '../../domain/payment';
 import { PaymentOptions } from '../../components/PaymentOptions';
-import { DEFAULT_BUSINESS_ID } from '../../domain/spaces';
 import { usePaymentOptions } from '../../hooks/useCustomMethods';
 import { useHiddenDebtCategories } from '../../hooks/useHiddenDebtCategories';
 import { setDebtHidden } from '../../services/debtCategoriesService';
@@ -88,7 +78,9 @@ export function DebtForm({
   }, [space, debts, hiddenCategories, added, initial?.category, extraCategories]);
   const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
   const choice = parseChoiceKey(payment);
-  const historicalPayment = !!initial && !isGoodsDebt(initial) &&
+  const historicalPayment =
+    !!initial &&
+    !isGoodsDebt(initial) &&
     choiceKey({ method: initial.paymentMethod, label: initial.paymentLabel }) === payment;
   const chosenCategory = category;
 
@@ -106,82 +98,32 @@ export function DebtForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const amount = goods ? GOODS_AGOROT : parseShekelsToAgorot(amountText);
-    const found = validateDebt({
-      name,
-      amountAgorot: amount,
-      category: goods ? GOODS_CATEGORY : chosenCategory,
-      date,
-      dueDate,
-      note,
-      paymentLabel: choice.label,
-      goods,
-    });
-    if (!goods && !historicalPayment && !catalog.has(payment))
-      found.payment = 'יש לבחור או להוסיף אמצעי תשלום.';
-    if (
-      schedule &&
-      (goods ||
-        direction !== 'owe' ||
-        !validSchedule(schedule, amount) ||
-        (initial && currencyOf(initial) !== currency))
-    )
-      found.amount = 'לוח הסילוקין מחייב חוב כספי שאני חייב באותו סכום ומטבע.';
-    if (schedule && goods) found.note = 'יש להסיר תחילה את לוח הסילוקין.';
-    if (!goods && amount !== null && initial && amount < paidAgorot(initial))
-      found.amount = 'הסכום נמוך ממה ששולם.';
-    setErrors(found);
-    if (Object.keys(found).length > 0 || amount === null) return;
-    if (goods) {
-      const now = Date.now();
-      onSave({
+    const { errors: found, debt } = prepareDebtEntry(
+      {
         id,
+        initial,
         scope,
-        ...(spaceBusinessId && scope === 'business' && spaceBusinessId !== DEFAULT_BUSINESS_ID
-          ? { businessId: spaceBusinessId }
-          : {}),
+        spaceBusinessId,
+        goods,
         direction,
-        name: name.trim(),
-        amountAgorot: GOODS_AGOROT,
-        category: GOODS_CATEGORY,
-        paymentMethod: 'cash',
+        name,
+        amountText,
+        currency,
+        chosenCategory,
+        schedule,
+        choice,
         date,
-        ...(dueDate ? { dueDate } : {}),
-        note: note.trim(),
-        // עריכה של חוב שכבר הוחזר משאירה אותו מוחזר
-        payments: initial && isGoodsDebt(initial) ? initial.payments : [],
-        createdAt: initial?.createdAt ?? now,
-        updatedAt: now,
-      });
-      return;
-    }
-    // קטגוריה שהוסרה והוזנה שוב בשמה: חוזרת לרשימה
-    if (hiddenCategories.includes(chosenCategory)) {
+        dueDate,
+        note,
+        paymentAvailable: historicalPayment || catalog.has(payment),
+      },
+      Date.now(),
+    );
+    setErrors(found);
+    if (!debt) return;
+    if (!goods && hiddenCategories.includes(chosenCategory)) {
       setDebtHidden(user.uid, spaceKey, chosenCategory, false).catch(failCategory);
     }
-    const now = Date.now();
-    // שדות חדשים מושמטים כשהם ברירת מחדל, כדי שכללי Firestore ישנים לא ידחו את השמירה.
-    const debt: Debt = {
-      id,
-      scope,
-      ...(spaceBusinessId && scope === 'business' && spaceBusinessId !== DEFAULT_BUSINESS_ID
-        ? { businessId: spaceBusinessId }
-        : {}),
-      direction,
-      name: name.trim(),
-      amountAgorot: amount,
-      ...(currency !== LEGACY_CURRENCY ? { currency } : {}),
-      ...(schedule ? { schedule } : {}),
-      category: chosenCategory,
-      paymentMethod: choice.method,
-      ...(choice.method === 'other' && choice.label ? { paymentLabel: choice.label } : {}),
-      date,
-      ...(dueDate ? { dueDate } : {}),
-      note: note.trim(),
-      payments: initial?.payments ?? [],
-      createdAt: initial?.createdAt ?? now,
-      updatedAt: now,
-    };
     onSave(debt);
   };
 
