@@ -30,6 +30,8 @@ export function targetsFor(uid: string): Target[] {
   const sub = ['backupSecrets', 'settings', 'businessProfile', 'householdProfile', 'businesses', 'categories', 'businessTransactions', 'householdTransactions', 'attachments', 'debts', 'standingOrders', 'notificationState', 'notificationEvents', 'budgets', 'tasks', 'shoppingItems', 'aiChats', 'aiMeta'];
   return [
     { kind: 'doc', path: `users/${uid}` },
+    { kind: 'doc', path: `users/${uid}/appearance/photo` },
+    { kind: 'doc', path: `users/${uid}/appearance/background` },
     { kind: 'doc', path: `approvals/${uid}` },
     { kind: 'doc', path: `aiAccess/${uid}` },
     ...sub.map((name) => ({ kind: 'collection' as const, path: `users/${uid}/${name}` })),

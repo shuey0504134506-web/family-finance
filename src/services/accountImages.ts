@@ -51,7 +51,7 @@ export function useAccountImages(user: Account) {
         imageRef(uid, kind),
         (snap) => {
           if (!active || auth.currentUser?.uid !== uid || !snap.exists()) return;
-          const value = snap.get('value');
+          const value = snap.data().value;
           if (
             value !== null &&
             (typeof value !== 'string' ||
