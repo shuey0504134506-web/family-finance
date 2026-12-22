@@ -42,6 +42,7 @@ async function seed() {
   const hh = en ? 'Our Home' : 'ביתנו האהוב';
   await createUserRecords(uid, {
     firstName: en ? 'Dana' : 'דנה', lastName: en ? 'Cohen' : 'כהן', email: 'dana@example.com',
+    extraBusinessNames: new URLSearchParams(location.search).has('category-test') ? ['PARITY-BUSINESS-2'] : [],
     businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh, privacyAccepted: true,
   });
   const jobs: Array<Promise<void>> = [];

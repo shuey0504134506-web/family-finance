@@ -126,4 +126,12 @@ export const onSnapshot = (target: Ref | Query, ...args: unknown[]) => {
 export type Unsubscribe = () => void;
 export const memoryLocalCache = () => ({});
 export const waitForPendingWrites = async () => undefined;
-export const runTransaction = async () => { throw new Error('Transaction is unavailable in the help fixture'); };
+// Single-client fixture only. Defer writes until the callback succeeds.
+// Contention, rules and retry semantics belong in the emulator suite.
+type FixtureTransaction = Pick<ReturnType<typeof writeBatch>, 'set' | 'update' | 'delete'> & { get: typeof getDoc };
+export async function runTransaction<T>(_db: unknown, execute: (tx: FixtureTransaction) => Promise<T>) {
+  const batch = writeBatch();
+  const result = await execute({ ...batch, get: getDoc });
+  await batch.commit();
+  return result;
+}
