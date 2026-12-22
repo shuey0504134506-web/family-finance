@@ -1,0 +1,33 @@
+name: Scan matched release artifacts
+on:
+  push:
+    branches: [checks/scan-shopping-2019]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Acquire scanner and inspect candidate SHA256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          for id in 51109923849 51109923900; do
+            until [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)" == completed ]]; do sleep 12; done
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            jq -e '.head_sha=="7b7a0a62b19bc415e2437b3fc6ca575aea3bb094" and .head_branch=="main" and .conclusion=="success"' <<< "$meta"
+            gh run download "$id" -R "$GITHUB_REPOSITORY" --dir "candidate/$id"
+          done
+          test "$(find candidate -name '*.apk' | wc -l)" = 1
+          test "$(find candidate -name '*.exe' | wc -l)" = 2
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} +
+          clamscan --version
+          find candidate -type f \( -name "*.apk" -o -name "*.exe" \) -print0 | xargs -0 -n1 -P3 clamscan --max-scantime=900000 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes
+          date -u
