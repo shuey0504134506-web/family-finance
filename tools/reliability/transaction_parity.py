@@ -151,11 +151,22 @@ def exercise(browser, origin, width, receipts, standing, payments):
             payment_input.press("Enter")
             page.get_by_text("כבר קיים אמצעי בשם הזה.", exact=True).wait_for()
             button("ביטול").click()
-            button("מחיקת אמצעי התשלום").click()
+            button("מחיקת אמצעי התשלום PARITY-VOUCHER").click()
             button("מחיקה").click()
             button("כן, למחוק").click()
             selected.wait_for(state="detached")
-            assert page.get_by_role("radio", name="מזומן", exact=True).get_attribute("aria-checked") == "true"
+            # Removing a selected method leaves the draft unresolved until an explicit choice.
+            page.get_by_text("יש לבחור או להוסיף אמצעי תשלום.", exact=True).wait_for()
+            cash = page.get_by_role("radio", name="מזומן", exact=True)
+            assert cash.get_attribute("aria-checked") == "false"
+            cash.click()
+            button("מחיקת אמצעי התשלום מזומן").click()
+            button("מחיקה").click()
+            button("כן, למחוק").click()
+            cash.wait_for(state="detached")
+            button("אמצעי חדש").click()
+            button("+ מזומן").click()
+            assert cash.get_attribute("aria-checked") == "true"
 
         assert not errors, errors
         return result
