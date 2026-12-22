@@ -336,13 +336,9 @@ module.exports=function install({secrets=[],transcribe,region,draftActions}){
             }
             delete s.draft;
             prompt=guided.post(s,dry?'ניסוי ללא שמירה':'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה');
-          }else if(prompt.buy){
-            stage='shopping';
-            if(dry||!s.list?.shopping)fail();
-            prompt=await guided.shoppingChoice(t,db,s,prompt.buy,now);
           }else if(prompt.list){
             stage=s.list.shopping?'shopping':'tasks';
-            prompt=dry?guided.post(s,'השמעת רשימות אינה זמינה במצב בדיקה'):await guided.listPrompt(t,db,s);
+            prompt=dry?guided.post(s,'השמעת רשימות אינה זמינה במצב בדיקה'):await guided.listPrompt(t,db,s,prompt.mark===true,now);
           }else if(prompt.account){
             const message=dry?'בירור יתרה ותנועות אינו זמין במצב בדיקה':
               await guided.accountMessage(t,db,s.uid,prompt.account,today(),s);

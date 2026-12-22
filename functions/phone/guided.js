@@ -41,11 +41,7 @@ function options(s,prefix=''){
   // timeout and HTTP round trip between consecutive menu choices.
   const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
   if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
-  if(s.phase==='guidedList'){
-    // The read timeout is armed after playback. Emit controls only at the end.
-    if(s.list.next)return timed(prefix,nextKey(s));
-    return read(prefix+'.t-'+parts.join(' '),nextKey(s));
-  }
+  if(s.phase==='guidedList')return read(prefix+'.t-'+parts.join(' '),nextKey(s));
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
 }
@@ -156,18 +152,6 @@ function close(s,message){
 
 function guidedStep(s,b,random,date){
   const input=b[s.key];
-  if(s.phase==='guidedBuyNumber'){
-    if(input==='0')return {list:true};
-    if(typeof input!=='string'||!/^\d{1,5}$/.test(input)||!s.list.entries[Number(input)-1])
-      return askNumber(s,'מספר הפריט לא נמצא');
-    s.list.selected=Number(input);
-    return {buy:'preview'};
-  }
-  if(s.phase==='guidedBuyConfirm'){
-    if(input==='1')return {buy:'commit'};
-    delete s.list.selected;
-    return {list:true};
-  }
   if(s.phase==='guidedPin')return main(s);
   if(s.phase==='guidedField'){
     const field=fields[s.draft.kind][s.field];
@@ -187,6 +171,14 @@ function guidedStep(s,b,random,date){
     return advance(s,random);
   }
   if(input==='0'&&s.businesses?.length)return selectSpace(s);
+  if(s.phase==='guidedItem'||s.phase==='guidedScan'){
+    if(input==='3')return main(s,'התפריט הראשי');
+    if(input==='1'&&s.phase==='guidedItem')return {list:true,mark:true};
+    if(input==='2'||input==='next'||input==='None')return {list:true};
+    // Replay the same item without writing for an unrecognized digit.
+    return s.prompt;
+  }
+  // Calls started before item-level playback must never treat repeat as mark.
   if(s.phase==='guidedList'&&input==='next'&&s.list.next){
     s.list.cursor=s.list.next;
     return {list:true};
@@ -224,10 +216,7 @@ function guidedStep(s,b,random,date){
     case 'guidedList':
       if(choice===1)return main(s,'התפריט הראשי');
       if(choice===2)return close(s,'תודה ולהתראות');
-      if(choice===3&&s.list.shopping&&s.list.entries?.length)return askNumber(s);
-      if(choice===0)delete s.list.entries;
-      // 1 restarts the whole list. Honor a pending 4 from an older call.
-      s.list.cursor=choice===3&&s.list.next?s.list.next:'';
+      s.list={shopping:s.list.shopping,cursor:''};
       return {list:true};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
@@ -264,84 +253,68 @@ function combinedPost(s,message){
   return play(s,'guidedCombined',['לסיום','לבחירת חשבון'],message);
 }
 
-function askNumber(s,prefix=''){
-  s.phase='guidedBuyNumber';
-  delete s.list.selected;
-  return 'read=t-'+(prefix?prefix+'.t-':'')+'הקישו מספר פריט וסולמית לחזרה ללא סימון הקישו אפס וסולמית='+nextKey(s)+',,5,1,8,No';
+// Bind key 1 to the exact item just spoken, even if the list changes.
+function version(doc,row){
+  const stamp=doc.updateTime;
+  return createHash('sha256').update(JSON.stringify([
+    row.name,row.title,row.createdAt,row.updatedAt,stamp?.seconds,stamp?.nanoseconds
+  ])).digest('base64url');
 }
 
-// Bind spoken numbers to the version heard, never to a new query position.
-function version(row){
-  return createHash('sha256').update(JSON.stringify([row.name,row.createdAt,row.updatedAt])).digest('base64url');
-}
-
-async function shoppingChoice(t,db,s,mode,now){
+async function listPrompt(t,db,s,mark=false,now=Date.now()){
   const list=s.list;
-  const entry=list.entries[list.selected-1];
-  const ref=db.doc('users/'+s.uid+'/shoppingItems/'+entry.id);
-  const row=(await t.get(ref)).data();
-  if(!matchesCategory(row,s.business?.id)||row.bought||version(row)!==entry.version){
-    delete list.selected;
-    return listPrompt(t,db,s,'הפריט השתנה או כבר נקנה לא בוצע סימון');
-  }
-  if(mode==='preview'){
-    return play(s,'guidedBuyConfirm',['לאישור','לביטול'],'לסמן כנקנה את '+safe(row.name));
-  }
-  // Read the remaining items before writing. Both changes commit together.
-  const selected=list.selected;
-  delete list.selected;
-  if(selected>=list.segmentStart)list.cursor=entry.id;
-  const result=await listPrompt(t,db,s,'הפריט סומן כנקנה');
-  t.set(ref,{...row,bought:true,updatedAt:now});
-  return result;
-}
-
-// One bounded read per callback. Advance only past rows already handled.
-// Short lists play in a single response, long lists continue on timed silence.
-async function listPrompt(t,db,s,notice=''){
-  const {shopping,cursor}=s.list;
+  const {shopping}=list;
   const businessId=s.business?.id;
-  let query=db.collection('users/'+s.uid+(shopping?'/shoppingItems':'/tasks'))
-    .where('scope','==',businessId?'business':'household');
+  const path='users/'+s.uid+(shopping?'/shoppingItems':'/tasks');
+  const flag=shopping?'bought':'done';
+  let update,notice='';
+  if(mark){
+    if(s.dry||s.phase!=='guidedItem'||!list.cursor||!list.version)throw Error('invalid item');
+    const ref=db.doc(path+'/'+list.cursor);
+    const doc=await t.get(ref);
+    const row=doc.data();
+    if(matchesCategory(row,businessId)&&!row[flag]&&version(doc,row)===list.version){
+      update=()=>t.set(ref,{...row,[flag]:true,updatedAt:now});
+    }else notice='הפריט השתנה ולא סומן.t-';
+  }
+  delete list.version;
+  delete list.next;
+  let query=db.collection(path).where('scope','==',businessId?'business':'household');
   if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
   query=query.orderBy(FieldPath.documentId());
-  if(cursor)query=query.startAfter(cursor);
-  const limit=48;
-  const {docs}=await t.get(query.limit(limit+1));
-  const chunks=[];
-  const entries=shopping?(s.list.entries??=[]):[];
-  const numbers=new Map(entries.map((entry,i)=>[entry.id,i+1]));
-  if(shopping)s.list.segmentStart=entries.length+1;
-  let length=0,processed=0;
-  for(const doc of docs){
-    if(processed===limit)break;
-    const row=doc.data();
-    if(matchesCategory(row,businessId)&&!row[shopping?'bought':'done']){
+  // Read one record for the common case. Bound scans of completed history.
+  let result;
+  for(const limit of [1,12,35]){
+    const {docs}=await t.get((list.cursor?query.startAfter(list.cursor):query).limit(limit));
+    for(const doc of docs){
+      list.cursor=doc.id;
+      const row=doc.data();
+      if(!matchesCategory(row,businessId)||row[flag])continue;
       const raw=shopping?row.name:row.title;
       const title=typeof raw==='string'?safe(raw).replace(/ +/g,' ').trim():'';
-      if(title){
-        const number=numbers.get(doc.id)||entries.length+1;
-        const phrase=shopping?'מספר '+number+' '+title:title;
-        if(length&&length+phrase.length+5>420)break;
-        if(shopping){
-          if(!entries.length)chunks.push('רשימת הקניות לסימון פריט כנקנה הקישו ארבע בכל שלב');
-          entries[number-1]={id:doc.id,version:version(row)};
-          s.list.segmentStart=Math.min(s.list.segmentStart,number);
-        }else if(!length&&!cursor)chunks.push('משימות פתוחות');
-        const separator=length&&!shopping?' וגם ':' ';
-        if(!chunks.length||chunks.at(-1).length+separator.length+phrase.length>180)chunks.push(phrase);
-        else chunks[chunks.length-1]+=separator+phrase;
-        length+=separator.length+phrase.length;
-      }
+      if(!title)continue;
+      list.version=version(doc,row);
+      list.heard=true;
+      s.phase='guidedItem';
+      const controls=shopping?'לסימון כנקנה הקישו אחת לפריט הבא הקישו שתיים':
+        'לסימון כבוצעה הקישו אחת למשימה הבאה הקישו שתיים';
+      result=timed(notice+title+'.t-'+controls+' לעצירת ההקראה הקישו שלוש',nextKey(s));
+      break;
     }
-    processed++;
+    if(result)break;
+    if(docs.length<limit){
+      const message=list.heard?'סוף הרשימה':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
+      result=play(s,'guidedList',['לשמיעה חוזרת','לתפריט הראשי','לסיום'],notice+message);
+      break;
+    }
   }
-  s.list.next=processed<docs.length?docs[processed-1].id:'';
-  const message=length?chunks.join('.t-'):s.list.next?'מחפש פריטים נוספים':
-    cursor?'סוף הרשימה':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
-  const labels=['לשמיעה חוזרת','לתפריט הראשי','לסיום'];
-  if(entries.length)labels.push('לסימון פריט כנקנה');
-  return play(s,'guidedList',labels,notice?notice+'.t-'+message:message);
+  if(!result){
+    s.phase='guidedScan';
+    result=timed(notice+'מחפש פריטים נוספים',nextKey(s));
+  }
+  // Firestore requires all reads before writes. The cursor and mark commit together.
+  if(update)update();
+  return result;
 }
 
 async function monthly(t,rows,date,include){
@@ -390,4 +363,4 @@ async function accountMessage(t,db,uid,option,date,s={}){
   return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
 }
 
-module.exports={shoppingChoice,categoryPrompt,begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};
+module.exports={categoryPrompt,begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};

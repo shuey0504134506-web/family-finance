@@ -721,12 +721,14 @@ test('spoken lists play continuously and repeat without reading bought, complete
   records['users/demo/tasks/a']={scope:'household',done:false,title:'לשלם חשבון&go_to_folder=/9'};
   records['users/demo/tasks/b']={scope:'household',done:true,title:'חסוי'};
   const first=await choose(call,menu,'5');
-  assert.match(first,/פריט 1.*פריט 5.*פריט 7.*לשמיעה חוזרת/);
-  assert.doesNotMatch(first,/להמשך הרשימה|חסוי|Ok,next/);
-  assert.equal(first.split('.t-').length,2);
-  const repeat=await choose(call,first,'1');
-  assert.match(repeat,/פריט 1.*פריט 7/);
-  const tasks=await choose(call,await choose(call,repeat,'2'),'6');
+  let current=first;
+  for(let i=1;i<=7;i++){
+    assert.ok(current.startsWith('read=t-פריט '+i+'.t-'));
+    assert.doesNotMatch(current,/חסוי|להמשך הרשימה/);
+    current=await choose(call,current,'next');
+  }
+  assert.match(current,/סוף הרשימה/);
+  const tasks=await choose(call,await choose(call,current,'2'),'6');
   assert.match(tasks,/לשלם חשבון/);
   assert.equal(tasks.split('.t-').length,2);
   assert.doesNotMatch(tasks,/חסוי|&|go_to_folder/);
@@ -815,8 +817,9 @@ test('a long completed history can be continued and long titles survive paging',
   assert.match(middle,/Ok,next$/);
   const next=await choose(call,middle,'next');
   assert.ok(next.includes(title));
-  assert.doesNotMatch(next,/סגור|Ok,next/);
-  assert.match(await choose(call,next,'1'),/Ok,next$/);
+  assert.doesNotMatch(next,/סגור/);
+  assert.match(await choose(call,next,'1'),/סוף הרשימה/);
+  assert.equal(records['users/demo/tasks/z'].done,true);
 });
 for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title']]){
   test('auto playback '+digit+' delivers every item once, tolerates retries and permits interruption',async()=>{
@@ -826,11 +829,11 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     names.forEach((name,i)=>records['users/demo/'+col+'/'+(1000+i)]={scope:'household',[field]:name});
     let prompt=await choose(call,menu,digit);
     const spoken=[];
-    for(let i=0;i<100;i++){
+    for(let i=0;i<130;i++){
       assert.doesNotMatch(prompt,/להמשך הרשימה|לעמוד הקודם/);
-      spoken.push(...prompt.match(/בדיקה [0-9]+ א+/gu));
+      spoken.push(...(prompt.match(/בדיקה [0-9]+ א+/gu)||[]));
       if(!prompt.endsWith('Ok,next'))break;
-      assert.doesNotMatch(prompt,/להמשך הרשימה|לשמיעה חוזרת/);
+      assert.match(prompt,/לעצירת ההקראה הקישו שלוש/);
       const previous=prompt;
       prompt=await choose(call,previous,'next');
       assert.equal(await choose(call,previous,'next'),prompt);
@@ -839,58 +842,50 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     assert.match(prompt,/לשמיעה חוזרת/);
     prompt=await choose(call,prompt,'1');
     assert.match(prompt,/בדיקה 1000/);
-    const main=await choose(call,prompt,'2');
-    assert.match(main,/התפריט הראשי/);
-    assert.match(await choose(call,await choose(call,main,digit),'3'),/hangup/);
+    assert.match(await choose(call,prompt,'3'),/התפריט הראשי/);
+    assert.ok(saved(records,col).every(row=>!row[flag]));
   });
-}
-
-async function numberedShopping(){
-  const {request,records,call}=guidedSetup();
-  const path='users/demo/shoppingItems/';
-  for(let i=1;i<=15;i++)records[path+(100+i)]={name:'מוצר '+i,scope:'household',bought:false,createdAt:i,updatedAt:i};
-  const menu=await call({pin:(await request({consent:true})).pin});
-  const list=await choose(call,menu,'5');
-  const pick=async(p,n)=>choose(call,await choose(call,p,'4'),n);
-  return {request,records,path,call,list,pick};
-}
-test('press 4, number and confirm marks exactly the spoken item, then continues without renumbering',async()=>{
-  const {records,path,call,list,pick}=await numberedShopping();
-  assert.match(list,/מספר 12 מוצר 12/);
-  const confirm=await pick(list,'12');
-  assert.match(confirm,/לסמן כנקנה את מוצר 12/);
-  assert.equal(records[path+'112'].bought,false);
-  const resumed=await choose(call,confirm,'1');
-  assert.match(resumed,/סומן כנקנה.*מספר 13 מוצר 13/);
-  const updated=records[path+'112'].updatedAt;
-  assert.equal(await choose(call,confirm,'1'),resumed);
-  assert.equal(records[path+'112'].updatedAt,updated);
-  assert.match(await pick(resumed,'2'),/לסמן כנקנה את מוצר 2/);
-  assert.deepEqual(saved(records,'shoppingItems').filter(x=>x.bought).map(x=>x.name),['מוצר 12']);
-});
-test('cancel, unknown item, and timeout cannot buy items',async()=>{
-  const {records,call,list,pick}=await numberedShopping();
-  const retry=await pick(list,'999');
-  assert.match(retry,/לא נמצא/);
-  const preview=await choose(call,retry,'1');
-  const back=await choose(call,preview,'2');
-  assert.match(back,/מספר 1 מוצר 1/);
-  await choose(call,await pick(back,'1'),'next');
-  assert.ok(saved(records,'shoppingItems').every(x=>!x.bought));
-});
-for(const action of ['rename','move','delete','revoke','already bought']){
-  test('reject shopping confirmation after '+action,async()=>{
-    const {records,path,call,list,pick,request}=await numberedShopping();
-    const confirm=await pick(list,'3');
-    const row=records[path+'103'];
-    if(action==='rename')row.name='חדש';
-    if(action==='move')row.scope='business';
-    if(action==='delete')delete records[path+'103'];
-    if(action==='revoke')await request({cancel:true});
-    if(action==='already bought')row.bought=true;
-    const before=structuredClone(records[path+'103']);
-    const result=await choose(call,confirm,'1');
-    assert.doesNotMatch(result,/סומן כנקנה/);
-    assert.deepEqual(records[path+'103'],before);
+  const flag=digit==='5'?'bought':'done';
+  const path='users/demo/'+col+'/';
+  async function startList(){
+    const {request,records,call}=guidedSetup();
+    for(let i=1;i<=3;i++)records[path+i]={[field]:'בדיקה '+i,scope:'household',[flag]:false,createdAt:i,updatedAt:i};
+    const list=await choose(call,await call({pin:(await request({consent:true})).pin}),digit);
+    return {request,records,call,list};
+  }
+  test(col+' key 1 marks only the current item, key 2 and silence skip, retries do not write twice',async()=>{
+    const {call,list,records}=await startList();
+    assert.match(list,digit==='5'?/בדיקה 1.*כנקנה הקישו אחת לפריט הבא הקישו שתיים/:/בדיקה 1.*כבוצעה הקישו אחת למשימה הבאה הקישו שתיים/);
+    assert.doesNotMatch(list,/בדיקה 2|סולמית|מספר פריט|לאישור/);
+    const second=await choose(call,list,'1');
+    assert.match(second,/בדיקה 2/);
+    assert.equal(records[path+'1'][flag],true);
+    const stamp=records[path+'1'].updatedAt;
+    assert.equal(await choose(call,list,'1'),second);
+    assert.equal(records[path+'1'].updatedAt,stamp);
+    const third=await choose(call,second,'2');
+    assert.match(third,/בדיקה 3/);
+    assert.equal(await choose(call,third,'4'),third);
+    const end=await choose(call,third,'next');
+    assert.match(end,/סוף הרשימה/);
+    assert.equal(records[path+'2'][flag],false);
+    assert.equal(records[path+'3'][flag],false);
+    assert.match(await choose(call,end,'1'),/בדיקה 2/);
   });
+  for(const action of ['rename','move','delete','revoke','already complete']){
+    test(col+' rejects stale marking after '+action,async()=>{
+      const {records,call,list,request}=await startList();
+      const row=records[path+'1'];
+      if(action==='rename')row[field]='חדש';
+      if(action==='move')row.scope='business';
+      if(action==='delete')delete records[path+'1'];
+      if(action==='revoke')await request({cancel:true});
+      if(action==='already complete')row[flag]=true;
+      const before=structuredClone(records[path+'1']);
+      const result=await choose(call,list,'1');
+      assert.match(result,/לא ניתן לאשר|לא סומן/);
+      assert.deepEqual(records[path+'1'],before);
+      assert.equal(records[path+'2'][flag],false);
+    });
+  }
 }
