@@ -1,15 +1,15 @@
 import { useNotificationInbox } from './useNotificationInbox';
 import { NoticeDownload } from '../admin/NoticeFile';
 import { PhoneCorrection } from '../transactions/PhoneExpense';
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useDeferredUpdate } from '../../native/deferredUpdate';
 import { NoticeLinks } from './NoticeLinks';
 import { NoticePoll } from './NoticePoll';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { todayIso } from '../../domain/dates';
-import { balanceAgorot, isGoodsDebt } from '../../domain/debt';
-import { spaceOfItem } from '../../domain/spaces';
+import { noticeFeed, reminders } from './noticeFeed';
+
 import { useDebts } from '../../hooks/useDebts';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useLists } from '../lists/ListsContext';
@@ -18,12 +18,10 @@ import { useSyncNotice } from '../sync/SyncNotice';
 import './notifications.css';
 import { useLang } from '../../i18n/useLang';
 import { tr } from '../../i18n/translate';
-import { type Notice, Context } from './notificationContext';
+import { Context } from './notificationContext';
 import { NotificationPopup } from './NotificationPopup';
 import { NotificationUpdate } from './NotificationUpdate';
 import { NotificationReply } from './NotificationReply';
-
-const DAY = 86_400_000;
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const lang = useLang();
@@ -53,95 +51,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     window.addEventListener('offline', offline);
     return () => window.removeEventListener('offline', offline);
   }, [record]);
-  const systemItems: Notice[] = notices
-    .filter((n) => now - n.date < 60 * DAY)
-    .map<Notice>((entry) => {
-      const n = { ...entry, reminderKey: JSON.stringify([entry.kind, entry.body]) };
-      switch (n.kind) {
-        case 'backup':
-          return { ...n, title: 'גיבוי אוטומטי שבועי', to: '/settings?s=manage&panel=backup' };
-        case 'standing':
-          return { ...n, title: 'הוראות קבע' };
-        case 'install':
-          return { ...n, title: 'הורדה והתקנה', to: '/settings?s=about' };
-        case 'inbox':
-          return { ...n, title: 'הודעה חדשה מחשבון', admin: true, to: '/admin?s=messages' };
-        default:
-          return { ...n, title: 'התראת מערכת' };
-      }
-    });
-  const taskItems = tasks.flatMap<Notice>((task) => {
-    const space = spaceOfItem(task, spaces);
-    if (!space || task.done) return [];
-    if (task.remind === 'daily' || task.remind === 'every-open') {
-      return [
-        {
-          id: 'reminder-' + task.id + '-' + today,
-          title: task.title,
-          date: Date.parse(today),
-          body: nameOf(space) + ' · ' + tr(task.remind === 'daily' ? 'פעם ביום' : 'בכל כניסה לאפליקציה'),
-          to: `/${space.key}/tasks#task-${task.id}`,
-        },
-      ];
-    }
-    if (task.remind !== 'date' || !task.remindDate || task.remindDate > today) return [];
-    return [
-      {
-        id: `task-${task.id}-${task.remindDate}`,
-        title: task.title,
-        date: Date.parse(task.remindDate),
-        body: `${nameOf(space)} · ${tr(task.remindDate < today ? 'באיחור' : 'לביצוע היום')}`,
-        to: `/${space.key}/tasks#task-${task.id}`,
-      },
-    ];
-  });
-  const debtItems = debts.flatMap<Notice>((debt) => {
-    const space = spaceOfItem(debt, spaces);
-    const balance = balanceAgorot(debt);
-    if (!space || !debt.dueDate || balance <= 0) return [];
-    const days = (Date.parse(debt.dueDate) - Date.parse(today)) / DAY;
-    const owe = debt.direction === 'owe';
-    if (days > (owe ? 3 : 0)) return [];
-    const status =
-      days < 0 ? 'מועד הפירעון עבר' : days === 0 ? (owe ? 'לתשלום היום' : 'לקבלה היום') : 'מועד הפירעון מתקרב';
-    const amount = isGoodsDebt(debt)
-      ? ''
-      : ' · ' +
-        new Intl.NumberFormat(lang, { style: 'currency', currency: debt.currency ?? 'ILS' }).format(balance / 100);
-    return [
-      {
-        id: `debt-${debt.id}-${debt.dueDate}`,
-        title: debt.name,
-        body: nameOf(space) + ' · ' + tr(status) + amount,
-        date: Date.parse(debt.dueDate),
-        popup: owe && days <= 0,
-        to: `/${space.key}/debts#debt-${debt.id}`,
-      },
-    ];
-  });
-  const updateItems: Notice[] = deferredUpdate
-    ? [
-        {
-          id: `update-${deferredUpdate.info.kind}-${deferredUpdate.info.version}`,
-          title: 'גרסה חדשה זמינה',
-          body: `${deferredUpdate.info.kind === 'windows' ? 'יצאה גרסה חדשה של התוכנה.' : 'יצאה גרסה חדשה של האפליקציה.'} (${deferredUpdate.info.version})`,
-          date: deferredUpdate.date,
-          update: deferredUpdate.info,
-        },
-      ]
-    : [];
-  const adminIds = new Set(admin.map((notice) => notice.id));
-  const items = [
-    ...systemItems,
-    ...updateItems,
-    ...admin,
-    ...replies.filter((r) => !adminIds.has('admin-' + r.id + '-' + r.date)),
-    ...taskItems,
-    ...debtItems,
-    ...events.filter((n) => (n.processingUntil ?? 0) <= now && (n.phoneDraft || now - n.date < 30 * DAY)),
-  ]
-    .filter((n) => !flags[n.id]?.hidden)
-    .sort((a, b) => b.date - a.date);
+  const scheduled = useMemo(
+    () => reminders({ tasks, debts, spaces, nameOf, today, lang }),
+    [tasks, debts, spaces, nameOf, today, lang],
+  );
+  const items = noticeFeed({ notices, deferredUpdate, admin, replies, events, scheduled, flags, now });
   return (
     <Context.Provider value={{ items, flags, mark }}>
       {children}
