@@ -1,0 +1,30 @@
+name: Check IVR transaction index readiness
+on:
+  push:
+    branches: ['checks/ivr-index-d54a3e89']
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read index definitions only, without querying user data
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          umask 077
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          printf '%s' "$KEY" > "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
+          unset KEY
+          gcloud firestore indexes composite list --project="$PROJECT_ID" --format=json > "$RUNNER_TEMP/indexes.json"
+          python3 - <<'PY'
+          import os,json
+          data=json.load(open(os.environ['RUNNER_TEMP']+'/indexes.json'))
+          for group in ['householdTransactions','businessTransactions']:
+              matches=[x['state'] for x in data if '/collectionGroups/'+group+'/' in x['name'] and x['queryScope']=='COLLECTION' and [(v['fieldPath'],v.get('order')) for v in x['fields'] if v['fieldPath']!='__name__']==[('type','ASCENDING'),('date','DESCENDING')]]
+              print(group, matches or ['MISSING'])
+          PY
