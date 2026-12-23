@@ -25,7 +25,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.regex.Pattern;
 
 /**
  * עדכון האפליקציה מתוך האפליקציה, בלי דפדפן: מורידה את ה-APK החדש מעמוד ה-Releases של המאגר
@@ -33,11 +32,6 @@ import java.util.regex.Pattern;
  */
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
-
-    private static final Pattern ALLOWED = Pattern.compile(
-        "^https://github\\.com/shuey0504134506-web/family-finance/releases/download/android-v[0-9.]+/family-finance-[0-9.]+\\.apk$"
-    );
-    private static final long MIN_SIZE = 5L * 1024 * 1024;
 
     private File target() {
         File dir = new File(getContext().getCacheDir(), "updates");
@@ -49,7 +43,7 @@ public class AppUpdaterPlugin extends Plugin {
     @PluginMethod
     public void download(final PluginCall call) {
         final String url = call.getString("url", "");
-        if (url == null || !ALLOWED.matcher(url).matches()) {
+        if (!UpdateTransfer.allows(url)) {
             call.reject("bad-url");
             return;
         }
@@ -68,26 +62,14 @@ public class AppUpdaterPlugin extends Plugin {
                     return;
                 }
                 long total = conn.getContentLengthLong();
-                long done = 0;
-                int lastPercent = -1;
                 try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(part)) {
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                        if (total > 0) {
-                            int percent = (int) (done * 100 / total);
-                            if (percent != lastPercent) {
-                                lastPercent = percent;
-                                JSObject ev = new JSObject();
-                                ev.put("percent", percent);
-                                notifyListeners("progress", ev);
-                            }
-                        }
-                    }
+                    UpdateTransfer.copy(in, out, total, percent -> {
+                        JSObject ev = new JSObject();
+                        ev.put("percent", percent);
+                        notifyListeners("progress", ev);
+                    });
                 }
-                if (part.length() < MIN_SIZE || (total > 0 && part.length() != total)) {
+                if (!UpdateTransfer.complete(part.length(), total)) {
                     //noinspection ResultOfMethodCallIgnored
                     part.delete();
                     call.reject("incomplete");
@@ -141,7 +123,7 @@ public class AppUpdaterPlugin extends Plugin {
     public void install(PluginCall call) {
         Context ctx = getContext();
         File file = target();
-        if (!file.exists() || file.length() < MIN_SIZE) {
+        if (!file.exists() || !UpdateTransfer.complete(file.length(), -1)) {
             call.reject("no-file");
             return;
         }

@@ -34,7 +34,7 @@ public class FileSaverPlugin extends Plugin {
         String data = call.getString("data", "");
         String mime = call.getString("mime", "application/octet-stream");
         boolean base64 = Boolean.TRUE.equals(call.getBoolean("base64", false));
-        if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\") || name.contains("..")) {
+        if (DownloadName.invalid(name)) {
             call.reject("bad-name");
             return;
         }
