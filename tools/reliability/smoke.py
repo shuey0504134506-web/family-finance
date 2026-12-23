@@ -7,8 +7,13 @@ import argparse
 parser=argparse.ArgumentParser(description="Offline synthetic Chromium smoke test (desktop renderer, not native Electron).")
 parser.add_argument("--chromium", help="Optional path; otherwise use Playwright's installed Chromium")
 parser.add_argument("--home-screenshot", type=Path)
+parser.add_argument('--upgrade-from', type=Path, help='Start with a previously built desktop renderer, then switch builds with storage intact')
 args=parser.parse_args()
-root=Path(__file__).resolve().parents[2] / 'desktop/dist'
+candidate=Path(__file__).resolve().parents[2] / 'desktop/dist'
+root=args.upgrade_from or candidate
+if args.upgrade_from:
+ assert (root/'index.html').is_file() and root.resolve()!=candidate.resolve()
+ assert (root/'index.html').read_bytes()!=(candidate/'index.html').read_bytes()
 def finish_intro(page):
  dialog=page.locator('dialog.first-run')
  dialog.get_by_role('button',name='דילוג על הכול').click()
@@ -212,6 +217,9 @@ with sync_playwright() as p:
    if (!key) throw Error('Missing account');
    localStorage.setItem('ff.autoBackup.v1.' + key.slice('ff.system-notices.'.length), JSON.stringify({enabled:true}));
  }""")
+ if args.upgrade_from and root!=candidate:
+  root=candidate
+  print('Switch renderer on same origin with existing offline profile',flush=True)
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
@@ -361,8 +369,10 @@ with sync_playwright() as p:
  assert json.loads(Path(managed_download.value.path()).read_text())['mode']=='recipient'
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
+ page.locator('ul[aria-label="תוצאות חיפוש"] button').first.wait_for()
  assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
  page.locator('#search-text').fill('Restored Synthetic')
+ page.locator('ul[aria-label="תוצאות חיפוש"] button').first.wait_for()
  assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='שפה ומטבע').click()

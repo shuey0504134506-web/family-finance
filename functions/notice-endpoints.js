@@ -8,7 +8,8 @@ const { requireAdmin, requireActiveAccount, logAction, ADMIN_EMAILS, REGION } = 
  * הודעה שקופצת אצל המשתמש ברגע שהוא פותח את האפליקציה (או מיד, אם היא פתוחה).
  * uid = 'all' שולח לכל החשבונות המאושרים. text ריק = הסרת ההודעה מחשבון אחד.
  */
-const { attach, download } = require('./notice-files');
+const { noticeHandler, installedNotice } = require('./notice-contract');
+const { download } = require('./notice-files');
 exports.downloadNoticeFile = onCall({ region: REGION }, async (request) => {
   const uid = await requireActiveAccount(request);
   return download(getFirestore(), uid, request.data?.id);
@@ -16,10 +17,7 @@ exports.downloadNoticeFile = onCall({ region: REGION }, async (request) => {
 const { noticeVoteHandler } = require('./notice-polls');
 exports.voteNotice = onCall({ region: REGION }, noticeVoteHandler({ getAuth, getFirestore }));
 const { noticePollResultsHandler } = require('./notice-poll-results');
-exports.adminNoticePolls = onCall(
-  { region: REGION },
-  noticePollResultsHandler({ requireAdmin, getFirestore }),
-);
+exports.adminNoticePolls = onCall({ region: REGION }, noticePollResultsHandler({ requireAdmin, getFirestore }));
 
 const { structuredNoticeDelivery, broadcastScope } = require('./structured-notice-delivery');
 const noticeBroadcast = broadcastScope({ getAuth, getFirestore, adminEmails: ADMIN_EMAILS });
@@ -35,58 +33,50 @@ const deliverStructuredNotice = structuredNoticeDelivery({
   adminEmails: ADMIN_EMAILS,
   broadcastScope: noticeBroadcast,
 });
-exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async (request) => {
-  await requireAdmin(request);
-  if (
-    request.data?.content != null ||
-    request.data?.broadcast !== undefined ||
-    request.data?.audienceKey !== undefined
-  ) {
-    return deliverStructuredNotice(request);
-  }
-  const { uid, uids, title, text } = request.data ?? {};
+exports.adminSendNotice = onCall(
+  { region: REGION, timeoutSeconds: 120 },
+  noticeHandler({ requireAdmin, deliverStructured: deliverStructuredNotice, deliverInstalled }),
+);
+
+async function deliverInstalled({ uid, uids, title, text, content, file }) {
   const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const body = clean(text, 1000);
   const db = getFirestore();
 
-  async function makeNotice() {
-    const id = db.collection('approvals').doc().id;
-    const notice = { id, title: clean(title, 80), text: body, createdAt: Date.now() };
-    // Structured messages are handled before entering the plain-text path.
-    notice.file = await attach(db, request.data.file);
-    return notice;
+  const makeNotice = () => installedNotice(db, { title: clean(title, 80), text: body, content, file });
+  const update = (notice) => ({ notice, noticeHistory: FieldValue.arrayUnion(notice) });
+  const options = { mergeFields: ['notice', 'noticeHistory'] };
+  async function deliverBatch(refs, action) {
+    const excluded = new Set();
+    for (const email of ADMIN_EMAILS) {
+      const user = await getAuth()
+        .getUserByEmail(email)
+        .catch(() => null);
+      if (user) excluded.add(user.uid);
+    }
+    const targets = refs.filter((ref) => !excluded.has(ref.id));
+    const notice = await makeNotice();
+    for (let i = 0; i < targets.length; i += 400) {
+      const batch = db.batch();
+      for (const ref of targets.slice(i, i + 400)) batch.set(ref, update(notice), options);
+      await batch.commit();
+    }
+    await logAction(action, '', '', `${targets.length} חשבונות`);
+    return { sent: targets.length };
   }
 
   // קבוצה נבחרת (למשל אחרי סינון ברשימת החשבונות): רשימת מזהים
   if (Array.isArray(uids)) {
     if (!body) throw new HttpsError('invalid-argument', 'יש לכתוב הודעה.');
     const list = uids.filter((x) => typeof x === 'string' && x).slice(0, 500);
-    const adminUids = new Set();
-    for (const email of ADMIN_EMAILS) {
-      const u = await getAuth()
-        .getUserByEmail(email)
-        .catch(() => null);
-      if (u) adminUids.add(u.uid);
-    }
-    const targets = list.filter((x) => !adminUids.has(x));
-    const notice = await makeNotice();
-    for (let i = 0; i < targets.length; i += 400) {
-      const batch = db.batch();
-      targets
-        .slice(i, i + 400)
-        .forEach((x) =>
-          batch.set(
-            db.collection('approvals').doc(x),
-            { notice, noticeHistory: FieldValue.arrayUnion(notice) },
-            { mergeFields: ['notice', 'noticeHistory'] },
-          ),
-        );
-      await batch.commit();
-    }
-    await logAction('notice:group', '', '', `${targets.length} חשבונות`);
-    return { sent: targets.length };
+    if (list.some((id) => id.includes('/'))) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
+    return deliverBatch(
+      list.map((id) => db.collection('approvals').doc(id)),
+      'notice:group',
+    );
   }
-  if (typeof uid !== 'string' || !uid) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
+  if (typeof uid !== 'string' || !uid || uid.includes('/'))
+    throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
 
   if (uid !== 'all') {
     const target = await getAuth()
@@ -99,47 +89,24 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
       return { sent: 0 };
     }
     const notice = await makeNotice();
-    await ref.set(
-      { notice, noticeHistory: FieldValue.arrayUnion(notice) },
-      { mergeFields: ['notice', 'noticeHistory'] },
-    );
+    await ref.set(update(notice), options);
     await logAction('notice:one', uid, target.email, '');
     return { sent: 1 };
   }
 
   if (!body) throw new HttpsError('invalid-argument', 'יש לכתוב הודעה.');
-  const adminUids = new Set();
-  for (const email of ADMIN_EMAILS) {
-    const u = await getAuth()
-      .getUserByEmail(email)
-      .catch(() => null);
-    if (u) adminUids.add(u.uid);
-  }
   const snap = await db.collection('approvals').where('status', '==', 'approved').get();
-  const notice = await makeNotice();
-  const docs = snap.docs.filter((d) => !adminUids.has(d.id));
-  for (let i = 0; i < docs.length; i += 400) {
-    const batch = db.batch();
-    docs
-      .slice(i, i + 400)
-      .forEach((d) =>
-        batch.set(
-          d.ref,
-          { notice, noticeHistory: FieldValue.arrayUnion(notice) },
-          { mergeFields: ['notice', 'noticeHistory'] },
-        ),
-      );
-    await batch.commit();
-  }
-  await logAction('notice:all', '', '', `${docs.length} חשבונות`);
-  return { sent: docs.length };
-});
+  return deliverBatch(
+    snap.docs.map((doc) => doc.ref),
+    'notice:all',
+  );
+}
 
-exports.adminWorkspace = onCall({region: REGION, timeoutSeconds: 300}, async request => {
+exports.adminWorkspace = onCall({ region: REGION, timeoutSeconds: 300 }, async (request) => {
   await requireAdmin(request);
-  const result = await require('./admin-workspace').workspace(getFirestore(),request.data,FieldValue);
-  if(request.data?.area==='sent' && request.data.action==='remove'){
-    await logAction('notice:withdraw','','',String(result));
+  const result = await require('./admin-workspace').workspace(getFirestore(), request.data, FieldValue);
+  if (request.data?.area === 'sent' && request.data.action === 'remove') {
+    await logAction('notice:withdraw', '', '', String(result));
   }
   return result;
 });
