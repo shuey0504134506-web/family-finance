@@ -1,0 +1,55 @@
+name: Verify date-only sorting and pagination on synthetic paths
+on:
+  push:
+    branches: ['checks/ivr-date-cursor-87']
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify date-only sorting and pagination on synthetic paths
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          umask 077
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"' EXIT
+          printf '%s' "$KEY" > "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"
+          unset KEY
+          python3 - <<'PY'
+          import subprocess,os,json,urllib.request,urllib.error,uuid,time
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          root='https://firestore.googleapis.com/v1/projects/'+os.environ['PROJECT_ID']+'/databases/(default)'
+          path='/documents/users/ivr-check-'+uuid.uuid4().hex+':runQuery'
+          def request(path,body=None):
+              req=urllib.request.Request(root+path,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=json.dumps(body).encode() if body else None)
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as res:return json.load(res)
+              except urllib.error.HTTPError as exc:
+                  data=json.load(exc)
+                  err=(data[0] if isinstance(data,list) else data)['error']
+                  if err['status']=='FAILED_PRECONDITION' and 'index' in err['message'].lower():return 'index required'
+                  print('Firestore',exc.code,err['status'])
+                  raise SystemExit(1)
+          def check(group,kind):
+              payload={'structuredQuery':{'select':{'fields':[{'fieldPath':'__name__'}]},'from':[{'collectionId':group}],'orderBy':[{'field':{'fieldPath':'date'},'direction':'DESCENDING'},{'field':{'fieldPath':'__name__'},'direction':'DESCENDING'}],'limit':12}}
+              if kind=='cursor':payload['structuredQuery']['startAt']={'values':[{'stringValue':'2026-01-01'},{'referenceValue':'projects/'+os.environ['PROJECT_ID']+'/databases/(default)'+path.split(':')[0]+'/'+group+'/fictional'}],'before':False}
+              result=request(path,payload)
+              if result=='index required':return False
+              assert isinstance(result,list) and all('document' not in item and 'error' not in item for item in result)
+              return True
+          groups=['householdTransactions','businessTransactions']
+          def probe():
+              ready=True
+              for group in groups:
+                  for kind in ['first','cursor']:
+                      ok=check(group,kind)
+                      print(group,kind,'OK' if ok else 'index required',flush=True)
+                      ready &= ok
+              return ready
+          assert probe()
+          PY
