@@ -45,6 +45,10 @@ async function seed() {
     extraBusinessNames: new URLSearchParams(location.search).has('category-test') ? ['PARITY-BUSINESS-2'] : [],
     businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh, privacyAccepted: true,
   });
+  // Fixture-only access: the fake callable still rejects every network request.
+  if (new URLSearchParams(location.search).has('deferred-test')) {
+    await setDoc(doc(db, 'aiAccess', uid), { personal: true, actionsEnabled: true });
+  }
   const jobs: Array<Promise<void>> = [];
   const firstRun = doc(db, 'users', uid, 'settings', 'firstRun');
   const testFirstRun = new URLSearchParams(location.search).has('first-run-test');

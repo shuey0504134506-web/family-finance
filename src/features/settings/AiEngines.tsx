@@ -1,3 +1,4 @@
+import {readEngineStatus,type EngineStatus} from './engineStatus';
 import {saveAiKeyBatches} from './aiKeyBatches';
 import {CloudflareAccountFields} from './CloudflareAccountFields';
 import {cloudflareSelectionPayload,initialCloudflareSelection,recoverCloudflareSelection} from './cloudflareSelection';
@@ -26,7 +27,7 @@ const engines=[
   ['cloudflare','Cloudflare',cloudflareUrl],
   ['zai','Z.ai','https://z.ai/manage-apikey/apikey-list'],
 ] as const;
-type Status={providers:string[];revision:number};
+type Status=EngineStatus;
 type Patch=Record<string,string|null>;
 export function useEngines(){
   const {user}=useReadyAuth();
@@ -36,7 +37,7 @@ export function useEngines(){
     if(local)return;
     return onSnapshot(doc(db,'aiAccess',uid),snap=>{
       const data=snap.data();
-      set({uid,status:data?.personal===true?{providers:data.providers,revision:data.revision}:{providers:[],revision:0}});
+      set({uid,status:readEngineStatus(data)});
     },()=>set({uid,status:null}));
   },[uid,local]);
   return state?.uid===uid?state.status:undefined;

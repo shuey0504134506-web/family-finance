@@ -7,8 +7,8 @@ import { useReadyAuth } from '../auth/AuthContext';
 import { useCategories } from '../../hooks/useCategories';
 import { AI_SUPPORTED, useAiActionAccess } from '../../services/aiService';
 
-import { AiActionEntry } from './ActionComposer';
-export { AiActionEntry } from './ActionComposer';
+import { AiActionEntry } from './LazyActionComposer';
+export { AiActionEntry } from './LazyActionComposer';
 
 function useAiActionEntryContext() {
   const { user } = useReadyAuth();
