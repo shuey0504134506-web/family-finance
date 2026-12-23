@@ -171,8 +171,14 @@ function guidedStep(s,b,random,date){
     return advance(s,random);
   }
   if(input==='0'&&s.businesses?.length)return selectSpace(s);
+  if(input==='4'&&['guidedItem','guidedPaused','guidedScan','guidedList'].includes(s.phase))
+    return main(s,'התפריט הראשי');
+  if(s.phase==='guidedPaused'){
+    if(input==='3')return {list:true};
+    return pauseList(s);
+  }
   if(s.phase==='guidedItem'||s.phase==='guidedScan'){
-    if(input==='3')return main(s,'התפריט הראשי');
+    if(input==='3')return pauseList(s);
     if(input==='1'&&s.phase==='guidedItem')return {list:true,mark:true};
     if(input==='2'||input==='next'||input==='None')return {list:true};
     // Replay the same item without writing for an unrecognized digit.
@@ -261,6 +267,18 @@ function version(doc,row){
   ])).digest('base64url');
 }
 
+function pauseList(s){
+  s.phase='guidedPaused';
+  return 'read=t-ההקראה מושהית להמשך הקישו שלוש לתפריט הראשי הקישו ארבע='+nextKey(s)+',,1,1,30,No,,,,,1,Ok,wait';
+}
+
+function speakItem(s,title,notice=''){
+  s.phase='guidedItem';
+  const controls=s.list.shopping?'לסימון כנקנה הקישו אחת לפריט הבא הקישו שתיים':
+    'לסימון כבוצעה הקישו אחת למשימה הבאה הקישו שתיים';
+  return timed(notice+title+'.t-'+controls+' להשהיה הקישו שלוש לתפריט הראשי הקישו ארבע',nextKey(s));
+}
+
 async function listPrompt(t,db,s,mark=false,now=Date.now()){
   const list=s.list;
   const {shopping}=list;
@@ -268,12 +286,14 @@ async function listPrompt(t,db,s,mark=false,now=Date.now()){
   const path='users/'+s.uid+(shopping?'/shoppingItems':'/tasks');
   const flag=shopping?'bought':'done';
   let update,notice='';
-  if(mark){
-    if(s.dry||s.phase!=='guidedItem'||!list.cursor||!list.version)throw Error('invalid item');
+  const resume=s.phase==='guidedPaused'&&list.version;
+  if(mark||resume){
+    if(mark&&(s.dry||s.phase!=='guidedItem'||!list.cursor||!list.version))throw Error('invalid item');
     const ref=db.doc(path+'/'+list.cursor);
     const doc=await t.get(ref);
     const row=doc.data();
     if(matchesCategory(row,businessId)&&!row[flag]&&version(doc,row)===list.version){
+      if(resume)return speakItem(s,safe(shopping?row.name:row.title).replace(/ +/g,' ').trim());
       update=()=>t.set(ref,{...row,[flag]:true,updatedAt:now});
     }else notice='הפריט השתנה ולא סומן.t-';
   }
@@ -295,10 +315,7 @@ async function listPrompt(t,db,s,mark=false,now=Date.now()){
       if(!title)continue;
       list.version=version(doc,row);
       list.heard=true;
-      s.phase='guidedItem';
-      const controls=shopping?'לסימון כנקנה הקישו אחת לפריט הבא הקישו שתיים':
-        'לסימון כבוצעה הקישו אחת למשימה הבאה הקישו שתיים';
-      result=timed(notice+title+'.t-'+controls+' לעצירת ההקראה הקישו שלוש',nextKey(s));
+      result=speakItem(s,title,notice);
       break;
     }
     if(result)break;

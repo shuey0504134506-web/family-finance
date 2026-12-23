@@ -283,7 +283,7 @@ export const EN: Record<string, string> = {
   "אישור האיחוד": "Confirm merge",
   "ניהול קטגוריות": "Manage categories",
   "מספר מחובר יוכל גם לשמוע קניות ומשימות פתוחות בחשבונות שהורשו לו.": "A linked phone can also hear outstanding shopping items and tasks in the spaces it can access.",
-  "הקישו 5 לרשימת הקניות או 6 למשימות פתוחות. אחרי כל פריט הקישו 1 לסימון כנקנה או כבוצע, 2 למעבר לבא בלי סימון או 3 לעצירת ההקראה ולחזרה לתפריט הראשי. ללא הקשה ההקראה תמשיך אוטומטית.": "Press 5 for shopping or 6 for open tasks. After each item, press 1 to mark it bought or done, 2 to skip it, or 3 to stop playback and return to the main menu. Playback continues automatically if you do not press a key.",
+  "הקישו 5 לרשימת הקניות או 6 למשימות פתוחות. אחרי כל פריט הקישו 1 לסימון כנקנה או כבוצע, 2 למעבר לבא בלי סימון, 3 להשהיה או להמשך. לחזרה לתפריט הראשי הקישו 4. ללא הקשה ההקראה תמשיך אוטומטית.": "Press 5 for shopping or 6 for open tasks. After each item, press 1 to mark it bought or done, 2 to skip it, 3 to pause or resume, or 4 to return to the main menu. Playback continues automatically if you do not press a key.",
   "לא ניתן לחבר את המספר כרגע. בדקו את המספר או נסו חיבור בקוד.": "Unable to link this number. Check it or try pairing with a code.",
   "ממתינים לשיחה מהמספר שמסתיים בספרות": "Waiting for a call from the number ending in",
   "חייגו מהמספר שהוספתם תוך חמש דקות עם זיהוי מתקשר גלוי. הקישו 1 לאישור החיבור.": "Call from the new number within five minutes with caller ID enabled. Press 1 to confirm.",

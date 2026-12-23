@@ -833,7 +833,7 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
       assert.doesNotMatch(prompt,/להמשך הרשימה|לעמוד הקודם/);
       spoken.push(...(prompt.match(/בדיקה [0-9]+ א+/gu)||[]));
       if(!prompt.endsWith('Ok,next'))break;
-      assert.match(prompt,/לעצירת ההקראה הקישו שלוש/);
+      assert.match(prompt,/להשהיה הקישו שלוש לתפריט הראשי הקישו ארבע/);
       const previous=prompt;
       prompt=await choose(call,previous,'next');
       assert.equal(await choose(call,previous,'next'),prompt);
@@ -842,7 +842,7 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     assert.match(prompt,/לשמיעה חוזרת/);
     prompt=await choose(call,prompt,'1');
     assert.match(prompt,/בדיקה 1000/);
-    assert.match(await choose(call,prompt,'3'),/התפריט הראשי/);
+    assert.match(await choose(call,prompt,'4'),/התפריט הראשי/);
     assert.ok(saved(records,col).every(row=>!row[flag]));
   });
   const flag=digit==='5'?'bought':'done';
@@ -853,6 +853,30 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     const list=await choose(call,await call({pin:(await request({consent:true})).pin}),digit);
     return {request,records,call,list};
   }
+  test(col+' pauses until 3, resumes same item and 4 leaves without changing it',async()=>{
+    const {call,list,records}=await startList();
+    let paused=await choose(call,list,'3');
+    for(const digit of ['wait','next','1','2']){
+      assert.match(paused,/מושהית להמשך הקישו שלוש/);
+      paused=await choose(call,paused,digit);
+    }
+    const resumed=await choose(call,paused,'3');
+    assert.match(resumed,/בדיקה 1/);
+    assert.equal(await choose(call,list,'1'),resumed);
+    const second=await choose(call,resumed,'2');
+    assert.match(second,/בדיקה 2/);
+    const main=await choose(call,await choose(call,second,'3'),'4');
+    assert.match(main,/התפריט הראשי/);
+    assert.ok(saved(records,col).every(row=>!row[flag]));
+  });
+  test(col+' rechecks item scope after pause',async()=>{
+    const {call,list,records}=await startList();
+    const paused=await choose(call,list,'3');
+    records[path+'1'].scope='business';
+    const resumed=await choose(call,paused,'3');
+    assert.doesNotMatch(resumed,/בדיקה 1/);
+    assert.match(resumed,/בדיקה 2/);
+  });
   test(col+' key 1 marks only the current item, key 2 and silence skip, retries do not write twice',async()=>{
     const {call,list,records}=await startList();
     assert.match(list,digit==='5'?/בדיקה 1.*כנקנה הקישו אחת לפריט הבא הקישו שתיים/:/בדיקה 1.*כבוצעה הקישו אחת למשימה הבאה הקישו שתיים/);
@@ -865,7 +889,7 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     assert.equal(records[path+'1'].updatedAt,stamp);
     const third=await choose(call,second,'2');
     assert.match(third,/בדיקה 3/);
-    assert.equal(await choose(call,third,'4'),third);
+    assert.equal(await choose(call,third,'9'),third);
     const end=await choose(call,third,'next');
     assert.match(end,/סוף הרשימה/);
     assert.equal(records[path+'2'][flag],false);
