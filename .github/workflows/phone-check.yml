@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'functions/phone/**'
+      - 'tools/reliability/phone-candidate.sh'
       - 'pilot/**'
       - 'src/features/transactions/PhoneExpense.tsx'
       - '.github/workflows/phone-check.yml'
@@ -27,12 +28,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: node --test pilot/*.test.cjs
       - run: npm ci && npm ci --prefix functions --ignore-scripts
+      - run: node --test pilot/*.test.cjs
       - run: npm run check
       - run: npm run test:rules
       - run: npm audit --prefix functions --omit=dev --audit-level=high
-      - run: tar -czf "$RUNNER_TEMP/phone.tgz" functions/index.js functions/phone functions/ai functions/package*.json dist && sha256sum "$RUNNER_TEMP/phone.tgz"
+      - run: bash tools/reliability/phone-candidate.sh "$RUNNER_TEMP/phone.tgz"
       - uses: actions/upload-artifact@v4
         with:
           name: phone-candidate
