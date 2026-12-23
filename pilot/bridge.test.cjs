@@ -20,8 +20,8 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
   function query(name,filters=[],sort='',length=Infinity,after=''){
     return {name,filters,sort,length,after,
       where:(field,op,value)=>{assert.equal(op,'==');return query(name,[...filters,[field,value]],sort,length);},
-      orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,field,length);},
-      startAfter:id=>query(name,filters,sort,length,id),limit:limit=>query(name,filters,sort,limit,after)};
+      orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,sort||field,length);},
+      startAfter:(value,id)=>query(name,filters,sort,length,id?{date:value,id}:value),limit:limit=>query(name,filters,sort,limit,after)};
   }
   const batches=[];
   db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,guided,initialized:true})})}:path,collection:c=>({...query(c),doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
@@ -32,8 +32,11 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
           batches.push(refs);
           return Promise.all(refs.map(r=>this.get(r)));
         },
-        get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
-          .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
+        get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&(r.sort==='date'
+            ? records[k].date!==undefined&&(!r.after||records[k].date<r.after.date||
+              (records[k].date===r.after.date&&k.slice(r.name.length+1)<r.after.id))
+            : k.slice(r.name.length+1)>r.after)&&r.filters.every(([field,value])=>records[k][field]===value))
+          .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort]))||b.localeCompare(a):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
     }};
@@ -1044,3 +1047,32 @@ for(const [type,action] of [['expense','1'],['income','2']]){
     assert.match(await choose(call,prompt,'3'),/התפריט הראשי/);
   });
 }
+
+test('recent activity uses date and id across ties, bounds sparse scans and forgets abandoned cursors',async()=>{
+  const {request,call,records}=guidedSetup();
+  const add=(n,type)=>records['users/demo/householdTransactions/r'+n]={
+    type,date:'2026-01-01',amountAgorot:n*100,
+  };
+  for(let i=100;i<400;i++)add(i,[399,250,110,101].includes(i)?'income':'expense');
+  let p=await call({pin:(await request({consent:true})).pin});
+  const press=async key=>p=await choose(call,p,key);
+  assert.match(await press('4'),/399 שקלים.*להמשך חיפוש תנועות קודמות הקישו ארבע/);
+  assert.match(await press('4'),/250 שקלים.*להמשך חיפוש/);
+  assert.match(await press('4'),/110 שקלים/);
+  assert.doesNotMatch(p,/399 שקלים|101 שקלים|להמשך חיפוש/);
+  await press('3');await press('4');await press('3');
+  assert.match(await press('3'),/398 שקלים.*397 שקלים.*396 שקלים/);
+  assert.doesNotMatch(p,/להמשך חיפוש/);
+  await press('3');
+  assert.match(await press('4'),/399 שקלים/);
+});
+
+test('recent business history never crosses accounts when continuing a sparse scan',async()=>{
+  const {press,records}=await businessCall();
+  for(let i=100;i<260;i++)records['users/demo/businessTransactions/r'+i]={
+    type:'income',businessId:i<103?'b1':'main',amountAgorot:i*100,date:'2026-01-01',
+  };
+  assert.match(await press('3','4'),/להמשך חיפוש/);
+  assert.match(await press('4'),/102 שקלים.*101 שקלים.*100 שקלים/);
+  assert.match(await press('3','4','0','2','4'),/259 שקלים.*258 שקלים.*257 שקלים/);
+});

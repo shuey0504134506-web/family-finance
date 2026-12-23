@@ -55,6 +55,7 @@ function options(s,prefix=''){
 
 function selectSpace(s,page=0,prefix=''){
   delete s.list;
+  delete s.recent;
   delete s.draft;
   delete s.categoryChoices;
   delete s.business;
@@ -82,7 +83,9 @@ function main(s,prefix=''){
 }
 
 function post(s,prefix){
-  return play(s,'guidedPost',['לסיום','להוספת פעולה','לתפריט הראשי'],prefix);
+  const labels=['לסיום','להוספת פעולה','לתפריט הראשי'];
+  if(s.recent)labels.push('להמשך חיפוש תנועות קודמות');
+  return play(s,'guidedPost',labels,prefix);
 }
 
 const actionMenu=s=>play(s,'guidedAction',actions.map(label=>'ל'+label));
@@ -258,6 +261,8 @@ function guidedStep(s,b,random,date){
       s.list={shopping:s.list.shopping,cursor:''};
       return {list:true};
     case 'guidedPost':
+      if(choice===3&&s.recent)return {account:s.recent.option};
+      delete s.recent;
       if(choice===0)return close(s,'תודה ולהתראות');
       return choice===1?actionMenu(s):main(s,'התפריט הראשי');
     case 'guidedAction':
@@ -372,20 +377,30 @@ async function monthly(t,rows,date,include){
   },0);
 }
 
-async function recent(t,rows,type,id){
-  const query=rows.where('type','==',type).orderBy('date','desc');
+async function recent(t,rows,option,s){
+  // Use the existing descending date index. The document ID breaks ties
+  // across page boundaries, including when many rows share a date.
+  const query=rows.orderBy('date','desc').orderBy(FieldPath.documentId(),'desc');
+  const type=option===2?'expense':'income';
+  const id=s.business?.id;
   const results=[];
-  const size=id?40:3;
-  let cursor;
-  do{
-    const page=await t.get((cursor?query.startAfter(cursor):query).limit(size));
+  let cursor=s.recent;
+  const remaining=cursor?.remaining??3;
+  delete s.recent;
+  // Bound each callback even when a requested type or business is rare.
+  for(const limit of [12,36,96]){
+    const page=await t.get((cursor?query.startAfter(cursor.date,cursor.id):query).limit(limit));
     for(const doc of page.docs){
       const row=doc.data();
-      if((!id||belongs(row,id))&&Number.isSafeInteger(row.amountAgorot))results.push(row);
-      if(results.length===3)return results;
+      if(row.type!==type||(id&&!belongs(row,id))||!Number.isSafeInteger(row.amountAgorot))continue;
+      results.push(row);
+      if(results.length===remaining)return results;
     }
-    cursor=page.docs.length===size&&id?page.docs.at(-1):null;
-  }while(cursor);
+    if(page.docs.length<limit)return results;
+    const last=page.docs.at(-1);
+    cursor={date:last.data().date,id:last.id};
+  }
+  s.recent={...cursor,option,remaining:remaining-results.length};
   return results;
 }
 
@@ -403,10 +418,12 @@ async function accountMessage(t,db,uid,option,date,s={}){
     }
     return 'יתרת התנועות '+label+' בחודש הנוכחי '+(balance<0?'מינוס ':balance>0?'פלוס ':'')+amount(balance);
   }
-  const type=option===2?'expense':'income';
+  const continuing=!!s.recent;
   const label=option===2?'הוצאות':'הכנסות';
-  const entries=(await recent(t,rows,type,id)).map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
-  return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
+  const entries=(await recent(t,rows,option,s)).map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
+  if(entries.length)return label+' אחרונות.t-'+entries.join('.t-');
+  if(s.recent)return 'לא נמצאו '+label+' בחלק הזה של הרשימה';
+  return 'אין '+label+(continuing?' נוספות':'')+' להצגה';
 }
 
 module.exports={categoryPrompt,begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};
