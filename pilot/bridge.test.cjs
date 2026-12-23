@@ -770,8 +770,8 @@ test('guided categories rank by count, respect household and page without record
   assert.match(prompt,/לנושא 9 הקישו אחת.*למזון הקישו שתיים.*לקטגוריות נוספות הקישו שמונה/);
   assert.doesNotMatch(prompt,/record/);
   prompt=await choose(call,prompt,'8');
-  assert.match(prompt,/לעמוד הקודם הקישו ארבע/);
-  prompt=await choose(call,prompt,'4');
+  assert.match(prompt,/לעמוד הקודם הקישו תשע/);
+  prompt=await choose(call,prompt,'9');
   for(const value of ['1','1','1'])prompt=await choose(call,prompt,value);
   assert.ok(rows().some(([,t])=>t.categoryId==='a9'&&t.amountAgorot===10000));
 });
@@ -983,3 +983,64 @@ test('only a still-authorized legacy line may migrate to independent calls',asyn
   records['approvals/demo'].status='blocked';
   assert.match(await call({ApiCallId:'blocked'}),/hangup/);
 });
+
+for(const [type,action] of [['expense','1'],['income','2']]){
+  for(const total of [7,8,14,15,21,22]){
+    test(type+' category navigation over '+total+' entries with cumulative callbacks',async()=>{
+      const {request,call,records,rows}=setup(true,()=>{},{counterparty:'חנות'},undefined,true);
+      delete records['users/demo/categories/food'];
+      for(let i=1;i<=total;i++)records['users/demo/categories/c'+i]={
+        scope:'household',active:true,type,name:'נושא '+i,sortOrder:i,
+      };
+      const body={pin:(await request({consent:true})).pin};
+      let prompt=await call(body);
+      async function press(...values){
+        for(const value of values){
+          const key=keyOf(prompt);
+          assert.ok(key&&!Object.hasOwn(body,key),prompt);
+          body[key]=value;
+          prompt=await call({...body});
+        }
+      }
+      await press('1',action,'12','05','ok');
+      const last=Math.ceil(total/7);
+      for(let page=1;page<=last;page++){
+        if(page>1){
+          await press('8');
+          assert.equal(await call({...body}),prompt);
+          assert.match(prompt,/לעמוד הקודם הקישו תשע/);
+          await press('9');
+          assert.ok(prompt.includes('עמוד '+(page-1)+' בחרו'));
+          await press('8');
+        }
+        assert.ok(prompt.includes('לנושא '+(7*page-6)+' הקישו אחת'),prompt);
+        assert.equal(prompt.includes('לקטגוריות נוספות הקישו שמונה'),page<last);
+        assert.doesNotMatch(prompt,/null|undefined|hangup/);
+      }
+      await press('8');
+      assert.match(prompt,/אין קטגוריות נוספות/);
+      if(total%7)await press('7');
+      assert.ok(prompt.includes('לנושא '+total+' הקישו'));
+      await press(String((total-1)%7+1),'1');
+      assert.ok(prompt.includes('נושא '+total));
+      await press('1');
+      assert.equal(rows().length,1);
+      assert.equal(rows()[0][1].categoryId,'c'+total);
+    });
+  }
+  test(type+' main menu reads just the three latest matching rows and returns to main',async()=>{
+    const {request,call,records}=guidedSetup();
+    let prompt=await call({pin:(await request({consent:true})).pin});
+    const key=type==='expense'?'3':'4';
+    prompt=await choose(call,prompt,key);
+    assert.match(prompt,/אין .* להצגה/);
+    prompt=await choose(call,prompt,'3');
+    for(const i of [2,4,1,3,5])records['users/demo/householdTransactions/r'+i]={
+      type:i===5?(type==='expense'?'income':'expense'):type,date:'2026-01-0'+i,amountAgorot:i*10000,
+    };
+    prompt=await choose(call,prompt,key);
+    assert.match(prompt,/400 שקלים.*300 שקלים.*200 שקלים/);
+    assert.doesNotMatch(prompt,/100 שקלים|500 שקלים/);
+    assert.match(await choose(call,prompt,'3'),/התפריט הראשי/);
+  });
+}
