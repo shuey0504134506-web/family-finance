@@ -1,7 +1,7 @@
 import { collection, doc } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, auth, db } from '../firebase/config';
-import { MAX_ATOMIC_NOTICE_GROUP, type NoticeTemplate } from '../../functions/notice-content.mjs';
+import { MAX_NOTICE_GROUP_SELECTION, type NoticeTemplate } from '../../functions/notice-content.mjs';
 
 interface DeliveryData extends NoticeTemplate {
   adminUid: string;
@@ -39,7 +39,7 @@ export async function prepareStructuredBroadcast(adminUid: string, operationId: 
   );
   const { data } = await prepare({ adminUid, operationId });
   if (auth.currentUser !== account) throw Error('Account changed');
-  if (!isAudienceKey(data?.audienceKey) || !integerIn(data.requested, 1, MAX_ATOMIC_NOTICE_GROUP) ||
+  if (!isAudienceKey(data?.audienceKey) || !integerIn(data.requested, 1, MAX_NOTICE_GROUP_SELECTION) ||
       !integerIn(data.eligible, 1, data.requested)) throw Error('Invalid broadcast audience');
   return { requested: data.requested, eligible: data.eligible, audienceKey: data.audienceKey };
 }
@@ -49,10 +49,10 @@ export async function sendStructuredNotice(attempt: StructuredNoticeAttempt): Pr
   if (!account || account.uid !== attempt.adminUid) throw Error('Account changed');
   const { confirmation, ...payload } = attempt;
   const requested = attempt.uids?.length ?? confirmation?.requested;
-  if (attempt.uids && (!integerIn(requested, 1, MAX_ATOMIC_NOTICE_GROUP) ||
+  if (attempt.uids && (!integerIn(requested, 1, MAX_NOTICE_GROUP_SELECTION) ||
       new Set(attempt.uids).size !== requested)) throw Error('Invalid selected group');
   if (attempt.broadcast && (!isAudienceKey(attempt.audienceKey) ||
-      !integerIn(requested, 1, MAX_ATOMIC_NOTICE_GROUP) ||
+      !integerIn(requested, 1, MAX_NOTICE_GROUP_SELECTION) ||
       !integerIn(confirmation?.eligible, 1, requested))) throw Error('Invalid broadcast audience');
 
   const send = httpsCallable<typeof payload, Partial<StructuredNoticeResult>>(

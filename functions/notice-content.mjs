@@ -4,7 +4,6 @@ export const destinations = Object.freeze({
   '/settings': 'הגדרות', '/summary': 'סיכום', '/help': 'עזרה', '/search': 'חיפוש',
 });
 export const MAX_TEMPLATE_LENGTH = 20000;
-export const MAX_ATOMIC_NOTICE_GROUP = 250;
 export const MAX_NOTICE_GROUP_SELECTION = 500;
 export const noticeLimits = Object.freeze({
   buttons: 4, buttonLabel: 48, target: 600, minOptions: 2, maxOptions: 6, option: 80, question: 160,

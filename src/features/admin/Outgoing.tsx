@@ -1,11 +1,6 @@
 import { filePayload, restoreAttachment, type Payload } from '../../services/noticeAttachments';
 import { useState, useRef } from 'react';
-import {
-  MAX_ATOMIC_NOTICE_GROUP,
-  MAX_NOTICE_GROUP_SELECTION,
-  parseContent,
-  type Content,
-} from '../../../functions/notice-content.mjs';
+import { MAX_NOTICE_GROUP_SELECTION, parseContent, type Content } from '../../../functions/notice-content.mjs';
 import { type AdminUserRow } from '../../services/adminService';
 import { isAdminEmail } from '../../config/admin';
 import { NoticeEditor } from './NoticeEditor';
@@ -51,7 +46,6 @@ export function Outgoing({
   const [term, search] = useState('');
   const top = useRef<HTMLDivElement>(null);
   const recipients = users.filter((u) => !isAdminEmail(u.email));
-  const limit = content.buttons.length || content.poll ? MAX_ATOMIC_NOTICE_GROUP : MAX_NOTICE_GROUP_SELECTION;
   const available = recipients.filter((u) => selected.includes(u.uid));
   function start(d?: Draft) {
     if (busy) return;
@@ -177,18 +171,16 @@ export function Outgoing({
               <button className="link-btn" onClick={() => select([])}>
                 ניקוי בחירה ({available.length})
               </button>
-              {available.length > limit && (
-                <p>
-                  {limit === MAX_ATOMIC_NOTICE_GROUP
-                    ? 'אפשר לבחור עד 250 נמענים בקבוצה.'
-                    : 'אפשר לבחור עד 500 נמענים בקבוצה.'}
-                </p>
-              )}
+              {available.length > MAX_NOTICE_GROUP_SELECTION && <p>אפשר לבחור עד 500 נמענים בקבוצה.</p>}
             </>
           )}
           <button
             className="btn btn-primary"
-            disabled={code !== null || !text.trim() || (!all && (!available.length || available.length > limit))}
+            disabled={
+              code !== null ||
+              !text.trim() ||
+              (!all && (!available.length || available.length > MAX_NOTICE_GROUP_SELECTION))
+            }
             onClick={() => void submit(true)}
           >
             {all ? 'שליחה לכולם' : 'שליחה לנבחרים (' + available.length + ')'}

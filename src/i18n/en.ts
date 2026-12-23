@@ -50,7 +50,6 @@ export const EN: Record<string, string> = {
   "חיפוש נמענים": "Search recipients",
   "ניקוי בחירה (": "Clear selection (",
   "אפשר לבחור עד 500 נמענים בקבוצה.": "Select up to 500 recipients per group.",
-  "אפשר לבחור עד 250 נמענים בקבוצה.": "Select up to 250 recipients per group.",
   "שליחה לכולם": "Send to all",
   "שליחה לנבחרים (": "Send to selected (",
   "הודעת מערכת חדשה": "New system message",

@@ -16,16 +16,13 @@ function isRecipient(uid) {
     uid !== '.' && uid !== '..' && uid !== 'all' && !uid.includes('/');
 }
 
-function groupAudience(uid, uids, maxGroupInput, maxAtomicGroup) {
+function groupAudience(uid, uids, maxGroupInput) {
   if (uids === undefined) return null;
   if (uid !== undefined || !Array.isArray(uids) || !uids.length || uids.length > maxGroupInput ||
       !Array.from(uids).every(isRecipient)) {
     throw new HttpsError('invalid-argument', 'נדרשת רשימת נמענים תקינה');
   }
   const ids = [...new Set(uids)].sort();
-  if (ids.length > maxAtomicGroup) {
-    throw new HttpsError('invalid-argument', `אפשר לשלוח לקבוצה של עד ${maxAtomicGroup} חשבונות`);
-  }
   // Compare retry scope without storing the selected group in the operation receipt.
   return { kind: 'group', ids, key: createHash('sha256').update(JSON.stringify(ids)).digest('hex') };
 }
@@ -96,8 +93,8 @@ function broadcastScope({ getAuth, getFirestore, adminEmails = [] }) {
     const { adminUid, operationId } = request.data ?? {};
     if (adminUid !== request.auth.uid) throw new HttpsError('permission-denied', 'החשבון התחלף');
     if (!isOperationId(operationId)) throw new HttpsError('invalid-argument', 'מזהה שליחה לא תקין');
-    const { MAX_ATOMIC_NOTICE_GROUP } = await import('./notice-content.mjs');
-    const { ids, candidates, key } = await capture({ adminUid, operationId }, MAX_ATOMIC_NOTICE_GROUP);
+    const { MAX_NOTICE_GROUP_SELECTION } = await import('./notice-content.mjs');
+    const { ids, candidates, key } = await capture({ adminUid, operationId }, MAX_NOTICE_GROUP_SELECTION);
     if (!candidates.length) throw noEligibleRecipients();
     return { requested: ids.length, eligible: candidates.length, audienceKey: key };
   }
@@ -112,13 +109,13 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
   return async request => {
     const { uid, uids, broadcast, audienceKey, title = '', text, content, operationId, adminUid, file: input } = request.data;
     if (adminUid !== request.auth.uid) throw new HttpsError('permission-denied', 'החשבון התחלף');
-    const { parseContent, MAX_ATOMIC_NOTICE_GROUP, MAX_NOTICE_GROUP_SELECTION } = await import('./notice-content.mjs');
+    const { parseContent, MAX_NOTICE_GROUP_SELECTION } = await import('./notice-content.mjs');
     if (broadcast === true ? (uid !== undefined || uids !== undefined || !isAudienceKey(audienceKey)) :
       (broadcast !== undefined || audienceKey !== undefined)) {
       throw new HttpsError('invalid-argument', 'שליחה לכולם דורשת בחירה נפרדת');
     }
     const scope = broadcast === true ? { kind: 'broadcast', key: audienceKey } :
-      groupAudience(uid, uids, MAX_NOTICE_GROUP_SELECTION, MAX_ATOMIC_NOTICE_GROUP);
+      groupAudience(uid, uids, MAX_NOTICE_GROUP_SELECTION);
     if ((!scope && !isRecipient(uid)) ||
         !isOperationId(operationId) ||
         typeof title !== 'string' || title.length > 80 ||
@@ -155,12 +152,12 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
 
     if (scope) {
       // Completed retries acknowledge the original commit without re-resolving the audience.
-      const savedResult = original => multiResult(original, scope, adminUid, MAX_ATOMIC_NOTICE_GROUP);
+      const savedResult = original => multiResult(original, scope, adminUid, MAX_NOTICE_GROUP_SELECTION);
       const prior = savedResult((await receipt.get()).data());
       if (prior) return prior;
       let current;
       try {
-        current = scope.kind === 'broadcast' ? await broadcastScope.capture({ adminUid, operationId }, MAX_ATOMIC_NOTICE_GROUP) :
+        current = scope.kind === 'broadcast' ? await broadcastScope.capture({ adminUid, operationId }, MAX_NOTICE_GROUP_SELECTION) :
           { ids: scope.ids, candidates: await resolveAvailableRecipients(getAuth(), scope.ids, adminUid, protectedEmails) };
       } catch (error) {
         // A concurrent identical send may have committed while the directory was being checked.

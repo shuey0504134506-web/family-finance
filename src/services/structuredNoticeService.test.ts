@@ -70,7 +70,7 @@ it('accepts a group result only when all counts account for the same explicit au
 it('blocks empty, duplicate, and over-limit group scopes locally', async () => {
   const { uid: _uid, ...fields } = attempt;
   expect(_uid).toBe('recipient');
-  for (const uids of [[], ['duplicate', 'duplicate'], Array.from({ length: 251 }, (_, i) => `test-${i}`)]) {
+  for (const uids of [[], ['duplicate', 'duplicate'], Array.from({ length: 501 }, (_, i) => `test-${i}`)]) {
     await expect(sendStructuredNotice({ ...fields, uids })).rejects.toThrow('Invalid selected group');
   }
   expect(create).not.toHaveBeenCalled();
@@ -83,7 +83,7 @@ it('prepares a read-only audience with validated counts and no recipient data in
   expect(create).toHaveBeenCalledWith(undefined, 'adminPrepareNoticeBroadcast', { timeout: 30_000 });
   expect(call).toHaveBeenCalledWith({ adminUid: 'admin', operationId: attempt.operationId });
   for (const data of [{ ...expected, eligible: 0 }, { ...expected, eligible: 5 },
-    { ...expected, requested: 251 }, { ...expected, audienceKey: 'x' }]) {
+    { ...expected, requested: 501 }, { ...expected, audienceKey: 'x' }]) {
     call.mockResolvedValueOnce({ data });
     await expect(prepareStructuredBroadcast('admin', attempt.operationId)).rejects.toThrow('Invalid broadcast audience');
   }
@@ -112,4 +112,14 @@ it('sends an explicit broadcast with the confirmed key and validates that it can
   await expect(sendStructuredNotice(confirmed)).rejects.toThrow('Delivery unconfirmed');
   await expect(sendStructuredNotice({ ...confirmed, audienceKey: '' })).rejects.toThrow('Invalid broadcast audience');
   expect(call).toHaveBeenCalledTimes(2);
+});
+
+it('keeps main’s full 500-recipient selection without splitting a poll into separate sends', async () => {
+  const { uid, ...fields } = attempt;
+  expect(uid).toBe('recipient');
+  const uids = Array.from({length:500}, (_, i) => 'sample-' + i);
+  const data = {requested:500, sent:500, skipped:0};
+  call.mockResolvedValueOnce({data});
+  await expect(sendStructuredNotice({...fields, uids})).resolves.toEqual(data);
+  expect(call).toHaveBeenCalledTimes(1);
 });

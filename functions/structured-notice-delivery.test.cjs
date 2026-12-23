@@ -230,7 +230,7 @@ test('empty, failed and interrupted group delivery do not leave a poll, file, re
 });
 
 test('uses supported bounded directory batches and refuses oversize or ambiguous audiences before lookup', async () => {
-  const audience = Array.from({ length: 250 }, (_, i) => `test-${String(i).padStart(3, '0')}`);
+  const audience = Array.from({ length: 500 }, (_, i) => `test-${String(i).padStart(3, '0')}`);
   const groupUsers = new Map(audience.map(uid => [uid, selectable(uid)]));
   const { docs, calls, deliver } = fixture({ groupUsers });
   for (const payload of [groupRequest([]), groupRequest(['one', 'all']), groupRequest(['one', 'slash/value']),
@@ -239,10 +239,10 @@ test('uses supported bounded directory batches and refuses oversize or ambiguous
     await assert.rejects(deliver(payload), { code: 'invalid-argument' });
   }
   assert.deepEqual(calls, []);
-  assert.deepEqual(await deliver(groupRequest(audience)), { requested: 250, sent: 250, skipped: 0 });
+  assert.deepEqual(await deliver(groupRequest(audience)), { requested: 500, sent: 500, skipped: 0 });
   assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] === 'lookup-group').map(call => call[1].length),
-    [100, 100, 50]);
-  assert.equal([...docs.keys()].filter(key => key.startsWith('approvals/')).length, 251);
+    [100, 100, 100, 100, 100]);
+  assert.equal([...docs.keys()].filter(key => key.startsWith('approvals/')).length, 501);
 });
 
 test('rechecks the receipt inside the transaction if a competing request committed first', async () => {
@@ -299,7 +299,7 @@ test('broadcast uses the bounded approved directory, rechecks approval and exclu
   calls.length = 0;
   assert.deepEqual(await deliver(broadcastRequest({ file: attachment, audienceKey: plan.audienceKey })),
     { requested: 6, sent: 2, skipped: 4 });
-  assert.deepEqual(calls, [['read-approved', 251],
+  assert.deepEqual(calls, [['read-approved', 501],
     ['lookup-group', ['administrator', 'changed', 'disabled', 'good', 'test-recipient']],
     'transaction', ['recheck-approved', ['approvals/changed', 'approvals/good', 'approvals/test-recipient']],
     ['notice:all', '', '', '2 חשבונות']]);
@@ -334,12 +334,12 @@ test('broadcast retry returns original counts without another approval query or 
 });
 
 test('broadcast above capacity or empty after eligibility writes no delivery artifacts', async () => {
-  const approvals = Object.fromEntries(Array.from({ length: 251 }, (_, i) => [`test-${i}`, 'approved']));
+  const approvals = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`test-${i}`, 'approved']));
   const oversized = fixture({ approvals });
   await assert.rejects(oversized.prepare(broadcastRequest()), {
-    code: 'resource-exhausted', details: { reason: 'broadcast-capacity', max: 250 },
+    code: 'resource-exhausted', details: { reason: 'broadcast-capacity', max: 500 },
   });
-  assert.deepEqual(oversized.calls, [['read-approved', 251]]);
+  assert.deepEqual(oversized.calls, [['read-approved', 501]]);
   const unavailable = fixture();
   await assert.rejects(unavailable.prepare(broadcastRequest()), {
     code: 'failed-precondition', details: { reason: 'no-eligible-recipients' },
@@ -411,4 +411,21 @@ test('an account newly enabled in Auth cannot widen a previously confirmed broad
     code: 'failed-precondition', details: { reason: 'broadcast-scope-changed' },
   });
   assert.deepEqual([...docs.keys()], [dst, 'approvals/other']);
+});
+
+test('a full installed-client audience shares one receipt, one file and one poll after a retry', async () => {
+  const ids = Array.from({ length: 500 }, (_, i) => 'recipient-' + i);
+  const groupUsers = new Map(ids.map(uid => [uid, selectable(uid)]));
+  const { docs, deliver } = fixture({ groupUsers });
+  const message = groupRequest(ids, { file: attachment });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await deliver(message), { requested: 500, sent: 500, skipped: 0 });
+  }
+  assert.ok(docs.has(receipt) && docs.has(poll) && docs.has(file));
+  for (const uid of ids) {
+    const record = docs.get('approvals/' + uid);
+    assert.equal(record.noticeHistory.length, 1);
+    assert.equal(record.notice.id, id);
+    assert.equal(record.notice.file.id, id);
+  }
 });
