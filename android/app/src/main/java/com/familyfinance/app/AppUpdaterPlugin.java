@@ -2,9 +2,6 @@ package com.familyfinance.app;
 
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -23,8 +20,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Arrays;
-import java.util.HashSet;
 
 /**
  * עדכון האפליקציה מתוך האפליקציה, בלי דפדפן: מורידה את ה-APK החדש מעמוד ה-Releases של המאגר
@@ -75,7 +70,7 @@ public class AppUpdaterPlugin extends Plugin {
                     call.reject("incomplete");
                     return;
                 }
-                if (!isTrustedUpdate(part)) {
+                if (!UpdateTrust.isTrustedUpdate(getContext(), part)) {
                     //noinspection ResultOfMethodCallIgnored
                     part.delete();
                     call.reject("invalid-update");
@@ -127,7 +122,7 @@ public class AppUpdaterPlugin extends Plugin {
             call.reject("no-file");
             return;
         }
-        if (!isTrustedUpdate(file)) {
+        if (!UpdateTrust.isTrustedUpdate(ctx, file)) {
             call.reject("invalid-update");
             return;
         }
@@ -148,30 +143,5 @@ public class AppUpdaterPlugin extends Plugin {
         ctx.startActivity(intent);
         result.put("needsPermission", false);
         call.resolve(result);
-    }
-
-    @SuppressWarnings("deprecation")
-    private boolean isTrustedUpdate(File file) {
-        Context ctx = getContext();
-        PackageManager manager = ctx.getPackageManager();
-        boolean modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P;
-        int flags = modern ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-        try {
-            PackageInfo candidate = manager.getPackageArchiveInfo(file.getAbsolutePath(), flags);
-            if (candidate == null || !ctx.getPackageName().equals(candidate.packageName)) return false;
-
-            PackageInfo installed = manager.getPackageInfo(ctx.getPackageName(), flags);
-            long candidateVersion = modern ? candidate.getLongVersionCode() : candidate.versionCode;
-            long installedVersion = modern ? installed.getLongVersionCode() : installed.versionCode;
-            if (candidateVersion <= installedVersion) return false;
-            if (modern && (candidate.signingInfo == null || installed.signingInfo == null)) return false;
-
-            Signature[] candidateSigners = modern ? candidate.signingInfo.getApkContentsSigners() : candidate.signatures;
-            Signature[] installedSigners = modern ? installed.signingInfo.getApkContentsSigners() : installed.signatures;
-            return candidateSigners != null && candidateSigners.length > 0 && installedSigners != null
-                && new HashSet<>(Arrays.asList(candidateSigners)).equals(new HashSet<>(Arrays.asList(installedSigners)));
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-            return false;
-        }
     }
 }
