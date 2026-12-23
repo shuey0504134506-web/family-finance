@@ -18,6 +18,7 @@ const fields={
   task:['title'],
   shopping:['title'],
 };
+const categoryPageSize=7;
 const keys=['אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע'];
 
 function amount(agorot){
@@ -39,15 +40,22 @@ function play(s,phase,labels,prefix=''){
 function options(s,prefix=''){
   // A single read keeps DTMF active throughout playback and avoids a
   // timeout and HTTP round trip between consecutive menu choices.
-  const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
+  const parts=s.labels.flatMap((label,index)=>label?[label+' הקישו '+keys[index]]:[]);
   if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
   if(s.phase==='guidedList')return read(prefix+'.t-'+parts.join(' '),nextKey(s));
+  // Group the short navigation choices into one audio segment, even
+  // on a full middle page with both directions and account switching.
+  if(s.phase==='guidedCategory'){
+    const count=Math.min(categoryPageSize,s.categoryChoices.length-s.categoryPage*categoryPageSize);
+    if(parts.length>count+1)parts.push(parts.splice(count).join(' '));
+  }
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
 }
 
 function selectSpace(s,page=0,prefix=''){
   delete s.list;
+  delete s.recent;
   delete s.draft;
   delete s.categoryChoices;
   delete s.business;
@@ -75,7 +83,9 @@ function main(s,prefix=''){
 }
 
 function post(s,prefix){
-  return play(s,'guidedPost',['לסיום','להוספת פעולה','לתפריט הראשי'],prefix);
+  const labels=['לסיום','להוספת פעולה','לתפריט הראשי'];
+  if(s.recent)labels.push('להמשך חיפוש תנועות קודמות');
+  return play(s,'guidedPost',labels,prefix);
 }
 
 const actionMenu=s=>play(s,'guidedAction',actions.map(label=>'ל'+label));
@@ -131,13 +141,38 @@ async function categoryPrompt(t,db,s,dry){
   if(!s.categoryChoices.length)return post(s,'אין קטגוריות פעילות יש להוסיף קטגוריה באפליקציה הפעולה לא נשמרה');
   return categoryPage(s,0);
 }
-function categoryPage(s,page){
+function categoryPage(s,page,notice=''){
   s.categoryPage=page;
-  const start=page*7;
-  const labels=s.categoryChoices.slice(start,start+7).map(c=>'ל'+c.name);
-  if(start+7<s.categoryChoices.length)labels.push('לקטגוריות נוספות');
-  if(page)labels.push('לעמוד הקודם');
-  return play(s,'guidedCategory',labels,'בחרו קטגוריה');
+  const start=page*categoryPageSize;
+  const labels=s.categoryChoices.slice(start,start+categoryPageSize).map(c=>'ל'+c.name);
+  // Keep 8 and 9 fixed, including on a short final page. Firestore arrays
+  // use explicit nulls so the spoken key and accepted key stay identical.
+  if(start+categoryPageSize<s.categoryChoices.length)labels.push('לקטגוריות נוספות');
+  if(page){
+    while(labels.length<8)labels.push(null);
+    labels.push('לעמוד הקודם');
+  }
+  const title=s.categoryChoices.length>categoryPageSize?'עמוד '+(page+1)+' בחרו קטגוריה':'בחרו קטגוריה';
+  return play(s,'guidedCategory',labels,notice+title);
+}
+
+function chooseCategory(s,input,random){
+  const page=s.categoryPage;
+  const start=page*categoryPageSize;
+  // Honor the actual previous-page key on calls opened before deployment.
+  if(page>0&&typeof input==='string'&&/^[1-9]$/.test(input)&&
+    (input==='9'||(start+Number(input)>s.categoryChoices.length&&s.labels[Number(input)-1]==='לעמוד הקודם')))
+    return categoryPage(s,page-1);
+  if(input==='8'){
+    if(start+categoryPageSize<s.categoryChoices.length)return categoryPage(s,page+1);
+    return categoryPage(s,page,'אין קטגוריות נוספות ');
+  }
+  const selected=typeof input==='string'&&/^[1-7]$/.test(input)&&s.categoryChoices[start+Number(input)-1];
+  if(!selected)return categoryPage(s,page,'בחירה לא תקינה ');
+  s.draft.categoryId=selected.id;
+  s.draft.categoryLabel=selected.name;
+  delete s.categoryChoices;
+  return advance(s,random);
 }
 
 function advance(s,random){
@@ -171,6 +206,7 @@ function guidedStep(s,b,random,date){
     return advance(s,random);
   }
   if(input==='0'&&s.businesses?.length)return selectSpace(s);
+  if(s.phase==='guidedCategory')return chooseCategory(s,input,random);
   if(input==='4'&&['guidedItem','guidedPaused','guidedScan','guidedList'].includes(s.phase))
     return main(s,'התפריט הראשי');
   if(s.phase==='guidedPaused'){
@@ -225,6 +261,8 @@ function guidedStep(s,b,random,date){
       s.list={shopping:s.list.shopping,cursor:''};
       return {list:true};
     case 'guidedPost':
+      if(choice===3&&s.recent)return {account:s.recent.option};
+      delete s.recent;
       if(choice===0)return close(s,'תודה ולהתראות');
       return choice===1?actionMenu(s):main(s,'התפריט הראשי');
     case 'guidedAction':
@@ -236,15 +274,6 @@ function guidedStep(s,b,random,date){
     case 'guidedDirection':
       s.draft.direction=choice===0?'owe':'owed';
       return advance(s,random);
-    case 'guidedCategory':{
-      const start=s.categoryPage*7;
-      const selected=s.categoryChoices.slice(start,start+7)[choice];
-      if(!selected)return categoryPage(s,s.categoryPage+(choice===7&&start+7<s.categoryChoices.length?1:-1));
-      s.draft.categoryId=selected.id;
-      s.draft.categoryLabel=selected.name;
-      delete s.categoryChoices;
-      return advance(s,random);
-    }
     case 'guidedPayment':
       s.draft.payment=paymentKeys(s.draft.kind)[choice];
       return advance(s,random);
@@ -348,20 +377,30 @@ async function monthly(t,rows,date,include){
   },0);
 }
 
-async function recent(t,rows,type,id){
-  const query=rows.where('type','==',type).orderBy('date','desc');
+async function recent(t,rows,option,s){
+  // Use the existing descending date index. The document ID breaks ties
+  // across page boundaries, including when many rows share a date.
+  const query=rows.orderBy('date','desc').orderBy(FieldPath.documentId(),'desc');
+  const type=option===2?'expense':'income';
+  const id=s.business?.id;
   const results=[];
-  const size=id?40:3;
-  let cursor;
-  do{
-    const page=await t.get((cursor?query.startAfter(cursor):query).limit(size));
+  let cursor=s.recent;
+  const remaining=cursor?.remaining??3;
+  delete s.recent;
+  // Bound each callback even when a requested type or business is rare.
+  for(const limit of [12,36,96]){
+    const page=await t.get((cursor?query.startAfter(cursor.date,cursor.id):query).limit(limit));
     for(const doc of page.docs){
       const row=doc.data();
-      if((!id||belongs(row,id))&&Number.isSafeInteger(row.amountAgorot))results.push(row);
-      if(results.length===3)return results;
+      if(row.type!==type||(id&&!belongs(row,id))||!Number.isSafeInteger(row.amountAgorot))continue;
+      results.push(row);
+      if(results.length===remaining)return results;
     }
-    cursor=page.docs.length===size&&id?page.docs.at(-1):null;
-  }while(cursor);
+    if(page.docs.length<limit)return results;
+    const last=page.docs.at(-1);
+    cursor={date:last.data().date,id:last.id};
+  }
+  s.recent={...cursor,option,remaining:remaining-results.length};
   return results;
 }
 
@@ -379,10 +418,12 @@ async function accountMessage(t,db,uid,option,date,s={}){
     }
     return 'יתרת התנועות '+label+' בחודש הנוכחי '+(balance<0?'מינוס ':balance>0?'פלוס ':'')+amount(balance);
   }
-  const type=option===2?'expense':'income';
+  const continuing=!!s.recent;
   const label=option===2?'הוצאות':'הכנסות';
-  const entries=(await recent(t,rows,type,id)).map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
-  return entries.length?label+' אחרונות.t-'+entries.join('.t-'):'אין '+label+' להצגה';
+  const entries=(await recent(t,rows,option,s)).map(row=>[String(row.date||'').split('-').reverse().map(safe).join(' '),amount(row.amountAgorot)].join(' '));
+  if(entries.length)return label+' אחרונות.t-'+entries.join('.t-');
+  if(s.recent)return 'לא נמצאו '+label+' בחלק הזה של הרשימה';
+  return 'אין '+label+(continuing?' נוספות':'')+' להצגה';
 }
 
 module.exports={categoryPrompt,begin,main,post,combinedPost,guidedStep,accountMessage,listPrompt};
