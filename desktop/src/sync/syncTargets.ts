@@ -52,9 +52,9 @@ export function targetsFor(uid: string): Target[] {
   ];
   return [
     { kind: 'doc', path: `users/${uid}` },
-    { kind: 'doc', path: `approvals/${uid}` },
     { kind: 'doc', path: `users/${uid}/appearance/photo` },
     { kind: 'doc', path: `users/${uid}/appearance/background` },
+    { kind: 'doc', path: `approvals/${uid}` },
     { kind: 'doc', path: `aiAccess/${uid}` },
     ...sub.map((name) => ({ kind: 'collection' as const, path: `users/${uid}/${name}` })),
     { kind: 'collection', path: 'messages', where: { field: 'uid', value: uid } },
