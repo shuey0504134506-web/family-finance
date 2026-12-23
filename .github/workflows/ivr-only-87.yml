@@ -1,0 +1,84 @@
+name: Deploy verified phoneExpense for PR 87
+on:
+  push:
+    branches: ['deploy/ivr-only-5484befcdc']
+    paths: ['.github/workflows/ivr-only-87.yml']
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5484befcdc86dd6b4a3cd80b667d818c2b34b8ac
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check release commit, scan digest and menu tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 5484befcdc86dd6b4a3cd80b667d818c2b34b8ac
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$RUNNER_TEMP/ivr.tgz" functions
+          echo "b630176ff6552d3708344843c2132e542d1e351be3c3098e698cc846899e6508  $RUNNER_TEMP/ivr.tgz" | sha256sum -c -
+          git ls-files -z functions | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/manifest"
+          echo "e681ec5f60c18a78852c9952dd7497547ded264b21721d5b8135b9e41c3efa88  $RUNNER_TEMP/manifest" | sha256sum -c -
+          node --check functions/index.js
+          node --check functions/phone/guided.js
+          node --test pilot/*.test.cjs
+          npm ci --prefix functions --omit=dev --ignore-scripts
+          sha256sum --quiet -c "$RUNNER_TEMP/manifest"
+      - name: כתיבת מפתח השירות לקובץ זמני
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$KEY" ]; then echo "חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; fi
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/sa.json"
+
+      - name: פריסה
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eo pipefail
+          report="$RUNNER_TEMP/deploy.log"
+          if ! npx --yes firebase-tools@14 deploy --only functions:phoneExpense --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$report"; then
+            test "$(grep -c 'Successful update operation' "$report")" -eq 1 && grep -Fq "Functions successfully deployed but could not set up cleanup policy" "$report" || exit 1
+            echo "::warning::Function updated. Artifact cleanup policy remains unset."
+          fi
+          curl -fsS --max-time 35 -o "$RUNNER_TEMP/health" -w 'Timing %{http_code} total=%{time_total}\n' -d '' "https://europe-west1-$PROJECT_ID.cloudfunctions.net/phoneExpense"
+          grep -q 'go_to_folder=hangup' "$RUNNER_TEMP/health"
+          echo 'Rejected unauthenticated callback'
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$GOOGLE_APPLICATION_CREDENTIALS"
+          python3 - <<'PY'
+          import urllib.request,urllib.parse,urllib.error,os,subprocess,json,io,zipfile,hashlib
+          token=subprocess.check_output(['gcloud','auth','print-access-token'],text=True).strip()
+          def get(url):
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token})
+              with urllib.request.urlopen(req,timeout=35) as resp:return resp.read()
+          root='https://cloudfunctions.googleapis.com/v2/projects/'+os.environ['PROJECT_ID']+'/locations/europe-west1/functions/phoneExpense'
+          meta=json.loads(get(root))
+          assert meta['state']=='ACTIVE'
+          print('Active revision',meta['serviceConfig']['revision'],'updated',meta['updateTime'])
+          src=meta['buildConfig'].get('sourceProvenance',{}).get('resolvedStorageSource') or meta['buildConfig']['source']['storageSource']
+          path='https://storage.googleapis.com/storage/v1/b/'+src['bucket']+'/o/'+urllib.parse.quote(src['object'],safe='')+'?alt=media'
+          if src.get('generation'):path+='&generation='+str(src['generation'])
+          try:
+              archive=zipfile.ZipFile(io.BytesIO(get(path)))
+          except urllib.error.HTTPError as exc:
+              if exc.code not in [403,404]:raise
+              print('::warning::Source archive read unavailable, HTTP',exc.code)
+          else:
+              for name in ['phone/guided.js','phone/bridge.js','index.js','package-lock.json']:
+                  assert archive.read(name)==open('functions/'+name,'rb').read(),name
+                  print('Verified deployed',name,hashlib.sha256(archive.read(name)).hexdigest())
+          PY
+      - name: מחיקת המפתח הזמני
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
+
