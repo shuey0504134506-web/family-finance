@@ -1,4 +1,5 @@
 'use strict';
+const { linesOf } = require('./lines');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 const { randomBytes, createHmac } = require('node:crypto');
@@ -25,32 +26,44 @@ async function access(t, db, uid, ai = true) {
   // Revalidate the account and grants on each transaction attempt.
   const refs = [db.doc('approvals/' + uid)];
   if (ai) refs.push(db.doc('aiAccess/' + uid));
-  const [[approval,permission]]=await Promise.all([t.getAll(...refs),requirePhoneIdentity(getAuth(),uid)]);
-  const a=approval.data();
+  const [[approval, permission]] = await Promise.all([t.getAll(...refs), requirePhoneIdentity(getAuth(), uid)]);
+  const a = approval.data();
   if (
     !a ||
-    (a.status !== 'approved' &&
-      !(a.status === 'pending' && (await get('config/approval'))?.required !== true)) ||
+    (a.status !== 'approved' && !(a.status === 'pending' && (await get('config/approval'))?.required !== true)) ||
     (a.payment && !(a.payment.dueAt > Date.now()))
   )
     fail();
   // Older clients can remove Auth without removing approvals.
   if (!ai) return;
   const grant = permission.data();
-  if (grant?.actionsEnabled !== true) fail();
-  if (grant.personal === true) {
-    if (!grant.providers?.includes('groq')) fail();
-  } else {
-    // Session-only deployments cannot store a key. Honor BOTH existing
-    // permissions and the original revocation epoch, only for guided IVR.
-    if (
-      vaultEnabled ||
-      (await get('phoneConfig/paired'))?.guided === false ||
-      (await get('aiConfig/main'))?.actionsEnabled !== true
+  if (grant?.actionsEnabled === true) {
+    if (grant.personal === true) {
+      if (grant.providers?.includes('groq')) return grant.actionsAt || 0;
+    } else if (
+      !vaultEnabled &&
+      (await get('phoneConfig/paired'))?.guided !== false &&
+      (await get('aiConfig/main'))?.actionsEnabled === true
     )
-      fail();
+      return grant.actionsAt || 0;
   }
-  return grant.actionsAt || 0;
+  if (ai === 'optional') return null;
+  fail();
+}
+
+// New guided pairings use a phone-specific generation. Existing numeric
+// generations must pass their original revocation check before migration.
+const independent = (owner) =>
+  (typeof owner?.epoch === 'string' && owner.epoch.startsWith('phone:')) ||
+  linesOf(owner).some((line) => line.independent === true);
+const speechEpoch = (link) => (Object.hasOwn(link, 'speechEpoch') ? link.speechEpoch : link.epoch);
+async function validatePair(t, db, uid, owner, epoch, guidedMode) {
+  if (!owner || owner.epoch !== epoch) return false;
+  if (guidedMode && independent(owner)) {
+    await access(t, db, uid, false);
+    return true;
+  }
+  return epoch === (await access(t, db, uid));
 }
 async function category(t, db, uid, id, businessId) {
   if (typeof id !== 'string' || !id || id.length > 120 || id.includes('/')) fail();
@@ -60,4 +73,16 @@ async function category(t, db, uid, id, businessId) {
     : null;
 }
 
-module.exports = { config, access, category, digits, random, today, catOK, allowsBusinesses };
+module.exports = {
+  independent,
+  speechEpoch,
+  validatePair,
+  config,
+  access,
+  category,
+  digits,
+  random,
+  today,
+  catOK,
+  allowsBusinesses,
+};

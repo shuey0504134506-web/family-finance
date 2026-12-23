@@ -5,7 +5,7 @@ const { linesOf, linkedState, display } = require('./lines');
 const { build, notice } = require('./actions');
 const { fail, payments } = require('./core');
 const { businesses } = require('./spaces');
-const { config, access, category, random, allowsBusinesses } = require('./session');
+const { independent, config, access, category, random, allowsBusinesses } = require('./session');
 const { download } = require('./recording');
 const vaultEnabled = require('../ai/vault-mode');
 
@@ -26,7 +26,7 @@ module.exports = function installTicket(opts) {
       )
         fail();
       const file = await db.runTransaction(async (t) => {
-        await access(t, db, uid);
+        await access(t, db, uid, c.guided === false);
         const draft = (await t.get(db.doc('users/' + uid + '/notificationEvents/' + id))).data()?.phoneDraft;
         const name = draft?.recordings?.[field];
         if (typeof name !== 'string' || !/^[a-f0-9]{32}$/.test(name)) fail();
@@ -56,9 +56,7 @@ module.exports = function installTicket(opts) {
       if (b.cancel === true) {
         // Old clients can only see the primary number. Never remove hidden siblings.
         const target =
-          b.lineId === undefined
-            ? stored[0]
-            : stored.find((line) => display(line, uid, hash).id === b.lineId);
+          b.lineId === undefined ? stored[0] : stored.find((line) => display(line, uid, hash).id === b.lineId);
         if (b.lineId !== undefined && !target) fail();
         if (target && ownedLinks.has(target.number)) t.delete(db.doc('phoneLinks/' + target.number));
         if (ownsPending) t.delete(pendingRef);
@@ -81,7 +79,7 @@ module.exports = function installTicket(opts) {
         return { cancelled: true };
       }
       if (b.resolve) {
-        await access(t, db, uid);
+        await access(t, db, uid, c.guided === false);
         if (!/^tel_[a-f0-9]{32}$/.test(b.resolve) || c.live !== true) fail();
         const base = 'users/' + uid + '/',
           ref = db.doc(base + 'notificationEvents/' + b.resolve);
@@ -100,7 +98,11 @@ module.exports = function installTicket(opts) {
         } else t.delete(ref);
         return { resolved: true };
       }
-      const epoch = await access(t, db, uid);
+      const guidedMode = c.guided !== false;
+      const speech = await access(t, db, uid, guidedMode ? 'optional' : true);
+      const valid = old && ((guidedMode && independent(old)) || (speech !== null && old.epoch === speech));
+      const epoch = valid ? old.epoch : guidedMode ? 'phone:' + random() : speech;
+      const transcription = vaultEnabled && speech !== null;
       if (b.businessAccess !== undefined) {
         if (typeof b.businessAccess !== 'boolean' || old?.epoch !== epoch || c.guided === false) fail();
         const line = stored.find((item) => display(item, uid, hash).id === b.lineId);
@@ -138,8 +140,7 @@ module.exports = function installTicket(opts) {
       }
       if (b.defaults) {
         for (const type of ['expense', 'income']) {
-          if (!Object.hasOwn(b.defaults, type) || (b.seed === true && Object.hasOwn(defaults, type)))
-            continue;
+          if (!Object.hasOwn(b.defaults, type) || (b.seed === true && Object.hasOwn(defaults, type))) continue;
           const value = b.defaults[type];
           if (value === '') {
             delete defaults[type];
@@ -153,8 +154,7 @@ module.exports = function installTicket(opts) {
             fail();
           defaults[type] = value;
         }
-        if (!direct && ((old?.linked && old.epoch === epoch) || old?.pending))
-          t.set(owner, { ...old, defaults });
+        if (!direct && ((old?.linked && old.epoch === epoch) || old?.pending)) t.set(owner, { ...old, defaults });
       }
       const lines = old?.epoch === epoch ? stored : [];
       const waiting = ownsPending && old.epoch === epoch && old.until > Date.now();
@@ -167,7 +167,7 @@ module.exports = function installTicket(opts) {
         did: c.did,
         lines: lines.map((line) => ({ ...display(line, uid, hash), businessAccess: allowsBusinesses(line) })),
         guided: c.guided !== false,
-        transcription: vaultEnabled,
+        transcription,
         dry: c.live !== true,
         pending: waiting,
         until: old?.until || 0,
@@ -176,15 +176,21 @@ module.exports = function installTicket(opts) {
       if (b.consent !== true) fail();
       if (lines.length && b.additional !== true) return info;
       if (old?.epoch !== epoch)
-        for (const line of stored)
-          if (ownedLinks.has(line.number)) t.delete(db.doc('phoneLinks/' + line.number));
+        for (const line of stored) if (ownedLinks.has(line.number)) t.delete(db.doc('phoneLinks/' + line.number));
       if (old?.issued > Date.now() - 10000) throw new HttpsError('resource-exhausted', 'Please wait');
       const until = Date.now() + 300000;
       if (direct) {
         const directId = random(),
           directLast = b.addNumber.slice(-4);
         if (ownsPending && old.pending !== slot) t.delete(pendingRef);
-        t.set(db.doc('phoneCodes/' + slot), { uid, epoch, directId, until, expiresAt: new Date(until) });
+        t.set(db.doc('phoneCodes/' + slot), {
+          uid,
+          epoch,
+          speechEpoch: transcription ? speech : null,
+          directId,
+          until,
+          expiresAt: new Date(until),
+        });
         t.set(owner, {
           ...linkedState(lines, epoch, defaults),
           pending: slot,
@@ -198,7 +204,13 @@ module.exports = function installTicket(opts) {
       const pin = String(randomInt(1000000000, 10000000000));
       const pending = hash('code:' + pin);
       if (ownsPending) t.delete(pendingRef);
-      t.create(db.doc('phoneCodes/' + pending), { uid, epoch, until, expiresAt: new Date(until) });
+      t.create(db.doc('phoneCodes/' + pending), {
+        uid,
+        epoch,
+        speechEpoch: transcription ? speech : null,
+        until,
+        expiresAt: new Date(until),
+      });
       t.set(owner, { ...linkedState(lines, epoch, defaults), pending, until, issued: Date.now() });
       return { ...info, directLast: '', pending: true, pin, until, dry: c.live !== true };
     });

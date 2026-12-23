@@ -8,15 +8,31 @@ const { fail, step, end, read } = require('./core');
 const { businesses } = require('./spaces');
 const { processJob } = require('./automatic');
 const { checkBusinessSession } = require('./authorization');
-const { config, access, category, digits, random, today, catOK, allowsBusinesses } = require('./session');
+const {
+  independent,
+  validatePair,
+  speechEpoch,
+  config,
+  access,
+  category,
+  digits,
+  random,
+  today,
+  catOK,
+  allowsBusinesses,
+} = require('./session');
 const { download } = require('./recording');
 const vaultEnabled = require('../ai/vault-mode');
 const guided = require('./guided');
 
 module.exports = function installIncoming(opts, { secrets, transcribe, draftActions }) {
   const phoneExpense = onRequest({ ...opts, secrets }, async (req, res) => {
-    const started=performance.now();
-    let stage='config',configMs=0,authMs=0,attempts=0;
+    const started = performance.now();
+    let stage = 'config',
+      configMs = 0,
+      authMs = 0,
+      listMs = 0,
+      attempts = 0;
     res.set('Cache-Control', 'no-store').type('text/plain');
     try {
       const b = req.body;
@@ -33,24 +49,28 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         fail();
       const { db, c, hash } = await config();
       if (!timingSafeEqual(Buffer.from(b.secret), Buffer.from(c.hook)) || c.did !== b.ApiDID) fail();
-      configMs=Math.round(performance.now()-started);
-      stage='session';
+      configMs = Math.round(performance.now() - started);
+      stage = 'session';
       const number = hash('number:' + b.ApiPhone),
         call = hash('call:' + c.did + ':' + b.ApiCallId);
       const linkRef = db.doc('phoneLinks/' + number),
         ref = db.doc('phoneCalls/' + call);
       const dry = c.live !== true;
-      async function verify(t, s,link) {
+      async function verify(t, s, link) {
         if (!s || s.phone !== number || s.call !== call || s.until <= Date.now() || s.dry !== dry) fail();
-        if (link?.uid !== s.uid || link.version !== s.version || link.epoch !== (await access(t, db, s.uid)))
-          fail();
+        if (link?.uid !== s.uid || link.version !== s.version || link.epoch !== s.epoch) fail();
+        if (s.phase.startsWith('guided') && s.phoneOnly === true) {
+          if (c.guided === false) fail();
+          await access(t, db, s.uid, false);
+        } else if (link.epoch !== (await access(t, db, s.uid))) fail();
         checkBusinessSession(link, s);
         return true;
       }
       const outcome = await db.runTransaction(async (t) => {
         attempts++;
-        const [sessionDoc,linkDoc]=await t.getAll(ref,linkRef);
-        const now = Date.now(),s=sessionDoc.data();
+        const [sessionDoc, linkDoc] = await t.getAll(ref, linkRef);
+        const now = Date.now(),
+          s = sessionDoc.data();
         if (!s) {
           let link = linkDoc.data();
           let available = [];
@@ -93,26 +113,30 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
             if (
               old?.pending !== key ||
               old.directId !== code.directId ||
-              code.epoch !== (await access(t, db, code.uid))
+              !(await validatePair(t, db, code.uid, old, code.epoch, c.guided !== false))
             )
               fail();
             link = { uid: code.uid, epoch: code.epoch, version: random() };
+            if (c.guided !== false) link.speechEpoch = speechEpoch(code);
             const lines = linesOf(old);
-            lines.push(seal(b.ApiPhone, number, code.uid, hash));
+            lines.push({ ...seal(b.ApiPhone, number, code.uid, hash), independent: c.guided !== false });
             t.set(owner, linkedState(lines, code.epoch, old.defaults || {}));
             t.create(linkRef, link);
             t.delete(codeRef);
             t.delete(guard);
           } else {
-            if (link.epoch !== (await access(t, db, link.uid))) return end('יש לשייך מחדש באפליקציה');
             const owner = db.doc('phoneOwners/' + hash('uid:' + link.uid));
             const old = (await t.get(owner)).data(),
               lines = linesOf(old);
             const index = lines.findIndex((line) => line.number === number);
             if (index < 0 || old.epoch !== link.epoch) fail();
+            if (!(await validatePair(t, db, link.uid, old, link.epoch, c.guided !== false)))
+              return end('יש לשייך מחדש באפליקציה');
             if (c.guided !== false && allowsBusinesses(link)) available = await businesses(t, db, link.uid);
-            if (!lines[index].sealed) {
-              lines[index] = { ...lines[index], ...seal(b.ApiPhone, number, link.uid, hash) };
+            if (!lines[index].sealed || (c.guided !== false && !independent(old))) {
+              if (!lines[index].sealed)
+                lines[index] = { ...lines[index], ...seal(b.ApiPhone, number, link.uid, hash) };
+              if (c.guided !== false) for (const line of lines) line.independent = true;
               t.set(owner, { ...old, lines });
             }
           }
@@ -127,6 +151,8 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
             expiresAt: new Date(now + 300000),
           };
           if (c.guided !== false) {
+            session.phoneOnly = true;
+            session.manualOnly = !vaultEnabled || speechEpoch(link) === null;
             session.sequence = 0;
             session.prompt = guided.begin(session, available);
           }
@@ -141,23 +167,32 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
           );
         }
         if (s.phase === 'closed') return end('השיחה הסתיימה');
-        const beforeCheck=performance.now();
-        await verify(t,s,linkDoc.data());
-        authMs=Math.round(performance.now()-beforeCheck);
-        stage=s.phase.startsWith('guided')?'menu':'classic';
+        const beforeCheck = performance.now();
+        await verify(t, s, linkDoc.data());
+        authMs = Math.round(performance.now() - beforeCheck);
+        stage = s.phase.startsWith('guided') ? 'menu' : 'classic';
         if (s.phase.startsWith('guided')) {
           const replay = !Object.hasOwn(b, s.key);
+          // Only consult speech permissions when entering recorded entry.
+          if (!replay && s.phase === 'guidedMain' && b[s.key] === '1') {
+            const expected = speechEpoch(linkDoc.data());
+            const grant = expected === null ? null : (await t.get(db.doc('aiAccess/' + s.uid))).data();
+            s.manualOnly =
+              !vaultEnabled ||
+              grant?.actionsEnabled !== true ||
+              grant.personal !== true ||
+              !grant.providers?.includes('groq') ||
+              (grant.actionsAt || 0) !== expected;
+          }
           let job;
           let prompt = replay ? s.prompt : guided.guidedStep(s, b, random, today());
-          if (s.businesses) {
+          if (s.businesses?.length) {
             const current = await businesses(t, db, s.uid);
             if (
               current.length !== s.businesses.length ||
               current.some((item, i) => {
                 const previous = s.businesses[i];
-                return (
-                  item.id !== previous.id || item.name !== previous.name || item.include !== previous.include
-                );
+                return item.id !== previous.id || item.name !== previous.name || item.include !== previous.include;
               })
             ) {
               t.set(ref, { phase: 'closed', expiresAt: new Date(now + 86400000) });
@@ -167,7 +202,15 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
           if (replay) return prompt;
           if (prompt.categories) prompt = await guided.categoryPrompt(t, db, s, dry);
           else if (prompt.save) {
-            if (!dry) {
+            if (!dry && s.manualOnly) {
+              t.create(db.doc('users/' + s.uid + '/notificationEvents/' + s.id), {
+                title: 'פעולה מהטלפון ממתינה להשלמה',
+                body: s.draft.text,
+                date: now,
+                popup: true,
+                phoneDraft: s.draft,
+              });
+            } else if (!dry) {
               job = {
                 uid: s.uid,
                 id: s.id,
@@ -188,14 +231,21 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
             delete s.draft;
             prompt = guided.post(
               s,
-              dry ? 'ניסוי ללא שמירה' : 'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה',
+              dry
+                ? 'ניסוי ללא שמירה'
+                : s.manualOnly
+                  ? 'הטיוטה נשלחה להשלמה באפליקציה'
+                  : 'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה',
             );
           } else if (prompt.list) {
-            stage=s.list.shopping?'shopping':'tasks';
+            const listStart = performance.now();
+            stage = s.list.shopping ? 'shopping' : 'tasks';
             prompt = dry
               ? guided.post(s, 'השמעת רשימות אינה זמינה במצב בדיקה')
-              : await guided.listPrompt(t, db, s,prompt.mark===true,now);
+              : await guided.listPrompt(t, db, s, prompt.mark === true, now);
+            listMs = Math.round(performance.now() - listStart);
           } else if (prompt.account) {
+            stage = 'account';
             const message = dry
               ? 'בירור יתרה ותנועות אינו זמין במצב בדיקה'
               : await guided.accountMessage(t, db, s.uid, prompt.account, today(), s);
@@ -252,7 +302,7 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         return next;
       });
       if (outcome.job) {
-        stage='saving';
+        stage = 'saving';
         // Keep the request alive until processing ends, even if the caller hangs up.
         // Only the transaction which created the draft can reach this branch.
         try {
@@ -263,12 +313,12 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         return res.send(outcome.prompt);
       }
       if (!outcome.file) return res.send(outcome);
-      stage='speech';
+      stage = 'speech';
       const check = async (t) => {
-        const [sessionDoc,linkDoc]=await t.getAll(ref,linkRef);
-        const s=sessionDoc.data();
+        const [sessionDoc, linkDoc] = await t.getAll(ref, linkRef);
+        const s = sessionDoc.data();
         if (s?.phase !== 'working' || s.file !== outcome.file) fail();
-        await verify(t,s,linkDoc.data());
+        await verify(t, s, linkDoc.data());
         return { s };
       };
       const audio = await download(outcome.file, c.token);
@@ -302,8 +352,11 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
     } catch {
       return res.send(end('לא ניתן לאשר את הפעולה בדקו באפליקציה לפני ניסיון נוסף'));
     } finally {
-      const totalMs=Math.round(performance.now()-started);
-      if(totalMs>=1500)console.info(JSON.stringify({event:'slowPhoneRequest',stage,totalMs,configMs,authMs,attempts}));
+      const totalMs = Math.round(performance.now() - started);
+      if (totalMs >= 1500)
+        console.info(
+          JSON.stringify({ event: 'slowPhoneRequest', stage, totalMs, configMs, authMs, listMs, attempts }),
+        );
     }
   });
   async function finishApproved(db, c, job) {
@@ -315,7 +368,8 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         const link = (await t.get(db.doc('phoneLinks/' + job.phone))).data();
         if (link?.uid !== job.uid || link.version !== job.version || link.epoch !== job.epoch) return false;
         try {
-          if ((await access(t, db, job.uid)) !== job.epoch) return false;
+          const consent = speechEpoch(link);
+          if (!vaultEnabled || consent === null || (await access(t, db, job.uid)) !== consent) return false;
           return (
             !job.draft.businessId ||
             (allowsBusinesses(link) &&
