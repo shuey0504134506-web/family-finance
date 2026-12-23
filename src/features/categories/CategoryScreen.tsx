@@ -1,4 +1,5 @@
-import { TrashIcon } from '../../components/icons';
+import { useCategoryAutoScroll } from './useCategoryAutoScroll';
+import { PencilIcon, TrashIcon } from '../../components/icons';
 import { updateCategory } from '../../services/categoryService';
 import { setDebtHidden } from '../../services/debtCategoriesService';
 import type { Space } from '../../domain/spaces';
@@ -89,6 +90,7 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
     }
   }
   const drag = useRef<Item>();
+  const { point, listRef } = useCategoryAutoScroll(!!ghost, drag, highlight);
   const cats = useCategories(user.uid, space);
   const debts = useDebts(user.uid);
   const prefs = useHiddenDebtCategories(user.uid, space.key);
@@ -181,8 +183,8 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
             <strong>שינוי שם</strong> מעדכן את כל הפעולות בקטגוריה, גם משנים קודמות.
           </p>
           <p>
-            <strong>לאיחוד</strong> גררו את הידית של קטגוריה אל קטגוריה אחרת, או לחצו על ״איחוד״ בשתי השורות. בחרו
-            שם ואשרו.
+            <strong>לאיחוד</strong> גררו את הידית של קטגוריה אל קטגוריה אחרת, או לחצו על סמל החצים המתאחדים בשתי
+            השורות. בחרו שם ואשרו.
           </p>
         </div>
       )}
@@ -204,11 +206,12 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
       ) : !items.length ? (
         <p>אין קטגוריות להצגה.</p>
       ) : (
-        <ul className="category-list">
+        <ul ref={listRef} className="category-list">
           {items.map((item, index) => (
             <li
               key={item.id}
               data-category={index}
+              data-id={item.id}
               className={over === item.id || first?.id === item.id ? 'picked' : ''}
               style={{ opacity: ghost?.item.id === item.id ? 0.35 : 1 }}
             >
@@ -228,6 +231,7 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
                     if (!e.isPrimary || e.button !== 0) return;
                     e.preventDefault();
                     reset();
+                    point.current = { clientX: e.clientX, clientY: e.clientY };
                     drag.current = item;
                     e.currentTarget.setPointerCapture(e.pointerId);
                     const { x, y, width } = e.currentTarget.parentElement!.getBoundingClientRect();
@@ -237,9 +241,7 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
                     if (!e.currentTarget.hasPointerCapture(e.pointerId) || !drag.current) return;
                     const { clientX: x, clientY: y } = e;
                     lift((g) => g && { ...g, x: x - g.dx, y: y - g.dy });
-                    const list = e.currentTarget.closest('ul')!;
-                    const rect = list.getBoundingClientRect();
-                    list.scrollTop += y < rect.top + 36 ? -14 : y > rect.bottom - 36 ? 14 : 0;
+                    point.current = { clientX: x, clientY: y };
                     highlight(hit(e)?.id ?? '');
                   }}
                   onPointerUp={(e) => {
@@ -257,13 +259,15 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
               <div>
                 {!first && (
                   <button
-                    className="link-btn"
+                    className="txc-icon"
+                    title="שינוי שם"
+                    aria-label={`שינוי שם: ${item.name}`}
                     onClick={() => {
                       reset();
                       open([item]);
                     }}
                   >
-                    שינוי שם
+                    <PencilIcon />
                   </button>
                 )}
                 {!setup && !first && (
@@ -279,7 +283,9 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
                 )}
                 {!setup && items.length > 1 && (
                   <button
-                    className="link-btn"
+                    className="txc-icon"
+                    title="איחוד"
+                    aria-label={`${first?.id === item.id ? 'ביטול' : 'איחוד'}: ${item.name}`}
                     aria-pressed={first?.id === item.id}
                     onClick={() => {
                       if (first) pair(item);
@@ -289,7 +295,25 @@ function Manager({ space, setup = false }: { space: Space; setup?: boolean }) {
                       }
                     }}
                   >
-                    {first?.id === item.id ? 'ביטול' : 'איחוד'}
+                    <svg
+                      aria-hidden="true"
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      fill="none"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path
+                        d={
+                          first?.id === item.id
+                            ? 'M6 6l12 12M18 6L6 18'
+                            : 'M5 21v-3c0-5 7-4 7-10V3m7 18v-3c0-5-7-4-7-10M7 8l5-5 5 5'
+                        }
+                      />
+                    </svg>
                   </button>
                 )}
               </div>

@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const Module=require('node:module');
 const data=new Map();
 const db={collection:path=>({collection:path}),doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>data.get(path)})}:path,runTransaction:async fn=>fn({
+  async getAll(...refs){return Promise.all(refs.map(r=>this.get(r)));},
   get:async path=>path.collection?{docs:[]}:({data:()=>structuredClone(data.get(typeof path==='string'?path:'phoneConfig/paired'))}),
   set:(k,v)=>data.set(k,v),delete:k=>data.delete(k),
   create:(k,v)=>{assert.ok(!data.has(k));data.set(k,v);}

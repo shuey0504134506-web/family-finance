@@ -193,3 +193,18 @@ describe('reconnection and indexed collection reconciliation', () => {
     expect(db.pendingCount).toBe(0);
   });
 });
+
+it('syncs account photos, background presets and explicit removal on Windows', async () => {
+  const cloud = new FakeCloud();
+  const { db, eng } = make(cloud);
+  const photo = `users/${U}/appearance/photo`;
+  const background = `users/${U}/appearance/background`;
+  cloud.docs.set(photo, { value: 'data:image/jpeg;base64,/9j/2Q==' });
+  cloud.docs.set(background, { value: 'preset:lake' });
+  await eng.syncNow();
+  expect(db.get(photo)?.data).toEqual(cloud.docs.get(photo));
+  expect(db.get(background)?.data.value).toBe('preset:lake');
+  db.set(photo, { value: null });
+  await eng.syncNow();
+  expect(cloud.docs.get(photo)).toEqual({ value: null });
+});

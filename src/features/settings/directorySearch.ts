@@ -6,7 +6,7 @@ const userGroups=[
 ];
 const adminGroups=[
   ['תמונת מצב','summary','activity','signups','clients'],
-  ['משתמשים ופניות','approval','accounts','messages'],
+  ['משתמשים ופניות','approval','accounts','messages','outgoing','development'],
   ['בקרה','log']
 ];
 const hints:Record<string,string>={

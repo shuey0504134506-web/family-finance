@@ -1,0 +1,17 @@
+.notice-extras { min-width: 0; overflow-wrap: anywhere; }
+.notice-extras .btn { height: auto; white-space: normal; padding-block: 10px; text-align: center; }
+.notice-extras small, .notice-extras progress { display: block; max-width: 100%; }
+.notice-extras progress { width: 100%; }
+.notice-extras summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.notice-extras .input { min-width: 0; max-width: 100%; }
+.notice-extras fieldset { margin: 0; padding: 10px; min-width: 0; border: 1px solid var(--control-border); border-radius: 14px; }
+.notice-extras pre, .notice-extras p { white-space: pre-wrap; }
+.notice-extras details[open] > :is(.input,.btn,a) {display:block;margin-block:12px}
+.admin-work {min-width:0;overflow-wrap:anywhere}
+.admin-work img,.admin-work input {max-width:100%}
+.admin-work img {display:block;max-height:45vh;object-fit:contain;margin:auto}
+.admin-work p {white-space:pre-wrap}
+.admin-work article:has(input:checked) {outline:2px solid var(--business)}
+.admin-work .form-actions {display:flex;flex-wrap:wrap;gap:10px}
+.admin-work .btn {white-space:normal;height:auto;min-height:44px}
+.admin-work .recipients {max-height:32vh;overflow:auto;display:grid;gap:8px}

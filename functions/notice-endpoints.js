@@ -134,3 +134,12 @@ exports.adminSendNotice = onCall({ region: REGION, timeoutSeconds: 120 }, async 
   await logAction('notice:all', '', '', `${docs.length} חשבונות`);
   return { sent: docs.length };
 });
+
+exports.adminWorkspace = onCall({region: REGION, timeoutSeconds: 300}, async request => {
+  await requireAdmin(request);
+  const result = await require('./admin-workspace').workspace(getFirestore(),request.data,FieldValue);
+  if(request.data?.area==='sent' && request.data.action==='remove'){
+    await logAction('notice:withdraw','','',String(result));
+  }
+  return result;
+});

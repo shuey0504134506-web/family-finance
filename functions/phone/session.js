@@ -22,7 +22,11 @@ async function config() {
 }
 async function access(t, db, uid, ai = true) {
   const get = (p) => t.get(db.doc(p)).then((d) => d.data());
-  const a = await get('approvals/' + uid);
+  // Revalidate the account and grants on each transaction attempt.
+  const refs = [db.doc('approvals/' + uid)];
+  if (ai) refs.push(db.doc('aiAccess/' + uid));
+  const [[approval,permission]]=await Promise.all([t.getAll(...refs),requirePhoneIdentity(getAuth(),uid)]);
+  const a=approval.data();
   if (
     !a ||
     (a.status !== 'approved' &&
@@ -31,9 +35,8 @@ async function access(t, db, uid, ai = true) {
   )
     fail();
   // Older clients can remove Auth without removing approvals.
-  await requirePhoneIdentity(getAuth(), uid);
   if (!ai) return;
-  const grant = await get('aiAccess/' + uid);
+  const grant = permission.data();
   if (grant?.actionsEnabled !== true) fail();
   if (grant.personal === true) {
     if (!grant.providers?.includes('groq')) fail();

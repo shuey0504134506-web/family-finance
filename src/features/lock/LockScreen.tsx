@@ -1,3 +1,4 @@
+import {useAccountImages} from '../../services/accountImages';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {googleOnly} from '../../firebase/config';
 import { Field } from '../../components/Field';
@@ -13,6 +14,7 @@ import { useHomeBackground } from '../../services/homeBackground';
 /** מכסה את כל המסך כשהאפליקציה נעולה. התוכן שמתחתיו נשאר במקומו, כדי שטופס שהתחלתם למלא לא יימחק. */
 export function LockGate({ children }: { children: ReactNode }) {
   const { user } = useReadyAuth();
+  useAccountImages(user);
   useHomeBackground(user.uid);
   const { locked } = useLock();
   return (

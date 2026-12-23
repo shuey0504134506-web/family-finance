@@ -812,3 +812,33 @@ it.each(['manual','cancel','return'] as const)('handles an immediate cheque once
   await setDoc(mode,{automatic:false});
   expect(await readMode('alice')).toBe('manual');
 },30000);
+
+it('isolates account appearance and rejects invalid image payloads and client access to admin drafts',async()=>{
+  const owner=env.authenticatedContext('alice').firestore();
+  const other=env.authenticatedContext('bob').firestore();
+  const path='users/alice/appearance/';
+  await assertSucceeds(setDoc(doc(owner,path+'background'),{value:'preset:lake'}));
+  await assertSucceeds(setDoc(doc(owner,path+'photo'),{value:'data:image/jpeg;base64,/9j/'}));
+  await assertFails(getDoc(doc(other,path+'photo')));
+  await assertFails(setDoc(doc(other,path+'background'),{value:null}));
+  await assertFails(setDoc(doc(owner,path+'photo'),{value:'preset:lake'}));
+  await assertFails(setDoc(doc(owner,path+'background'),{value:'https://example.com/test.jpg'}));
+  await assertSucceeds(setDoc(doc(owner,path+'background'),{value:null}));
+  for(const area of ['adminDrafts','adminDevelopment']){
+    await assertFails(getDoc(doc(owner,area+'/a')));
+    await assertFails(setDoc(doc(owner,area+'/a'),{text:'x'}));
+  }
+});
+
+it('propagates new images and explicit removal between independent clients of the same account',async()=>{
+  const first=env.authenticatedContext('alice').firestore();
+  const second=env.authenticatedContext('alice').firestore();
+  for(const kind of ['photo','background']){
+    const path='users/alice/appearance/'+kind;
+    const value='data:image/jpeg;base64,/9j/'+ 'A'.repeat(kind==='photo'?60000:850000);
+    await assertSucceeds(setDoc(doc(first,path),{value}));
+    expect((await getDoc(doc(second,path))).get('value')).toBe(value);
+    await assertSucceeds(setDoc(doc(second,path),{value:null}));
+    expect((await getDoc(doc(first,path))).get('value')).toBeNull();
+  }
+});

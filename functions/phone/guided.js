@@ -1,8 +1,9 @@
 'use strict';
 
-const {end, payments, read, safe}=require('./core');
+const {end, payments, read, safe, timed}=require('./core');
 
 const {belongs,matchesCategory}=require('./spaces');
+const {createHash}=require('node:crypto');
 const {FieldPath}=require('firebase-admin/firestore');
 const actions=['הוצאה','הכנסה','חוב כספי','חוב מצרכים','משימה','קניות'];
 const kinds=['expense','income','debt','goods','task','shopping'];
@@ -40,6 +41,7 @@ function options(s,prefix=''){
   // timeout and HTTP round trip between consecutive menu choices.
   const parts=s.labels.map((label,index)=>label+' הקישו '+keys[index]);
   if(s.businesses?.length&&s.phase!=='guidedSpaces')parts.push('להחלפת חשבון הקישו אפס');
+  if(s.phase==='guidedList')return read(prefix+'.t-'+parts.join(' '),nextKey(s));
   if(prefix)parts.unshift(prefix);
   return read(parts.join('.t-'),nextKey(s));
 }
@@ -169,6 +171,24 @@ function guidedStep(s,b,random,date){
     return advance(s,random);
   }
   if(input==='0'&&s.businesses?.length)return selectSpace(s);
+  if(input==='4'&&['guidedItem','guidedPaused','guidedScan','guidedList'].includes(s.phase))
+    return main(s,'התפריט הראשי');
+  if(s.phase==='guidedPaused'){
+    if(input==='3')return {list:true};
+    return pauseList(s);
+  }
+  if(s.phase==='guidedItem'||s.phase==='guidedScan'){
+    if(input==='3')return pauseList(s);
+    if(input==='1'&&s.phase==='guidedItem')return {list:true,mark:true};
+    if(input==='2'||input==='next'||input==='None')return {list:true};
+    // Replay the same item without writing for an unrecognized digit.
+    return s.prompt;
+  }
+  // Calls started before item-level playback must never treat repeat as mark.
+  if(s.phase==='guidedList'&&input==='next'&&s.list.next){
+    s.list.cursor=s.list.next;
+    return {list:true};
+  }
   if(input==='next'&&Object.hasOwn(s,'prefix')){
     delete s.prefix;
     // Calls started on the previous release may still send a timeout marker.
@@ -195,15 +215,14 @@ function guidedStep(s,b,random,date){
     case 'guidedMain':
       if(choice===0)return actionMenu(s);
       if(choice>=4){
-        s.list={shopping:choice===4,starts:['']};
+        s.list={shopping:choice===4,cursor:''};
         return {list:true};
       }
       return {account:choice};
     case 'guidedList':
       if(choice===1)return main(s,'התפריט הראשי');
       if(choice===2)return close(s,'תודה ולהתראות');
-      if(choice===3&&s.list.next)s.list.starts.push(s.list.next);
-      else if(choice>=3&&s.list.starts.length>1)s.list.starts.pop();
+      s.list={shopping:s.list.shopping,cursor:''};
       return {list:true};
     case 'guidedPost':
       if(choice===0)return close(s,'תודה ולהתראות');
@@ -240,41 +259,79 @@ function combinedPost(s,message){
   return play(s,'guidedCombined',['לסיום','לבחירת חשבון'],message);
 }
 
-// Keep only document cursors in the call state. Refresh open items on each page.
-async function listPrompt(t,db,s){
-  const {shopping,starts}=s.list;
+// Bind key 1 to the exact item just spoken, even if the list changes.
+function version(doc,row){
+  const stamp=doc.updateTime;
+  return createHash('sha256').update(JSON.stringify([
+    row.name,row.title,row.createdAt,row.updatedAt,stamp?.seconds,stamp?.nanoseconds
+  ])).digest('base64url');
+}
+
+function pauseList(s){
+  s.phase='guidedPaused';
+  return 'read=t-ההקראה מושהית להמשך הקישו שלוש לתפריט הראשי הקישו ארבע='+nextKey(s)+',,1,1,30,No,,,,,1,Ok,wait';
+}
+
+function speakItem(s,title,notice=''){
+  s.phase='guidedItem';
+  const controls=s.list.shopping?'לסימון כנקנה הקישו אחת לפריט הבא הקישו שתיים':
+    'לסימון כבוצעה הקישו אחת למשימה הבאה הקישו שתיים';
+  return timed(notice+title+'.t-'+controls+' להשהיה הקישו שלוש לתפריט הראשי הקישו ארבע',nextKey(s));
+}
+
+async function listPrompt(t,db,s,mark=false,now=Date.now()){
+  const list=s.list;
+  const {shopping}=list;
   const businessId=s.business?.id;
-  const size=5;
-  const items=[];
-  let cursor=starts.at(-1);
-  let query=db.collection('users/'+s.uid+(shopping?'/shoppingItems':'/tasks'))
-    .where('scope','==',businessId?'business':'household')
-    .where(shopping?'bought':'done','==',false);
-  // Older entries of the main business have no businessId.
+  const path='users/'+s.uid+(shopping?'/shoppingItems':'/tasks');
+  const flag=shopping?'bought':'done';
+  let update,notice='';
+  const resume=s.phase==='guidedPaused'&&list.version;
+  if(mark||resume){
+    if(mark&&(s.dry||s.phase!=='guidedItem'||!list.cursor||!list.version))throw Error('invalid item');
+    const ref=db.doc(path+'/'+list.cursor);
+    const doc=await t.get(ref);
+    const row=doc.data();
+    if(matchesCategory(row,businessId)&&!row[flag]&&version(doc,row)===list.version){
+      if(resume)return speakItem(s,safe(shopping?row.name:row.title).replace(/ +/g,' ').trim());
+      update=()=>t.set(ref,{...row,[flag]:true,updatedAt:now});
+    }else notice='הפריט השתנה ולא סומן.t-';
+  }
+  delete list.version;
+  delete list.next;
+  let query=db.collection(path).where('scope','==',businessId?'business':'household');
   if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
   query=query.orderBy(FieldPath.documentId());
-  const batch=businessId==='main'?30:size+1;
-  while(items.length<=size){
-    const snap=await t.get((cursor?query.startAfter(cursor):query).limit(batch));
-    for(const doc of snap.docs){
+  // Read one record for the common case. Bound scans of completed history.
+  let result;
+  for(const limit of [1,12,35]){
+    const {docs}=await t.get((list.cursor?query.startAfter(list.cursor):query).limit(limit));
+    for(const doc of docs){
+      list.cursor=doc.id;
       const row=doc.data();
-      if(!matchesCategory(row,businessId))continue;
+      if(!matchesCategory(row,businessId)||row[flag])continue;
       const raw=shopping?row.name:row.title;
       const title=typeof raw==='string'?safe(raw).replace(/ +/g,' ').trim():'';
-      if(title)items.push({id:doc.id,title});
-      if(items.length>size)break;
+      if(!title)continue;
+      list.version=version(doc,row);
+      list.heard=true;
+      result=speakItem(s,title,notice);
+      break;
     }
-    if(snap.docs.length<batch)break;
-    cursor=snap.docs.at(-1).id;
+    if(result)break;
+    if(docs.length<limit){
+      const message=list.heard?'סוף הרשימה':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
+      result=play(s,'guidedList',['לשמיעה חוזרת','לתפריט הראשי','לסיום'],notice+message);
+      break;
+    }
   }
-  s.list.next=items.length>size?items[size-1].id:'';
-  const labels=['לשמיעה חוזרת','לתפריט הראשי','לסיום'];
-  if(s.list.next)labels.push('להמשך הרשימה');
-  if(starts.length>1)labels.push('לעמוד הקודם');
-  const message=items.length?
-    [shopping?'רשימת הקניות':'משימות פתוחות',...items.slice(0,size).map(item=>item.title)].join('.t-'):
-    starts.length>1?'אין פריטים נוספים':shopping?'אין פריטים לקנייה':'אין משימות פתוחות';
-  return play(s,'guidedList',labels,message);
+  if(!result){
+    s.phase='guidedScan';
+    result=timed(notice+'מחפש פריטים נוספים',nextKey(s));
+  }
+  // Firestore requires all reads before writes. The cursor and mark commit together.
+  if(update)update();
+  return result;
 }
 
 async function monthly(t,rows,date,include){

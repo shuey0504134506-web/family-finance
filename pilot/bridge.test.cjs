@@ -23,10 +23,16 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
       orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,field,length);},
       startAfter:id=>query(name,filters,sort,length,id),limit:limit=>query(name,filters,sort,limit,after)};
   }
+  const batches=[];
   db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,guided,initialized:true})})}:path,collection:c=>({...query(c),doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
     runTransaction:async fn=>{
       const path=r=>r.path||r;
-      return fn({get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
+      return fn({
+        async getAll(...refs){
+          batches.push(refs);
+          return Promise.all(refs.map(r=>this.get(r)));
+        },
+        get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
           .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
@@ -50,7 +56,7 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
     assert.match(await call({agree:'1'}),/=clip1/);
     return call({clip1:'ok'});
   }
-  return {request,call,start,records,rows:()=>Object.entries(records).filter(([k])=>k.startsWith('users/demo/householdTransactions/'))};
+  return {request,call,start,records,batches,rows:()=>Object.entries(records).filter(([k])=>k.startsWith('users/demo/householdTransactions/'))};
 }
 test('dry run creates no ledger row',async()=>{
   const {start,call,rows}=setup();
@@ -703,7 +709,7 @@ test('direct invitations expire, can be cancelled and cannot replace another act
   }
 });
 
-test('spoken lists paginate and repeat without reading bought, completed or unrelated entries',async()=>{
+test('spoken lists play continuously and repeat without reading bought, completed or unrelated entries',async()=>{
   const {request,call,records}=guidedSetup();
   const {pin}=await request({consent:true});
   const menu=await call({pin});
@@ -715,17 +721,16 @@ test('spoken lists paginate and repeat without reading bought, completed or unre
   records['users/demo/tasks/a']={scope:'household',done:false,title:'לשלם חשבון&go_to_folder=/9'};
   records['users/demo/tasks/b']={scope:'household',done:true,title:'חסוי'};
   const first=await choose(call,menu,'5');
-  assert.match(first,/פריט 1.*פריט 5.*להמשך הרשימה הקישו ארבע/);
-  assert.doesNotMatch(first,/פריט 6|חסוי/);
-  const repeat=await choose(call,first,'1');
-  assert.match(repeat,/פריט 1.*פריט 5/);
-  const second=await choose(call,repeat,'4');
-  assert.match(second,/פריט 6.*פריט 7.*לעמוד הקודם/);
-  assert.doesNotMatch(second,/פריט 1|חסוי/);
-  const back=await choose(call,second,'4');
-  assert.match(back,/פריט 1/);
-  const tasks=await choose(call,await choose(call,back,'2'),'6');
+  let current=first;
+  for(let i=1;i<=7;i++){
+    assert.ok(current.startsWith('read=t-פריט '+i+'.t-'));
+    assert.doesNotMatch(current,/חסוי|להמשך הרשימה/);
+    current=await choose(call,current,'next');
+  }
+  assert.match(current,/סוף הרשימה/);
+  const tasks=await choose(call,await choose(call,current,'2'),'6');
   assert.match(tasks,/לשלם חשבון/);
+  assert.equal(tasks.split('.t-').length,2);
   assert.doesNotMatch(tasks,/חסוי|&|go_to_folder/);
   await request({cancel:true});
   assert.doesNotMatch(await choose(call,tasks,'1'),/לשלם חשבון/);
@@ -770,3 +775,141 @@ test('guided categories rank by count, respect household and page without record
   for(const value of ['1','1','1'])prompt=await choose(call,prompt,value);
   assert.ok(rows().some(([,t])=>t.categoryId==='a9'&&t.amountAgorot===10000));
 });
+
+test('each guided key batches session and permissions without reusing an old authorization',async()=>{
+  const {request,call,batches,records}=guidedSetup();
+  const {pin}=await request({consent:true});
+  const menu=await call({pin});
+  batches.length=0;
+  const actions=await choose(call,menu,'1');
+  assert.match(actions,/להוצאה הקישו אחת/);
+  assert.equal(batches.length,2);
+  assert.match(batches[0][0],/^phoneCalls\//);
+  assert.match(batches[0][1],/^phoneLinks\//);
+  assert.deepEqual(batches[1],['approvals/demo','aiAccess/demo']);
+  records['approvals/demo'].status='blocked';
+  assert.match(await choose(call,actions,'1'),/לא ניתן לאשר/);
+  assert.equal(batches.length,4);
+});
+
+test('5 and 6 include open legacy rows after completed batches and isolate spaces',async()=>{
+  for(const [digit,col,flag,title] of [['5','shoppingItems','bought','name'],['6','tasks','done','title']]){
+    const {request,call,records}=guidedSetup();
+    const menu=await call({pin:(await request({consent:true})).pin});
+    const path='users/demo/'+col+'/';
+    for(let i=0;i<32;i++)records[path+'a'+i]={scope:'household',[flag]:true,[title]:'סגור'};
+    records[path+'b']={scope:'business',[title]:'עסקי'};
+    records[path+'c']={scope:'household',[title]:'פתוח'};
+    const result=await choose(call,menu,digit);
+    assert.match(result,/פתוח/);
+    assert.doesNotMatch(result,/סגור|עסקי/);
+  }
+});
+test('a long completed history can be continued and long titles survive paging',async()=>{
+  const {request,call,records}=guidedSetup();
+  const menu=await call({pin:(await request({consent:true})).pin});
+  for(let i=0;i<100;i++)records['users/demo/tasks/a'+i]={scope:'household',done:true,title:'סגור'};
+  const title='א'.repeat(200);
+  records['users/demo/tasks/z']={scope:'household',done:false,title};
+  const page=await choose(call,menu,'6');
+  assert.match(page,/Ok,next$/);
+  const middle=await choose(call,page,'next');
+  assert.match(middle,/Ok,next$/);
+  const next=await choose(call,middle,'next');
+  assert.ok(next.includes(title));
+  assert.doesNotMatch(next,/סגור/);
+  assert.match(await choose(call,next,'1'),/סוף הרשימה/);
+  assert.equal(records['users/demo/tasks/z'].done,true);
+});
+for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title']]){
+  test('auto playback '+digit+' delivers every item once, tolerates retries and permits interruption',async()=>{
+    const {request,call,records}=guidedSetup();
+    const menu=await call({pin:(await request({consent:true})).pin});
+    const names=Array.from({length:125},(_,i)=>'בדיקה '+(1000+i)+' '+'א'.repeat(i%7?4:110));
+    names.forEach((name,i)=>records['users/demo/'+col+'/'+(1000+i)]={scope:'household',[field]:name});
+    let prompt=await choose(call,menu,digit);
+    const spoken=[];
+    for(let i=0;i<130;i++){
+      assert.doesNotMatch(prompt,/להמשך הרשימה|לעמוד הקודם/);
+      spoken.push(...(prompt.match(/בדיקה [0-9]+ א+/gu)||[]));
+      if(!prompt.endsWith('Ok,next'))break;
+      assert.match(prompt,/להשהיה הקישו שלוש לתפריט הראשי הקישו ארבע/);
+      const previous=prompt;
+      prompt=await choose(call,previous,'next');
+      assert.equal(await choose(call,previous,'next'),prompt);
+    }
+    assert.deepEqual(spoken,names);
+    assert.match(prompt,/לשמיעה חוזרת/);
+    prompt=await choose(call,prompt,'1');
+    assert.match(prompt,/בדיקה 1000/);
+    assert.match(await choose(call,prompt,'4'),/התפריט הראשי/);
+    assert.ok(saved(records,col).every(row=>!row[flag]));
+  });
+  const flag=digit==='5'?'bought':'done';
+  const path='users/demo/'+col+'/';
+  async function startList(){
+    const {request,records,call}=guidedSetup();
+    for(let i=1;i<=3;i++)records[path+i]={[field]:'בדיקה '+i,scope:'household',[flag]:false,createdAt:i,updatedAt:i};
+    const list=await choose(call,await call({pin:(await request({consent:true})).pin}),digit);
+    return {request,records,call,list};
+  }
+  test(col+' pauses until 3, resumes same item and 4 leaves without changing it',async()=>{
+    const {call,list,records}=await startList();
+    let paused=await choose(call,list,'3');
+    for(const digit of ['wait','next','1','2']){
+      assert.match(paused,/מושהית להמשך הקישו שלוש/);
+      paused=await choose(call,paused,digit);
+    }
+    const resumed=await choose(call,paused,'3');
+    assert.match(resumed,/בדיקה 1/);
+    assert.equal(await choose(call,list,'1'),resumed);
+    const second=await choose(call,resumed,'2');
+    assert.match(second,/בדיקה 2/);
+    const main=await choose(call,await choose(call,second,'3'),'4');
+    assert.match(main,/התפריט הראשי/);
+    assert.ok(saved(records,col).every(row=>!row[flag]));
+  });
+  test(col+' rechecks item scope after pause',async()=>{
+    const {call,list,records}=await startList();
+    const paused=await choose(call,list,'3');
+    records[path+'1'].scope='business';
+    const resumed=await choose(call,paused,'3');
+    assert.doesNotMatch(resumed,/בדיקה 1/);
+    assert.match(resumed,/בדיקה 2/);
+  });
+  test(col+' key 1 marks only the current item, key 2 and silence skip, retries do not write twice',async()=>{
+    const {call,list,records}=await startList();
+    assert.match(list,digit==='5'?/בדיקה 1.*כנקנה הקישו אחת לפריט הבא הקישו שתיים/:/בדיקה 1.*כבוצעה הקישו אחת למשימה הבאה הקישו שתיים/);
+    assert.doesNotMatch(list,/בדיקה 2|סולמית|מספר פריט|לאישור/);
+    const second=await choose(call,list,'1');
+    assert.match(second,/בדיקה 2/);
+    assert.equal(records[path+'1'][flag],true);
+    const stamp=records[path+'1'].updatedAt;
+    assert.equal(await choose(call,list,'1'),second);
+    assert.equal(records[path+'1'].updatedAt,stamp);
+    const third=await choose(call,second,'2');
+    assert.match(third,/בדיקה 3/);
+    assert.equal(await choose(call,third,'9'),third);
+    const end=await choose(call,third,'next');
+    assert.match(end,/סוף הרשימה/);
+    assert.equal(records[path+'2'][flag],false);
+    assert.equal(records[path+'3'][flag],false);
+    assert.match(await choose(call,end,'1'),/בדיקה 2/);
+  });
+  for(const action of ['rename','move','delete','revoke','already complete']){
+    test(col+' rejects stale marking after '+action,async()=>{
+      const {records,call,list,request}=await startList();
+      const row=records[path+'1'];
+      if(action==='rename')row[field]='חדש';
+      if(action==='move')row.scope='business';
+      if(action==='delete')delete records[path+'1'];
+      if(action==='revoke')await request({cancel:true});
+      if(action==='already complete')row[flag]=true;
+      const before=structuredClone(records[path+'1']);
+      const result=await choose(call,list,'1');
+      assert.match(result,/לא ניתן לאשר|לא סומן/);
+      assert.deepEqual(records[path+'1'],before);
+      assert.equal(records[path+'2'][flag],false);
+    });
+  }
+}

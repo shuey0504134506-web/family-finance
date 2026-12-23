@@ -15,6 +15,8 @@ const guided = require('./guided');
 
 module.exports = function installIncoming(opts, { secrets, transcribe, draftActions }) {
   const phoneExpense = onRequest({ ...opts, secrets }, async (req, res) => {
+    const started=performance.now();
+    let stage='config',configMs=0,authMs=0,attempts=0;
     res.set('Cache-Control', 'no-store').type('text/plain');
     try {
       const b = req.body;
@@ -31,24 +33,26 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         fail();
       const { db, c, hash } = await config();
       if (!timingSafeEqual(Buffer.from(b.secret), Buffer.from(c.hook)) || c.did !== b.ApiDID) fail();
+      configMs=Math.round(performance.now()-started);
+      stage='session';
       const number = hash('number:' + b.ApiPhone),
         call = hash('call:' + c.did + ':' + b.ApiCallId);
       const linkRef = db.doc('phoneLinks/' + number),
         ref = db.doc('phoneCalls/' + call);
       const dry = c.live !== true;
-      async function verify(t, s) {
+      async function verify(t, s,link) {
         if (!s || s.phone !== number || s.call !== call || s.until <= Date.now() || s.dry !== dry) fail();
-        const link = (await t.get(linkRef)).data();
         if (link?.uid !== s.uid || link.version !== s.version || link.epoch !== (await access(t, db, s.uid)))
           fail();
         checkBusinessSession(link, s);
         return true;
       }
       const outcome = await db.runTransaction(async (t) => {
-        const now = Date.now(),
-          s = (await t.get(ref)).data();
+        attempts++;
+        const [sessionDoc,linkDoc]=await t.getAll(ref,linkRef);
+        const now = Date.now(),s=sessionDoc.data();
         if (!s) {
-          let link = (await t.get(linkRef)).data();
+          let link = linkDoc.data();
           let available = [];
           if (!link) {
             const guard = db.doc('phoneAttempts/' + number);
@@ -137,7 +141,10 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
           );
         }
         if (s.phase === 'closed') return end('השיחה הסתיימה');
-        await verify(t, s);
+        const beforeCheck=performance.now();
+        await verify(t,s,linkDoc.data());
+        authMs=Math.round(performance.now()-beforeCheck);
+        stage=s.phase.startsWith('guided')?'menu':'classic';
         if (s.phase.startsWith('guided')) {
           const replay = !Object.hasOwn(b, s.key);
           let job;
@@ -184,9 +191,10 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
               dry ? 'ניסוי ללא שמירה' : 'הפעולה נקלטה בהצלחה אם יידרשו פרטים נוספים תתקבל הודעה באפליקציה',
             );
           } else if (prompt.list) {
+            stage=s.list.shopping?'shopping':'tasks';
             prompt = dry
               ? guided.post(s, 'השמעת רשימות אינה זמינה במצב בדיקה')
-              : await guided.listPrompt(t, db, s);
+              : await guided.listPrompt(t, db, s,prompt.mark===true,now);
           } else if (prompt.account) {
             const message = dry
               ? 'בירור יתרה ותנועות אינו זמין במצב בדיקה'
@@ -244,6 +252,7 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         return next;
       });
       if (outcome.job) {
+        stage='saving';
         // Keep the request alive until processing ends, even if the caller hangs up.
         // Only the transaction which created the draft can reach this branch.
         try {
@@ -254,10 +263,12 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
         return res.send(outcome.prompt);
       }
       if (!outcome.file) return res.send(outcome);
+      stage='speech';
       const check = async (t) => {
-        const s = (await t.get(ref)).data();
+        const [sessionDoc,linkDoc]=await t.getAll(ref,linkRef);
+        const s=sessionDoc.data();
         if (s?.phase !== 'working' || s.file !== outcome.file) fail();
-        await verify(t, s);
+        await verify(t,s,linkDoc.data());
         return { s };
       };
       const audio = await download(outcome.file, c.token);
@@ -290,6 +301,9 @@ module.exports = function installIncoming(opts, { secrets, transcribe, draftActi
       );
     } catch {
       return res.send(end('לא ניתן לאשר את הפעולה בדקו באפליקציה לפני ניסיון נוסף'));
+    } finally {
+      const totalMs=Math.round(performance.now()-started);
+      if(totalMs>=1500)console.info(JSON.stringify({event:'slowPhoneRequest',stage,totalMs,configMs,authMs,attempts}));
     }
   });
   async function finishApproved(db, c, job) {

@@ -23,9 +23,9 @@ import { SectionItem, useOpenSection, useSectionHeader } from '../settings/Secti
 
 import { useReadyAuth } from '../auth/AuthContext';
 import { useAdminMessages } from './useAdminMessages';
-import { AdminPollResults } from './AdminPollResults';
-import { NoticeTemplatePreview } from './NoticeTemplatePreview';
-import { NoticeForm } from './NoticeForm';
+import { Development } from './Development';
+import { Outgoing } from './Outgoing';
+
 import { dateTime, dateOnly } from './adminDates';
 import { PaymentForm } from './PaymentForm';
 import { AccountUsage } from './AccountUsage';
@@ -60,7 +60,7 @@ function AdminContent({ uid }: { uid: string }) {
     actionError,
     setActionError,
     notice,
-    setNotice,
+
     approvalRequired,
     approvalBusy,
     toggleApproval,
@@ -71,8 +71,12 @@ function AdminContent({ uid }: { uid: string }) {
   } = useAdminAccounts();
   const [payingUid, setPayingUid] = useState<string | null>(null);
 
-  const [noticeFor, setNoticeFor] = useState<string | null>(null);
-  const [openId] = useOpenSection();
+  const [targets, setTargets] = useState<string[]>();
+  const [openId, openSection] = useOpenSection();
+  useEffect(() => {
+    if (openId !== 'outgoing') setTargets(undefined);
+  }, [openId]);
+
   const header = useSectionHeader('ניהול מתקדם');
   const [openDay, setOpenDay] = useState<string | null>(null);
   // פרטי בעל החשבון: פתוחים כברירת מחדל בחשבון שממתין להחלטה, וניתנים להצגה והסתרה בכפתור
@@ -251,34 +255,17 @@ function AdminContent({ uid }: { uid: string }) {
                 <DailyActivity data={data} openDay={openDay} setOpenDay={setOpenDay} />
               </SectionItem>
 
+              <SectionItem id="development" title="הודעות לפיתוח">
+                <Development />
+              </SectionItem>
+              <SectionItem id="outgoing" title="ניהול הודעות">
+                <Outgoing key={uid} adminUid={uid} users={data.users} initial={targets} />
+              </SectionItem>
               <SectionItem
                 id="messages"
                 title={`הודעות ממשתמשים${unanswered > 0 ? ` (${unanswered} ללא מענה)` : ''}`}
               >
                 <div className="stack">
-                  {noticeFor === 'all' ? (
-                    <NoticeForm
-                      key={uid}
-                      target="all"
-                      adminUid={uid}
-                      onCancel={() => setNoticeFor(null)}
-                      onDone={(m) => {
-                        setNoticeFor(null);
-                        setNotice(m);
-                      }}
-                    />
-                  ) : (
-                    <button type="button" className="btn btn-outline" onClick={() => setNoticeFor('all')}>
-                      הודעה לכל החשבונות
-                    </button>
-                  )}
-                  {notice ? (
-                    <p className="muted small" role="status">
-                      {notice}
-                    </p>
-                  ) : null}
-                  <NoticeTemplatePreview key={uid} />
-                  <AdminPollResults uid={uid} />
                   <SearchBox value={messageSearch} onChange={setMessageSearch} label="חיפוש בהודעות" />
                   <Messages
                     list={messages.list}
@@ -358,30 +345,18 @@ function AdminContent({ uid }: { uid: string }) {
                     >
                       ייצוא לאקסל (CSV)
                     </button>
-                    {noticeFor !== 'group' ? (
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        disabled={filteredUsers.length === 0}
-                        onClick={() => setNoticeFor('group')}
-                      >
-                        הודעה לחשבונות המסוננים
-                      </button>
-                    ) : null}
-                  </div>
-                  {noticeFor === 'group' ? (
-                    <NoticeForm
-                      key={uid}
-                      target="group"
-                      adminUid={uid}
-                      groupUids={filteredUsers.filter((u) => !isAdminEmail(u.email)).map((u) => u.uid)}
-                      onCancel={() => setNoticeFor(null)}
-                      onDone={(m) => {
-                        setNoticeFor(null);
-                        setNotice(m);
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      disabled={filteredUsers.length === 0}
+                      onClick={() => {
+                        setTargets(filteredUsers.filter((u) => !isAdminEmail(u.email)).map((u) => u.uid));
+                        openSection('outgoing');
                       }}
-                    />
-                  ) : null}
+                    >
+                      הודעה לחשבונות המסוננים
+                    </button>
+                  </div>
                   <ul className="tx-list admin-list" aria-label="חשבונות">
                     {filteredUsers.map((u) => (
                       <li key={u.uid} className={`txc${isAdminEmail(u.email) ? ' txc-admin' : ''}`}>
@@ -504,20 +479,7 @@ function AdminContent({ uid }: { uid: string }) {
                         <div className="txc-note">
                           פעולות: {u.txTotal} בסך הכול, {u.tx7d} בשבוע האחרון · פתיחות בשבוע: {u.opens7d}
                         </div>
-                        {isAdminEmail(u.email) ? null : noticeFor === u.uid ? (
-                          <NoticeForm
-                            key={`${uid}:${u.uid}`}
-                            target={u.uid}
-                            adminUid={uid}
-                            existing={Boolean(u.notice)}
-                            onCancel={() => setNoticeFor(null)}
-                            onDone={(m) => {
-                              setNoticeFor(null);
-                              setNotice(m);
-                              load();
-                            }}
-                          />
-                        ) : payingUid === u.uid ? (
+                        {isAdminEmail(u.email) ? null : payingUid === u.uid ? (
                           <PaymentForm
                             row={u}
                             onCancel={() => setPayingUid(null)}
@@ -567,7 +529,14 @@ function AdminContent({ uid }: { uid: string }) {
                             <button type="button" className="btn btn-outline" onClick={() => setPayingUid(u.uid)}>
                               {u.payment ? 'עריכת תשלום' : 'דרישת תשלום'}
                             </button>
-                            <button type="button" className="btn btn-outline" onClick={() => setNoticeFor(u.uid)}>
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => {
+                                setTargets([u.uid]);
+                                openSection('outgoing');
+                              }}
+                            >
                               הודעה
                             </button>
                             {u.status !== 'approved' && u.status !== 'blocked' && (

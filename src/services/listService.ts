@@ -45,3 +45,9 @@ export async function deleteBoughtItems(uid: string, ids: readonly string[]): Pr
   ids.forEach((id) => batch.delete(doc(itemsCollection(uid), id)));
   await batch.commit();
 }
+
+export async function addShoppingItems(uid: string, items: ShoppingItem[]): Promise<void> {
+  const batch = writeBatch(db);
+  items.forEach(item => batch.set(doc(itemsCollection(uid), item.id), item));
+  await batch.commit();
+}

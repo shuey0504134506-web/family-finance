@@ -1,3 +1,4 @@
+import { ShoppingImport } from '../import/ShoppingReview';
 import { useState, type FormEvent } from 'react';
 import { Field } from '../../components/Field';
 import { RestoreIcon, TrashIcon } from '../../components/icons';
@@ -58,6 +59,9 @@ function ShoppingBody({ space, uid }: { space: Space; uid: string }) {
             הוספה לרשימה
           </button>
         </form>
+        <div className="card stack">
+          <ShoppingImport key={uid + space.key} />
+        </div>
 
         {error ? (
           <div className="card error-card" role="alert">
