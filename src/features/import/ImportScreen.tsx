@@ -1,3 +1,4 @@
+import { useImportSheets } from './useImportSheets';
 import {
   applyMerchantCategory,
   selectReviewedRows,
@@ -8,16 +9,14 @@ import {
 } from '../../domain/import/review';
 import { CategoryBubbles } from '../../components/CategoryBubbles';
 import { ChequeDialog } from '../transactions/ChequeDialog';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { suppressLock } from '../../services/lockSuppress';
 import { Link } from 'react-router-dom';
 import { Amount } from '../../components/Amount';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { formatDisplayDate } from '../../domain/dates';
-import { importedTransactionId } from '../../domain/import/ids';
 
-import { detectLayout, ROLE_LABELS, withColumn, type ColumnRole, type Layout } from '../../domain/import/layout';
-import { parseSheet, type ImportRow, type RejectedImportRow } from '../../domain/import/parse';
+import { ROLE_LABELS, withColumn, type ColumnRole, type Layout } from '../../domain/import/layout';
 import {
   buildImportTransactions,
   matchKey,
@@ -32,14 +31,7 @@ import { choicesFor } from '../../domain/payment';
 import { inSpace } from '../../domain/spaces';
 import { useCategories } from '../../hooks/useCategories';
 import { hiddenMethods, useCustomMethods } from '../../hooks/useCustomMethods';
-import {
-  commitImport,
-  IMPORT_ERROR_TEXT,
-  ImportReadFailure,
-  loadExistingForImport,
-  readImportFile,
-  type ExistingForImport,
-} from '../../services/importService';
+import { commitImport, IMPORT_ERROR_TEXT, ImportReadFailure, readImportFile } from '../../services/importService';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useSpace } from '../spaces/SpaceRoute';
 import { useSpaces } from '../spaces/SpacesContext';
@@ -81,13 +73,8 @@ export function ImportScreen() {
 
   const [stage, setStage] = useState<'pick' | 'review' | 'done'>('pick');
   const [fileName, setFileName] = useState('');
-  const [sheets, setSheets] = useState<Sheet[]>([]);
-  const [overrides, setOverrides] = useState<Record<string, Layout>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [existing, setExisting] = useState<ExistingForImport | null>(null);
-  const [existingFailed, setExistingFailed] = useState(false);
-  const [edits, setEdits] = useState<Record<string, Partial<Pick<ImportRow, 'date' | 'name'>>>>({});
   const [choices, setChoices] = useState<Record<string, Partial<RowChoice>>>({});
   const [filter, setFilter] = useState<Filter>('all');
   const [shown, setShown] = useState(PAGE);
@@ -103,58 +90,8 @@ export function ImportScreen() {
   );
   const categoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
 
-  // פריסה וניתוח של כל גיליון
-  const analyzed = useMemo(
-    () =>
-      sheets.map((sheet) => {
-        const layout = overrides[sheet.name] ?? detectLayout(sheet.rows);
-        const rejected: RejectedImportRow[] = [];
-        return {
-          sheet,
-          layout,
-          rows: layout ? parseSheet(sheet, layout, rejected) : ([] as ImportRow[]),
-          rejected,
-        };
-      }),
-    [sheets, overrides],
-  );
-  const sourceRows = useMemo(() => analyzed.flatMap((a) => a.rows), [analyzed]);
-  const rows = useMemo(
-    () => sourceRows.map((row) => ({ ...row, ...edits[importedTransactionId(space.key, row.key)] })),
-    [sourceRows, edits, space.key],
-  );
-  const rejected = useMemo(() => analyzed.flatMap((a) => a.rejected), [analyzed]);
-  const range = useMemo(() => {
-    if (sourceRows.length === 0) return null;
-    let min = sourceRows[0]!.date;
-    let max = min;
-    for (const { date } of sourceRows) {
-      if (date < min) min = date;
-      if (date > max) max = date;
-    }
-    return { min, max };
-  }, [sourceRows]);
-
-  // הפעולות הקיימות: להשוואת כפילויות וללמידת קטגוריות
-  useEffect(() => {
-    if (!range) return;
-    let cancelled = false;
-    setExisting(null);
-    setExistingFailed(false);
-    const from = '1990-01-01';
-    const to = '2100-12-31';
-    loadExistingForImport(user.uid, space, from, to)
-      .then((list) => !cancelled && setExisting(list))
-      .catch(() => {
-        if (cancelled) return;
-        setExisting([]);
-        setExistingFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [range, user.uid, space]);
-
+  const { analyzed, rows, rejected, range, existing, existingFailed, setOverrides, setEdits, replaceSheets } =
+    useImportSheets(user.uid, space);
   const planned = useMemo<PlannedRow[]>(
     () => (existing ? planRows(rows, space.key, existing, catOptions) : []),
     [rows, existing, space.key, catOptions],
@@ -173,10 +110,8 @@ export function ImportScreen() {
     setBusy(true);
     try {
       const read = await readImportFile(file);
-      setSheets(read);
-      setOverrides({});
+      replaceSheets(read);
       setChoices({});
-      setEdits({});
       setFilter('all');
       setShown(PAGE);
       setFileName(file.name);
@@ -241,13 +176,10 @@ export function ImportScreen() {
   const reset = () => {
     setStage('pick');
     saveDates({});
-    setSheets([]);
-    setOverrides({});
+    replaceSheets([]);
     setChoices({});
-    setEdits({});
     setResult(null);
     setError('');
-    setExisting(null);
   };
 
   const title = `ייבוא נתונים · ${nameOf(space)}`;
@@ -502,7 +434,12 @@ export function ImportScreen() {
                   planned={p}
                   choice={choiceOf(p)}
                   categories={categories.filter((c) => c.type === p.row.type)}
-                  methods={choicesFor(p.row.type, custom[p.row.type], { method: p.row.payment }, hiddenMethods(user.uid, p.row.type))}
+                  methods={choicesFor(
+                    p.row.type,
+                    custom[p.row.type],
+                    { method: p.row.payment },
+                    hiddenMethods(user.uid, p.row.type),
+                  )}
                   problem={rowProblem(p, choiceOf(p), categoryIds)}
                   onSelect={(selected) =>
                     patch(p.id, { selected, approvedMatch: selected ? matchKey(p) : undefined })

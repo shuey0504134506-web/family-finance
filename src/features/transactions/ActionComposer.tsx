@@ -17,7 +17,7 @@ import type { Category } from '../../domain/types';
 import { hiddenMethods, useCustomMethods } from '../../hooks/useCustomMethods';
 import { newId } from '../../services/ids';
 import { DEFAULT_DEBT_CATEGORIES } from '../../domain/debt';
-import { validActionRow, type Row } from '../../domain/aiActionRows';
+import { prepareActionRow, validActionRow, type Row } from '../../domain/aiActionRows';
 import { describeAiError } from '../../services/aiService';
 
 import { saveAiActionPermissions } from './aiActionPermissions';
@@ -110,27 +110,7 @@ export function AiActionEntry({
     try {
       const result = await requestDraftActions(text, available, payments);
       if (!allowed('text', revision)) return;
-      const drafts: Row[] = result.data.drafts.map((row) => ({
-        type: 'expense',
-        amountText: '',
-        date: '',
-        currency: '',
-        counterparty: '',
-        note: '',
-        categoryId: '',
-        payment: '',
-        title: '',
-        remind: 'none',
-        remindDate: '',
-        direction: '',
-        dueDate: '',
-        debtCategory: '',
-        ...row,
-        id: newId(),
-        createdAt: Date.now(),
-        titheStatus: 'liable',
-        isTithePayment: false,
-      }));
+      const drafts=result.data.drafts.map(row=>prepareActionRow(row,newId(),Date.now()));
       if (rows.length) {
         setReplacement({ rows: drafts, unresolved: result.data.unresolved ?? [] });
         return;

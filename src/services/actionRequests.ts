@@ -5,7 +5,7 @@ import { getLang } from '../i18n/lang';
 import { todayIso } from '../domain/dates';
 import { getCurrency } from '../domain/currency';
 import type { Category, TransactionType } from '../domain/types';
-import type { Proposal } from '../domain/aiActionRows';
+import type { ActionSuggestion } from '../domain/aiActionRows';
 
 export function requestDraftActions(
   text: string,
@@ -14,7 +14,7 @@ export function requestDraftActions(
 ) {
   const call = httpsCallable<
     unknown,
-    { drafts: (Partial<Proposal> & Pick<Proposal, 'kind'>)[]; unresolved?: string[] }
+    { drafts: ActionSuggestion[]; unresolved?: string[] }
   >(getFunctions(app, 'europe-west1'), 'aiDraftActions', { timeout: 65000 });
   return call({
     ...sessionPayload(),

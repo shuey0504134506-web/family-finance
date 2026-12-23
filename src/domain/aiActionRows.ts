@@ -146,3 +146,29 @@ export function buildActionWrite(
   }
   return { collection: 'transactions' as const, value: tx };
 }
+
+export type ActionSuggestion = Partial<Proposal> & Pick<Proposal, 'kind'>;
+
+export function prepareActionRow(row: ActionSuggestion, id: string, createdAt: number): Row {
+  return {
+    type: 'expense',
+    amountText: '',
+    date: '',
+    currency: '',
+    counterparty: '',
+    note: '',
+    categoryId: '',
+    payment: '',
+    title: '',
+    remind: 'none',
+    remindDate: '',
+    direction: '',
+    dueDate: '',
+    debtCategory: '',
+    ...row,
+    id,
+    createdAt,
+    titheStatus: 'liable',
+    isTithePayment: false,
+  };
+}
