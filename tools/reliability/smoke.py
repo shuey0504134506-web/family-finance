@@ -8,7 +8,10 @@ parser=argparse.ArgumentParser(description="Offline synthetic Chromium smoke tes
 parser.add_argument("--chromium", help="Optional path; otherwise use Playwright's installed Chromium")
 parser.add_argument("--home-screenshot", type=Path)
 parser.add_argument('--upgrade-from', type=Path, help='Start with a previously built desktop renderer, then switch builds with storage intact')
+parser.add_argument('--upgrade-after-backup', action='store_true', help='Create encrypted backups on the installed renderer before switching')
 args=parser.parse_args()
+if args.upgrade_after_backup and not args.upgrade_from:
+ parser.error('--upgrade-after-backup requires --upgrade-from')
 candidate=Path(__file__).resolve().parents[2] / 'desktop/dist'
 root=args.upgrade_from or candidate
 if args.upgrade_from:
@@ -217,7 +220,7 @@ with sync_playwright() as p:
    if (!key) throw Error('Missing account');
    localStorage.setItem('ff.autoBackup.v1.' + key.slice('ff.system-notices.'.length), JSON.stringify({enabled:true}));
  }""")
- if args.upgrade_from and root!=candidate:
+ if args.upgrade_from and not args.upgrade_after_backup:
   root=candidate
   print('Switch renderer on same origin with existing offline profile',flush=True)
  page.reload()
@@ -350,9 +353,13 @@ with sync_playwright() as p:
      return count === 3;
    } finally { db.close(); }
  }""", timeout=15000)
- assert download_latest()!=replacement_file
+ before_upgrade=download_latest()
+ assert before_upgrade!=replacement_file
  print("PASS scheduled retry and seven-day backup without reload",flush=True)
  assert not page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).is_visible()
+ if args.upgrade_after_backup:
+  root=candidate
+  print('Switch renderer after encrypted backup rotation',flush=True)
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
@@ -366,7 +373,9 @@ with sync_playwright() as p:
  print('PASS backup failure in notifications after reopening, mark read and open settings',flush=True)
  with page.expect_download() as managed_download:
   page.get_by_role('button',name='הורדת הגיבוי האחרון').click()
- assert json.loads(Path(managed_download.value.path()).read_text())['mode']=='recipient'
+ reopened_backup=Path(managed_download.value.path()).read_bytes()
+ assert json.loads(reopened_backup)['mode']=='recipient'
+ assert before_upgrade==reopened_backup, 'Unexpected change to the managed backup on reopen'
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
  page.locator('ul[aria-label="תוצאות חיפוש"] button').first.wait_for()

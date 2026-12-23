@@ -40,7 +40,7 @@ assert.equal(old.pendingPaths().length, records.length + 1);
 const snapshot = JSON.stringify(old.state);
 assert.deepEqual(candidate.targetsFor(uid), installed.targetsFor(uid));
 
-async function reconnect(api) {
+async function reconnect(api, loseFirstAck = false) {
   const remote = new Map([
     [owner + 'tasks/deleted', { title: 'old' }],
     [owner + 'tasks/one', { title: 'stale' }],
@@ -55,6 +55,9 @@ async function reconnect(api) {
       connected();
       writes.push(path);
       remote.set(path, structuredClone(data));
+      if (loseFirstAck && writes.length === 1) {
+        throw Object.assign(Error('reply lost after commit'), { code: 'unavailable' });
+      }
     },
     async remove(path) {
       connected();
@@ -79,15 +82,17 @@ async function reconnect(api) {
   assert.deepEqual(writes, []);
   offline = false;
   await Promise.all([engine.syncNow(), engine.syncNow()]);
+  if (loseFirstAck) {
+    assert.deepEqual(db.pendingPaths(), old.pendingPaths());
+    assert.equal(writes.length, 1);
+  }
   await engine.syncNow();
   engine.stop();
-  assert.deepEqual(
-    writes.sort(),
-    old
-      .pendingPaths()
-      .map(([p]) => p)
-      .sort(),
-  );
+  const expected = old.pendingPaths().map(([p]) => p);
+  // With a lost acknowledgement there is a transport retry at the same document path.
+  if (loseFirstAck) expected.unshift(expected[0]);
+  assert.deepEqual(writes, expected);
+  assert.equal(remote.size, records.length);
   assert.deepEqual(db.pendingPaths(), []);
   const rollback = new installed.LocalDb(JSON.parse(JSON.stringify(db.state)), true);
   for (const [path, data] of records) {
@@ -98,5 +103,8 @@ async function reconnect(api) {
   assert.deepEqual(rollback.pendingPaths(), []);
   return db.state;
 }
-assert.deepEqual(await reconnect(candidate), await reconnect(installed));
+const reference = await reconnect(installed);
+assert.deepEqual(await reconnect(candidate), reference);
+assert.deepEqual(await reconnect(installed, true), reference);
+assert.deepEqual(await reconnect(candidate, true), reference);
 console.log('Installed queue, offline retry, concurrent reconnect, history and rollback match.');

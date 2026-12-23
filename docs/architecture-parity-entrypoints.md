@@ -6,6 +6,41 @@ it stores. Keep main-only changes separate from refactor regressions. Use
 fictitious data; record browser, emulator and installed-client evidence
 separately.
 
+## 23 December 2026 - main compatibility checkpoint after #87
+
+**Release status: hold.** This supersedes the older 250-recipient entry below.
+The starting trial was `33b3e51d067bbad228d816ec5ead09b98bb47809`.
+The tested main baseline is `0bbfbfe44a2a12c79846759703ff6e136cfe6331`.
+The code candidate is `d500219cf8858e562ddc373c79c8c306a949fa77`.
+No deployment or production configuration change was made.
+
+| Path | Evidence | Remaining release check |
+| --- | --- | --- |
+| Phone call routing | [bd03617](https://github.com/shuey0504134506-web/family-finance/commit/bd036172291065e17389a4ac6ba3995e8d06cb3f) includes main #87. Pilot tests cover category key 8, partial final pages, older ongoing calls, recent expenses and income, and business boundaries. | Test real provider key delivery, timing, playback and consent with dedicated synthetic accounts. |
+| Installed admin clients | [42a37ce](https://github.com/shuey0504134506-web/family-finance/commit/42a37ce50746c562d2657e71e4346bff06d977f4) accepts the released content payload, including empty buttons, without demanding newer metadata. Both paths require current admin authorization. Requests containing any receipt or audience metadata stay on the strict path. | Test a released admin build against the candidate backend, including withdrawal and attachment access. Old clients do not send an idempotency key. |
+| Group delivery | [d500219](https://github.com/shuey0504134506-web/family-finance/commit/d500219cf8858e562ddc373c79c8c306a949fa77) restores the main group selection limit of 500 for buttons and polls. Fake storage tests exercise replay of the same poll, attachment and receipt. | Verify full transaction capacity in isolated Firestore. New structured broadcasts preflight the audience and still fail closed above 500 approved accounts. Main's broadcast route has no equivalent cap. Do not claim unlimited broadcast parity. |
+| Sync and local storage | [1bc6852](https://github.com/shuey0504134506-web/family-finance/commit/1bc6852821760a2b9242fd570120de0e2a477411) matches main's target order. Run `node tools/reliability/upgrade-queue.mjs ../baseline`. Main serialized a seven-write queue plus a deletion. Both engines retained it offline, applied each operation once after concurrent reconnects and produced the same state readable by main. | Loss of the first acknowledgment prompted a second transport attempt at the same document path in both engines, with one final record. Two physical clients remain untested. |
+| Offline profile and backups | Build both desktop renderers and the trial phone renderer. Run `python tools/reliability/smoke.py --upgrade-from ../baseline/desktop/dist` with a Chromium executable. The same offline browser profile reopened on trial after creating records on main. Encrypted backup, failed rotation, scheduled retry, and repeat restore checks passed. In a second run with `--upgrade-after-backup`, the latest managed backup was byte-identical across builds. Both main backups restored in clean trial profiles. | Native vault, clean installation, OS permissions, and signed update tests. Browser storage is a simulation. |
+| Packaging | [5b74975](https://github.com/shuey0504134506-web/family-finance/commit/5b749755070d9046337a2c87f0493b9e01fd796c) includes split runtime dependencies in the local candidate archive and tests the extracted export list. The trial has 26 matching main Firebase endpoints plus the audience preview. | Signed Android and Windows verification and private artifact scans remain open. |
+
+Local results: 803 app tests, 77 desktop tests with simulated platform APIs,
+225 server and pilot tests (two emulator cases skipped), type checks, lint,
+Java transfer checks, Web and renderer builds, 18 visual comparisons and six settings navigation comparisons at 240, 390 and 1200px in Hebrew and English. All three production dependency audits reported zero
+known vulnerabilities. Rule files, Firebase configuration, Android manifest,
+dependency lockfiles and production deployment workflows match main. The rules
+run was stopped by automatic approval review over a public Firebase connection.
+No pass is claimed for this run. Repeat in a network-isolated environment,
+including account removal and admin workspace tests.
+
+Before merging, fetch both refs again and verify main is still an ancestor.
+Any new main changes require fresh reconciliation and affected tests.
+Deployment order matters: a push to main may publish Pages automatically,
+whereas Functions and Hosting have manual workflows. Confirm the compatible
+backend and its audience preview are available before serving the new client.
+Preserve the previous versioned build and its configuration for rollback.
+A client rollback must retain the compatible backend while newer clients exist.
+Never restore a stale database snapshot over newer user writes.
+
 ## 23 December 2026 - reconciliation through phone update #86
 
 Started on trial `0247982829270ba70266fa369b701d7b9c8b7678`. The first main
