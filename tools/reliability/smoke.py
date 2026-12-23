@@ -404,7 +404,9 @@ with sync_playwright() as p:
     assert not restore.is_enabled()
   clean.get_by_role('link',name='חיפוש',exact=True).click()
   clean.locator('#search-text').fill('Synthetic Merchant')
-  assert clean.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
+  results=clean.locator('ul[aria-label="תוצאות חיפוש"] button')
+  results.filter(has_text='Synthetic Merchant').first.wait_for()
+  assert results.count()==1
   clean.close()
   print('PASS clean profile and repeat restore:',label,flush=True)
  # Android's offline renderer has a dedicated phone shell and IndexedDB vault.

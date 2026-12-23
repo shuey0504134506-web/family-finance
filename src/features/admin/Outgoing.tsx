@@ -1,3 +1,4 @@
+import { filePayload, restoreAttachment, type Payload } from '../../services/noticeAttachments';
 import { useState, useRef } from 'react';
 import {
   MAX_ATOMIC_NOTICE_GROUP,
@@ -11,21 +12,17 @@ import { NoticeEditor } from './NoticeEditor';
 import { AdminPollResults } from './AdminPollResults';
 import { createNoticeDelivery } from '../../services/outgoingDelivery';
 import { auth } from '../../firebase/config';
-import { FilePicker, filePayload } from './NoticeFile';
-import { workspace, useRows, useHold, type Row } from './workspace';
+import { FilePicker } from './NoticeFile';
+import { useRows, useHold, useWorkspaceAction } from './workspace';
+import { workspace, type Row } from '../../services/adminWorkspace';
 
-type Draft = Row & { title: string; content: Content; file: Awaited<ReturnType<typeof filePayload>> };
+type Draft = Row & { title: string; content: Content; file: Payload | null };
 type Sent = Pick<Draft, 'id' | 'text' | 'title'> & {
   count: number;
   createdAt: number;
   file: string | null;
   content: Content | null;
 };
-function restore(file: Draft['file']) {
-  if (file)
-    return new File([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], file.name, { type: file.mime });
-}
-
 export function Outgoing({
   users,
   initial,
@@ -46,8 +43,9 @@ export function Outgoing({
   const [code, setCode] = useState<string | null>(null);
   const [content, setContent] = useState<Content>({ buttons: [] });
   const [file, choose] = useState<File>();
-  const [busy, wait] = useState(false);
-  const [status, tell] = useState('');
+  const { busy, status, tell, run } = useWorkspaceAction(
+    'הפעולה לא הושלמה. רעננו ובדקו את הרשימה לפני ניסיון נוסף.',
+  );
   const [all, broadcast] = useState(false);
   const [selected, select] = useState<string[]>(initial ?? []);
   const [term, search] = useState('');
@@ -61,7 +59,7 @@ export function Outgoing({
     setTitle(d?.title ?? '');
     setText(d?.text ?? '');
     setContent(d?.content ?? { buttons: [] });
-    choose(restore(d?.file ?? null));
+    choose(restoreAttachment(d?.file ?? null));
     setCode(null);
     open(true);
     tell('');
@@ -69,18 +67,6 @@ export function Outgoing({
     broadcast(false);
     select(initial ?? []);
     top.current?.scrollIntoView({ block: 'start' });
-  }
-  async function run(task: () => Promise<void>) {
-    if (busy) return;
-    wait(true);
-    tell('');
-    try {
-      await task();
-    } catch {
-      tell('הפעולה לא הושלמה. רעננו ובדקו את הרשימה לפני ניסיון נוסף.');
-    } finally {
-      wait(false);
-    }
   }
   async function submit(send: boolean) {
     let extra: Content;
@@ -191,7 +177,13 @@ export function Outgoing({
               <button className="link-btn" onClick={() => select([])}>
                 ניקוי בחירה ({available.length})
               </button>
-              {available.length > limit && <p>{limit===MAX_ATOMIC_NOTICE_GROUP?"אפשר לבחור עד 250 נמענים בקבוצה.":"אפשר לבחור עד 500 נמענים בקבוצה."}</p>}
+              {available.length > limit && (
+                <p>
+                  {limit === MAX_ATOMIC_NOTICE_GROUP
+                    ? 'אפשר לבחור עד 250 נמענים בקבוצה.'
+                    : 'אפשר לבחור עד 500 נמענים בקבוצה.'}
+                </p>
+              )}
             </>
           )}
           <button

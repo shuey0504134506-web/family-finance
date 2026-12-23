@@ -1,4 +1,5 @@
-import {FilePicker,filePayload} from './NoticeFile';
+import {filePayload} from '../../services/noticeAttachments';
+import {FilePicker} from './NoticeFile';
 import { useSyncNotice } from '../sync/SyncNotice';
 import { privateStorage } from '../../services/devicePrivacy';
 import { useEffect, useMemo, useState } from 'react';

@@ -1,4 +1,4 @@
-import { type FileInfo } from '../admin/NoticeFile';
+import { type FileInfo } from '../../services/noticeAttachments';
 import { type PhoneDraft } from '../transactions/PhoneExpense';
 import { createContext } from 'react';
 import { type UpdateInfo } from '../../native/appUpdate';

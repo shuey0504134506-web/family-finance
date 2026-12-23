@@ -1,4 +1,5 @@
-import { FilePicker, filePayload } from './NoticeFile';
+import {filePayload} from '../../services/noticeAttachments';
+import { FilePicker } from './NoticeFile';
 import { useState } from 'react';
 import { deleteMessage, replyToMessage, type AdminMessage } from '../../services/adminService';
 import { REPLY_TEMPLATES } from './adminTools';

@@ -1,13 +1,7 @@
-import { httpsCallable, getFunctions } from 'firebase/functions';
-import { app } from '../../firebase/config';
+import { workspace, type Row, type ListArea } from '../../services/adminWorkspace';
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 
-export type Row = { id: string; updatedAt: number; text: string };
-export async function workspace<T>(area: string, action: string, args: object = {}) {
-  const call = httpsCallable<unknown, T>(getFunctions(app, 'europe-west1'), 'adminWorkspace', { timeout: 300000 });
-  return (await call({ area, action, ...args })).data;
-}
-export function useRows<T extends Row>(area: string) {
+export function useRows<T extends Row>(area: ListArea) {
   const [rows, set] = useState<T[]>([]);
   const [more, show] = useState(false);
   const [error, fail] = useState('');
@@ -58,4 +52,25 @@ export function useHold() {
     onPointerCancel: cancel,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
+}
+
+export function useWorkspaceAction(failure: string) {
+  const [status, tell] = useState('');
+  const [busy, wait] = useState(false);
+  const running = useRef(false);
+  async function run(task: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    wait(true);
+    tell('');
+    try {
+      await task();
+    } catch {
+      tell(failure);
+    } finally {
+      running.current = false;
+      wait(false);
+    }
+  }
+  return { busy, status, tell, run };
 }

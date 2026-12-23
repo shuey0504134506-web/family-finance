@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 from visual_parity import ENTRY, serve_fixture
 
 
-def exercise(browser, origin, width, scope, tab):
+def exercise(browser, origin, width, scope, tab, drag=False):
     context = browser.new_context(viewport={"width": width, "height": 800},
                                   locale="he-IL", timezone_id="Asia/Jerusalem",
                                   service_workers="block", reduced_motion="reduce")
@@ -53,8 +53,14 @@ def exercise(browser, origin, width, scope, tab):
         button("שינוי שם: " + a, row(a)).click()
         submit("שמירה", c)
         observe(c, b)
-        button("איחוד: " + c, row(c)).click()
-        button("איחוד: " + b, row(b)).click()
+        if drag:
+            # Center the adjacent test rows before starting native pointer capture.
+            grip = row(c).locator(".category-grip")
+            grip.evaluate("node => node.scrollIntoView({block:'center'})")
+            grip.drag_to(row(b))
+        else:
+            button("איחוד: " + c, row(c)).click()
+            button("איחוד: " + b, row(b)).click()
         submit("אישור האיחוד")
         row(b).wait_for(state="detached")
         observe(c)
@@ -82,6 +88,7 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--chromium")
+    parser.add_argument("--drag", action="store_true")
     args = parser.parse_args()
     with ExitStack() as stack:
         origins = [stack.enter_context(serve_fixture(path)) for path in (args.baseline, args.candidate)]
@@ -90,7 +97,7 @@ def main():
         for width in (240, 390, 1200):
             for scope in ("household", "business", "business.b2"):
                 for tab in ("הוצאות", "הכנסות", "חובות"):
-                    before, after = (exercise(browser, origin, width, scope, tab) for origin in origins)
+                    before, after = (exercise(browser, origin, width, scope, tab, args.drag) for origin in origins)
                     assert before == after, (width, scope, tab, before, after)
                     print(width, scope, tab, "create, rename, merge, undo and isolation match", flush=True)
 
