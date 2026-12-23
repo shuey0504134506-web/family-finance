@@ -20,8 +20,8 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
   function query(name,filters=[],sort='',length=Infinity,after=''){
     return {name,filters,sort,length,after,
       where:(field,op,value)=>{assert.equal(op,'==');return query(name,[...filters,[field,value]],sort,length);},
-      orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,field,length);},
-      startAfter:id=>query(name,filters,sort,length,id),limit:limit=>query(name,filters,sort,limit,after)};
+      orderBy:(field,direction)=>{if(field!=='__name__')assert.equal(direction,'desc');return query(name,filters,sort||field,length);},
+      startAfter:(value,id)=>query(name,filters,sort,length,id?{date:value,id}:value),limit:limit=>query(name,filters,sort,limit,after)};
   }
   const batches=[];
   db={doc:path=>path==='phoneConfig/paired'?{get:async()=>({data:()=>({...env,live,guided,initialized:true})})}:path,collection:c=>({...query(c),doc:id=>({path:c+'/'+id,delete:async()=>delete records[c+'/'+id]})}),
@@ -32,8 +32,11 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
           batches.push(refs);
           return Promise.all(refs.map(r=>this.get(r)));
         },
-        get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&k.slice(r.name.length+1)>r.after&&r.filters.every(([field,value])=>records[k][field]===value))
-          .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort])):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
+        get:async r=>r.name?{docs:Object.keys(records).filter(k=>k.startsWith(r.name+'/')&&(r.sort==='date'
+            ? records[k].date!==undefined&&(!r.after||records[k].date<r.after.date||
+              (records[k].date===r.after.date&&k.slice(r.name.length+1)<r.after.id))
+            : k.slice(r.name.length+1)>r.after)&&r.filters.every(([field,value])=>records[k][field]===value))
+          .sort((a,b)=>r.sort==='__name__'?a.localeCompare(b):r.sort?String(records[b][r.sort]).localeCompare(String(records[a][r.sort]))||b.localeCompare(a):0).slice(0,r.length).map(k=>({id:k.split('/').pop(),data:()=>records[k]}))}:({data:()=>structuredClone(records[path(r)])}),
         set:(r,v)=>records[path(r)]=structuredClone(v),create:(r,v)=>{assert.ok(!records[r]);records[r]=v;},
         delete:r=>delete records[path(r)]});
     }};
@@ -770,8 +773,8 @@ test('guided categories rank by count, respect household and page without record
   assert.match(prompt,/לנושא 9 הקישו אחת.*למזון הקישו שתיים.*לקטגוריות נוספות הקישו שמונה/);
   assert.doesNotMatch(prompt,/record/);
   prompt=await choose(call,prompt,'8');
-  assert.match(prompt,/לעמוד הקודם הקישו ארבע/);
-  prompt=await choose(call,prompt,'4');
+  assert.match(prompt,/לעמוד הקודם הקישו תשע/);
+  prompt=await choose(call,prompt,'9');
   for(const value of ['1','1','1'])prompt=await choose(call,prompt,value);
   assert.ok(rows().some(([,t])=>t.categoryId==='a9'&&t.amountAgorot===10000));
 });
@@ -982,4 +985,94 @@ test('only a still-authorized legacy line may migrate to independent calls',asyn
   assert.match(await call({ApiCallId:'migrated'}),/הקישו חמש/);
   records['approvals/demo'].status='blocked';
   assert.match(await call({ApiCallId:'blocked'}),/hangup/);
+});
+
+for(const [type,action] of [['expense','1'],['income','2']]){
+  for(const total of [7,8,14,15,21,22]){
+    test(type+' category navigation over '+total+' entries with cumulative callbacks',async()=>{
+      const {request,call,records,rows}=setup(true,()=>{},{counterparty:'חנות'},undefined,true);
+      delete records['users/demo/categories/food'];
+      for(let i=1;i<=total;i++)records['users/demo/categories/c'+i]={
+        scope:'household',active:true,type,name:'נושא '+i,sortOrder:i,
+      };
+      const body={pin:(await request({consent:true})).pin};
+      let prompt=await call(body);
+      async function press(...values){
+        for(const value of values){
+          const key=keyOf(prompt);
+          assert.ok(key&&!Object.hasOwn(body,key),prompt);
+          body[key]=value;
+          prompt=await call({...body});
+        }
+      }
+      await press('1',action,'12','05','ok');
+      const last=Math.ceil(total/7);
+      for(let page=1;page<=last;page++){
+        if(page>1){
+          await press('8');
+          assert.equal(await call({...body}),prompt);
+          assert.match(prompt,/לעמוד הקודם הקישו תשע/);
+          await press('9');
+          assert.ok(prompt.includes('עמוד '+(page-1)+' בחרו'));
+          await press('8');
+        }
+        assert.ok(prompt.includes('לנושא '+(7*page-6)+' הקישו אחת'),prompt);
+        assert.equal(prompt.includes('לקטגוריות נוספות הקישו שמונה'),page<last);
+        assert.doesNotMatch(prompt,/null|undefined|hangup/);
+      }
+      await press('8');
+      assert.match(prompt,/אין קטגוריות נוספות/);
+      if(total%7)await press('7');
+      assert.ok(prompt.includes('לנושא '+total+' הקישו'));
+      await press(String((total-1)%7+1),'1');
+      assert.ok(prompt.includes('נושא '+total));
+      await press('1');
+      assert.equal(rows().length,1);
+      assert.equal(rows()[0][1].categoryId,'c'+total);
+    });
+  }
+  test(type+' main menu reads just the three latest matching rows and returns to main',async()=>{
+    const {request,call,records}=guidedSetup();
+    let prompt=await call({pin:(await request({consent:true})).pin});
+    const key=type==='expense'?'3':'4';
+    prompt=await choose(call,prompt,key);
+    assert.match(prompt,/אין .* להצגה/);
+    prompt=await choose(call,prompt,'3');
+    for(const i of [2,4,1,3,5])records['users/demo/householdTransactions/r'+i]={
+      type:i===5?(type==='expense'?'income':'expense'):type,date:'2026-01-0'+i,amountAgorot:i*10000,
+    };
+    prompt=await choose(call,prompt,key);
+    assert.match(prompt,/400 שקלים.*300 שקלים.*200 שקלים/);
+    assert.doesNotMatch(prompt,/100 שקלים|500 שקלים/);
+    assert.match(await choose(call,prompt,'3'),/התפריט הראשי/);
+  });
+}
+
+test('recent activity uses date and id across ties, bounds sparse scans and forgets abandoned cursors',async()=>{
+  const {request,call,records}=guidedSetup();
+  const add=(n,type)=>records['users/demo/householdTransactions/r'+n]={
+    type,date:'2026-01-01',amountAgorot:n*100,
+  };
+  for(let i=100;i<400;i++)add(i,[399,250,110,101].includes(i)?'income':'expense');
+  let p=await call({pin:(await request({consent:true})).pin});
+  const press=async key=>p=await choose(call,p,key);
+  assert.match(await press('4'),/399 שקלים.*להמשך חיפוש תנועות קודמות הקישו ארבע/);
+  assert.match(await press('4'),/250 שקלים.*להמשך חיפוש/);
+  assert.match(await press('4'),/110 שקלים/);
+  assert.doesNotMatch(p,/399 שקלים|101 שקלים|להמשך חיפוש/);
+  await press('3');await press('4');await press('3');
+  assert.match(await press('3'),/398 שקלים.*397 שקלים.*396 שקלים/);
+  assert.doesNotMatch(p,/להמשך חיפוש/);
+  await press('3');
+  assert.match(await press('4'),/399 שקלים/);
+});
+
+test('recent business history never crosses accounts when continuing a sparse scan',async()=>{
+  const {press,records}=await businessCall();
+  for(let i=100;i<260;i++)records['users/demo/businessTransactions/r'+i]={
+    type:'income',businessId:i<103?'b1':'main',amountAgorot:i*100,date:'2026-01-01',
+  };
+  assert.match(await press('3','4'),/להמשך חיפוש/);
+  assert.match(await press('4'),/102 שקלים.*101 שקלים.*100 שקלים/);
+  assert.match(await press('3','4','0','2','4'),/259 שקלים.*258 שקלים.*257 שקלים/);
 });
