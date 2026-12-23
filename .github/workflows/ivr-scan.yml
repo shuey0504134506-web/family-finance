@@ -1,0 +1,36 @@
+name: Verify and scan phone server candidate
+on:
+  push:
+    branches: ['checks/ivr-candidate-5484befc']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Package exact server source
+        run: |
+          git archive --format=tar HEAD functions | tar -tf - > "$RUNNER_TEMP/files"
+          git ls-files -z functions | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/manifest"
+          sha256sum "$RUNNER_TEMP/manifest"
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$RUNNER_TEMP/ivr.tgz" functions
+          sha256sum "$RUNNER_TEMP/ivr.tgz"
+      - name: Scan backend before deployment
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd || test -f /var/lib/clamav/daily.cld
+          clamscan --infected -r functions "$RUNNER_TEMP/ivr.tgz"
+      - uses: actions/upload-artifact@v4
+        with:
+          path: ${{ runner.temp }}/ivr.tgz
+          name: verified-ivr
+          retention-days: 1
