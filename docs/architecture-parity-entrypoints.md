@@ -6,6 +6,50 @@ it stores. Keep main-only changes separate from refactor regressions. Use
 fictitious data; record browser, emulator and installed-client evidence
 separately.
 
+## 23 December 2026 - reconciliation through phone update #86
+
+Started on trial `0247982829270ba70266fa369b701d7b9c8b7678`. The first main
+snapshot was `cd0d3ceb9960278e3fe32f95ad5f9307ca1e7e3e`. The last was
+`d54a3e8935a406d07f63a7044e3282b5409e0d0e`. The second change affected only
+phone server code and its tests. Earlier entries below are historical.
+The trial includes both main parents. Nothing here is deployment approval.
+
+| Component | Active paths and evidence | Still open |
+| --- | --- | --- |
+| Category manager | CategoryScreen delegates edge scrolling to useCategoryAutoScroll. Compared creation, rename, merge and undo with buttons and with Chromium pointer drags. Both variants passed all 27 combinations of width (240, 390, 1200), household or two businesses, and expense, income or debt. | Sustained touch at the edge, concurrent editors and native accessibility. |
+| Payments, cheques, forecast and schedules | Matched add, edit, cancel, receipt retention/removal, standing order and custom payment paths at three widths. The synthetic 6,000-row forecast had 103 entries in each build. | Multi-client cheque processing, installed upgrades and loan history after offline conflicts. |
+| Settings and AI | settings_parity.py covers filtering, no results, clearing, opening phone settings and going back in Hebrew and English. All six width/language combinations matched. The 18 software-raster image checkpoints cover home, receipt form and settings. ActionComposer maps service suggestions through prepareActionRow. | Real registration, device microphone, provider keys and network errors with actual providers. |
+| Phone | phoneTicket and incoming calls share session validation. Guided calls have an independent generation where allowed by main. Transcription still checks consent. List reads, playback choices, marking, replay, skipped items and migration are exercised by the pilot suite. | Carrier audio, actual timing, recording and end-to-end delivery to a signed-in client. |
+| Import and sync | useImportSheets owns parsing, overrides, row edits and cancellable history lookups. ShoppingReview uses the shopping parser and list service. Account appearance documents use syncTargets. Tests cover retry and isolation. | A real reconnect with lost acknowledgments and two installed clients. Exactly-once behavior after an ambiguous server response remains unproven. |
+| Admin | AdminScreen keeps account and log state above navigation. AccountList, AdminLog, Development and Outgoing render sections. The adminWorkspace and noticeAttachments services separate remote calls and file operations. Compared visible text and routes for account selection, single and group compose, and an empty log against a synthetic admin fixture at three widths. No actual send. | Detailed permission combinations, drafts across sessions and withdrawal during live concurrent changes. |
+| Storage and backups | Firestore and Storage rule sources equal main. Clean browser profiles restored old and new encrypted backups. Repeating each restore was disabled and search returned a single matching record. Chromium smoke covered rotation failure, scheduled retry and the Android offline renderer. | Real clean installs and keystore persistence. Storage rules were source-compared only. |
+| Android and Windows | Android update transfer, trust checks, filenames and export storage are separate from Capacitor. Java 21 compiled application Java against Android 14 Robolectric classes, Capacitor 8.6.3 and AndroidX, using a temporary R stub. NativeTransferTest exercises pure Java. Electron guards frame identity centrally before storage, file picker and updater handlers. | Signed APK, real widget, MediaStore, package upgrade and installed Windows IPC, picker and installer. |
+| Tools | The two help screenshot encoders share help_assets.py. Synthetic outputs were byte-identical to main. Failed image reads leave the previous gallery intact. Runtime graph review retained type-only modules, test helpers, build plugins and platform aliases. | The graph measures reachability only. Further review of complex components, server handlers, maintenance, capture and build scripts is still required. |
+
+### Security and test boundaries
+
+The trial retains its additional adminPrepareNoticeBroadcast call, explicit
+audience confirmation and atomic limit of 250 for structured deliveries.
+Plain group messages retain the 500-recipient selection limit. This is a
+known difference from main. Retry tests cover an unchanged structured
+message while the sending view stays mounted, without claiming general
+exactly-once delivery. The 26 main Firebase endpoint names, triggers and
+runtime options matched. No production calls, keys or user records were used.
+
+Trial suites passed 802 application, 77 simulated desktop, 204 server/pilot,
+77 Firestore emulator and one standalone account-removal emulator test.
+The main server/pilot suites passed 167 tests. One large import comparison
+exceeded its five-second test timeout during parallel builds. It passed alone
+and with reduced worker concurrency without increasing its timeout. The
+restore test now waits for the matching merchant before checking uniqueness.
+Browser comparisons use synthetic data, including an in-memory admin fixture
+with fake callables. No physical device was tested.
+
+Local medians for main and trial were 63.76 and 26.81 ms respectively for
+forecast calculation, and 110.73 and 0.024 ms for 100 task selections with
+20,150 local documents. These exclude rendering and network access.
+They do not establish a whole-app speedup.
+
 ## 22 December 2026 - payment changes and runtime verification
 
 The resumed checkout started at `540b187152951abb3e3b46a210a8be7ce06fa0a1`.
