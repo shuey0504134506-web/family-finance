@@ -786,7 +786,7 @@ test('each guided key batches session and permissions without reusing an old aut
   assert.equal(batches.length,2);
   assert.match(batches[0][0],/^phoneCalls\//);
   assert.match(batches[0][1],/^phoneLinks\//);
-  assert.deepEqual(batches[1],['approvals/demo','aiAccess/demo']);
+  assert.deepEqual(batches[1],['approvals/demo']);
   records['approvals/demo'].status='blocked';
   assert.match(await choose(call,actions,'1'),/לא ניתן לאשר/);
   assert.equal(batches.length,4);
@@ -913,3 +913,73 @@ for(const [digit,col,field] of [['5','shoppingItems','name'],['6','tasks','title
     });
   }
 }
+
+test('pair without AI and use all non-speech options without provider permissions',async()=>{
+  const {request,call,records,batches}=guidedSetup();
+  delete records['aiAccess/demo'];delete records['aiConfig/main'];
+  const ticket=await request({consent:true});
+  assert.equal(ticket.transcription,false);
+  await call({pin:ticket.pin});
+  records['users/demo/shoppingItems/a']={scope:'household',name:'חלב',bought:false};
+  records['users/demo/tasks/a']={scope:'household',title:'לקנות',done:false};
+  batches.length=0;
+  for(const [key,match] of [['2',/יתרת התנועות/],['3',/הוצאות/],['4',/הכנסות/],['5',/חלב/],['6',/לקנות/]]){
+    const next=b=>call({...b,ApiCallId:'noai'+key});
+    const list=await choose(next,await next({}),key);
+    assert.match(list,match);
+    if(key>='5')assert.match(await choose(next,list,'1'),/סוף הרשימה/);
+  }
+  assert.ok(!batches.flat().some(k=>k.includes('aiAccess')));
+  assert.ok(saved(records,'shoppingItems')[0].bought&&saved(records,'tasks')[0].done);
+  await request({cancel:true});
+  assert.match(await call({ApiCallId:'disconnected'}),/=pin/);
+});
+test('no speech consent: draft stays manual even when a key is added later',async()=>{
+  let calls=0;
+  const {request,call,records}=setup(true,()=>calls++,{title:'חלב'},undefined,true);
+  const grant=records['aiAccess/demo'];
+  delete records['aiAccess/demo'];
+  const {pin}=await request({consent:true});
+  records['aiAccess/demo']=grant;
+  let p=await call({pin});
+  for(const key of ['1','6','ok'])p=await choose(call,p,key);
+  assert.match(p,/טיוטה להשלמה/);
+  assert.match(await choose(call,p,'1'),/נשלחה להשלמה/);
+  const event=saved(records,'notificationEvents')[0];
+  assert.ok(event.popup&&event.phoneDraft.recordings.title);
+  assert.equal(calls,0);
+  assert.equal(saved(records,'shoppingItems').length,0);
+  delete records['aiAccess/demo'];
+  const id=Object.keys(records).find(k=>k.includes('/notificationEvents/')).split('/').pop();
+  assert.ok((await request({resolve:id,title:'חלב',kind:'shopping'})).resolved);
+  assert.equal(saved(records,'shoppingItems')[0].name,'חלב');
+});
+test('removing Groq does not drop an independent line or start transcription',async()=>{
+  const {request,call,records}=guidedSetup();
+  await call({pin:(await request({consent:true})).pin});
+  records['aiAccess/demo']={personal:true,actionsAt:8,providers:[],actionsEnabled:false};
+  assert.equal((await request({status:true})).linked,true);
+  const next=b=>call({...b,ApiCallId:'changed'});
+  let p=await next({});
+  for(const key of ['1','5','ok'])p=await choose(next,p,key);
+  assert.match(p,/טיוטה להשלמה/);
+  await choose(next,p,'1');
+  assert.ok(saved(records,'notificationEvents')[0].popup);
+});
+test('only a still-authorized legacy line may migrate to independent calls',async()=>{
+  const {request,call,records}=guidedSetup();
+  await call({pin:(await request({consent:true})).pin});
+  const byPrefix=p=>records[Object.keys(records).find(k=>k.startsWith(p+'/'))];
+  const owner=byPrefix('phoneOwners'),link=byPrefix('phoneLinks');
+  delete owner.lines[0].independent;delete link.speechEpoch;
+  link.epoch=owner.epoch=111;
+  records['aiAccess/demo'].actionsAt=222;
+  assert.match(await call({ApiCallId:'legacyBlocked'}),/hangup/);
+  assert.equal((await request({status:true})).linked,false);
+  records['aiAccess/demo'].actionsAt=111;
+  assert.match(await call({ApiCallId:'legacyValid'}),/הקישו חמש/);
+  delete records['aiAccess/demo'];
+  assert.match(await call({ApiCallId:'migrated'}),/הקישו חמש/);
+  records['approvals/demo'].status='blocked';
+  assert.match(await call({ApiCallId:'blocked'}),/hangup/);
+});

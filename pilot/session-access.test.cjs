@@ -39,9 +39,6 @@ test('session-only guided pairing, repeat caller, revocation and account gates',
   for(const [key,value] of [
     ['approvals/sample',{status:'blocked'}],
     ['approvals/sample',{status:'approved',payment:{dueAt:1}}],
-    ['aiAccess/sample',{actionsEnabled:false}],
-    ['aiAccess/sample',{...grant,personal:true,providers:[]}],
-    ['aiConfig/main',{actionsEnabled:false}],
     ['phoneConfig/paired',{...config,guided:false}]
   ]){
     const old=data.get(key);data.set(key,value);
@@ -49,7 +46,17 @@ test('session-only guided pairing, repeat caller, revocation and account gates',
     assert.match(await call(),/hangup/);
     data.set(key,old);
   }
-  data.set('aiAccess/sample',{...grant,actionsAt:43});
-  assert.match(await call(),/hangup/);
+  for(const [key,value] of [
+    ['aiAccess/sample',{actionsEnabled:false}],
+    ['aiAccess/sample',{...grant,personal:true,providers:[]}],
+    ['aiConfig/main',{actionsEnabled:false}],
+    ['aiAccess/sample',{...grant,actionsAt:43}]
+  ]){
+    data.set(key,value);
+    assert.match(await call(),/^read=/);
+    assert.equal((await ticket({status:true})).linked,true);
+  }
+  await ticket({cancel:true});
+  assert.match(await call(),/=pin/);
   assert.equal((await ticket({status:true})).linked,false);
 });

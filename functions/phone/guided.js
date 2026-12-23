@@ -89,7 +89,7 @@ function fieldPrompt(s,random){
     const d=s.draft;
     const summary=[actions[kinds.indexOf(d.kind)],d.amountText&&amount(Math.round(Number(d.amountText)*100)),
       d.direction==='owe'?'אני חייב':d.direction==='owed'?'חייבים לי':'',payments[d.payment],d.categoryLabel].filter(Boolean).join(' ');
-    return play(s,'guidedConfirm',['לאישור תמלול ושמירה אוטומטית','לביטול'],summary);
+    return play(s,'guidedConfirm',[s.manualOnly?'לשמירת טיוטה להשלמה באפליקציה':'לאישור תמלול ושמירה אוטומטית','לביטול'],summary);
   }
   if(field==='direction')return play(s,'guidedDirection',['אם אתם חייבים','אם חייבים לכם']);
   if(field==='category')return {categories:true};
@@ -285,12 +285,19 @@ async function listPrompt(t,db,s,mark=false,now=Date.now()){
   const businessId=s.business?.id;
   const path='users/'+s.uid+(shopping?'/shoppingItems':'/tasks');
   const flag=shopping?'bought':'done';
-  let update,notice='';
+  let query=db.collection(path).where('scope','==',businessId?'business':'household');
+  if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
+  query=query.orderBy(FieldPath.documentId());
+  const readPage=limit=>t.get((list.cursor?query.startAfter(list.cursor):query).limit(limit));
+  let update,firstPage,notice='';
   const resume=s.phase==='guidedPaused'&&list.version;
   if(mark||resume){
     if(mark&&(s.dry||s.phase!=='guidedItem'||!list.cursor||!list.version))throw Error('invalid item');
     const ref=db.doc(path+'/'+list.cursor);
-    const doc=await t.get(ref);
+    // The current row and the next candidate share a transaction snapshot.
+    // Revalidate before marking. A paused call only rereads its current row.
+    const [doc,next]=await Promise.all([t.get(ref),mark?readPage(1):undefined]);
+    firstPage=next;
     const row=doc.data();
     if(matchesCategory(row,businessId)&&!row[flag]&&version(doc,row)===list.version){
       if(resume)return speakItem(s,safe(shopping?row.name:row.title).replace(/ +/g,' ').trim());
@@ -299,13 +306,11 @@ async function listPrompt(t,db,s,mark=false,now=Date.now()){
   }
   delete list.version;
   delete list.next;
-  let query=db.collection(path).where('scope','==',businessId?'business':'household');
-  if(businessId&&businessId!=='main')query=query.where('businessId','==',businessId);
-  query=query.orderBy(FieldPath.documentId());
   // Read one record for the common case. Bound scans of completed history.
   let result;
   for(const limit of [1,12,35]){
-    const {docs}=await t.get((list.cursor?query.startAfter(list.cursor):query).limit(limit));
+    const {docs}=firstPage||await readPage(limit);
+    firstPage=undefined;
     for(const doc of docs){
       list.cursor=doc.id;
       const row=doc.data();
