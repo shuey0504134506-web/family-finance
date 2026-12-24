@@ -55,10 +55,10 @@ function fixture({ rejectCommit = false, authCode, groupUsers = new Map(), failL
       const result = await callback({
         get: async ({ path: key }) => ({ data: () => docs.get(key) }),
         getAll: async (...args) => {
-          assert.deepEqual(args.pop(), { fieldMask: ['status'] });
+          assert.deepEqual(args.pop(), { fieldMask: ['status', 'deletionPending'] });
           calls.push(['recheck-approved', args.map(({ path }) => path)]);
           return args.map(({ path }) => ({
-            id: path.substring('approvals/'.length), data: () => docs.has(path) ? { status: docs.get(path).status } : undefined,
+            id: path.substring('approvals/'.length), data: () => docs.has(path) ? { status: docs.get(path).status, deletionPending: docs.get(path).deletionPending } : undefined,
           }));
         },
         set: ({ path: key }, data, opts) => {
@@ -185,7 +185,7 @@ test('deduplicates group audience, skips unavailable and administrator accounts,
   const selected = ['one', 'test-admin', 'two', 'one', 'disabled', 'missing', 'other-admin', 'out-of-scope'];
   assert.deepEqual(await deliver(groupRequest(selected, { file: attachment })), { requested: 7, sent: 2, skipped: 5 });
   assert.deepEqual(calls, [['lookup-group', ['disabled', 'missing', 'one', 'other-admin', 'out-of-scope', 'two']],
-    'transaction', ['notice:group', '', '', '2 חשבונות']]);
+    'transaction', ['recheck-approved', ['approvals/one','approvals/two']], ['notice:group', '', '', '2 חשבונות']]);
   assert.equal(docs.get('approvals/one').noticeHistory.length, 1);
   assert.deepEqual(docs.get('approvals/one').notice, docs.get('approvals/two').notice);
   for (const uid of ['test-admin', 'disabled', 'missing', 'other-admin', 'out-of-scope', 'outside']) {
@@ -428,4 +428,20 @@ test('a full installed-client audience shares one receipt, one file and one poll
     assert.equal(record.notice.id, id);
     assert.equal(record.notice.file.id, id);
   }
+});
+
+test('cannot recreate personal notice history after the deletion barrier was set', async () => {
+  const {docs, deliver}=fixture({beforeTransaction: docs=>docs.set(dst,{status:'blocked',deletionPending:true})});
+  await assert.rejects(deliver(request({file:attachment})),{code:'failed-precondition'});
+  assert.deepEqual(docs.get(dst),{status:'blocked',deletionPending:true});
+  assert.equal(docs.has(receipt),false);
+  assert.equal(docs.has(file),false);
+  assert.equal(docs.has(poll),false);
+});
+test('group delivery excludes a recipient deleted after the directory lookup', async () => {
+  const {docs, deliver}=fixture({groupUsers:new Map([['one',selectable('one')],['two',selectable('two')]]),
+    beforeTransaction:docs=>docs.set('approvals/one',{status:'blocked',deletionPending:true})});
+  assert.deepEqual(await deliver(groupRequest(['one','two'])),{requested:2,sent:1,skipped:1});
+  assert.deepEqual(docs.get('approvals/one'),{status:'blocked',deletionPending:true});
+  assert.equal(docs.get('approvals/two').noticeHistory.length,1);
 });

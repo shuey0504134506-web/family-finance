@@ -10,6 +10,7 @@ const { requireAdmin, requireActiveAccount, logAction, ADMIN_EMAILS, REGION } = 
  */
 const { noticeHandler, installedNotice } = require('./notice-contract');
 const { download } = require('./notice-files');
+const { availableRecipients, requireNotDeleting } = require('./notice-recipient');
 exports.downloadNoticeFile = onCall({ region: REGION }, async (request) => {
   const uid = await requireActiveAccount(request);
   return download(getFirestore(), uid, request.data?.id);
@@ -60,15 +61,19 @@ async function deliverInstalled({ uid, uids, title, text, content, file }) {
         .catch(() => null);
       if (user) excluded.add(user.uid);
     }
-    const targets = refs.filter((ref) => !excluded.has(ref.id));
+    const targets = [...new Map(refs.filter(ref => !excluded.has(ref.id)).map(ref => [ref.id, ref])).values()];
     const notice = await makeNotice();
+    let sent = 0;
     for (let i = 0; i < targets.length; i += 400) {
-      const batch = db.batch();
-      for (const ref of targets.slice(i, i + 400)) batch.set(ref, update(notice), options);
-      await batch.commit();
+      const refs = targets.slice(i, i + 400);
+      sent += await db.runTransaction(async tx => {
+        const available = await availableRecipients(tx, refs);
+        for (const ref of available) tx.set(ref, update(notice), options);
+        return available.length;
+      });
     }
-    await logAction(action, '', '', `${targets.length} חשבונות`);
-    return { sent: targets.length };
+    if (sent) await logAction(action, '', '', `${sent} חשבונות`);
+    return { sent };
   }
 
   // קבוצה נבחרת (למשל אחרי סינון ברשימת החשבונות): רשימת מזהים
@@ -91,11 +96,18 @@ async function deliverInstalled({ uid, uids, title, text, content, file }) {
     if (!target) throw new HttpsError('not-found', 'החשבון לא נמצא.');
     const ref = db.collection('approvals').doc(uid);
     if (!body) {
-      await ref.set({ notice: FieldValue.delete() }, { merge: true });
+      await db.runTransaction(async tx => {
+        const current = await tx.get(ref);
+        if (current.exists && current.data()?.deletionPending !== true)
+          tx.update(ref, { notice: FieldValue.delete() });
+      });
       return { sent: 0 };
     }
     const notice = await makeNotice();
-    await ref.set(update(notice), options);
+    await db.runTransaction(async tx => {
+      await requireNotDeleting(tx, ref);
+      tx.set(ref, update(notice), options);
+    });
     await logAction('notice:one', uid, target.email, '');
     return { sent: 1 };
   }

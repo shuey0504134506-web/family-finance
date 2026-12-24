@@ -12,4 +12,5 @@ module.exports = {
   ...require('./ai-key-endpoints'),
   ...require('./action-endpoints'),
   ...require('./review-endpoint'),
+  backupSnapshotSignature: require('./backup-snapshot').backupSnapshotSignature,
 };

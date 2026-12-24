@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { parseBackup, type RestorePlan } from '../domain/restore';
+import { BACKUP_COLLECTIONS, BACKUP_DIGEST_VERSION, digestBackupRows } from '../../functions/backup-digest.mjs';
 import { debtCatalogForSpace, isDebtCatalog } from '../domain/debtCategoryCatalog';
 
 const fixture = vi.hoisted(() => ({
@@ -10,24 +11,29 @@ const fixture = vi.hoisted(() => ({
   networkError: null as Error | null,
   exportPasses: [] as Map<string, unknown>[],
   exportPass: 0,
+  local: true,
+  signature: vi.fn(),
 }));
 
 vi.mock('../firebase/cacheFirst', () => ({ onSnapshot: vi.fn() }));
-vi.mock('../firebase/config', () => ({ auth: fixture.auth, db: {} }));
-vi.mock('./localAccount', () => ({ isLocalAccount: () => true }));
+vi.mock('../firebase/config', () => ({ auth: fixture.auth, db: {}, app: {} }));
+vi.mock('firebase/functions', () => ({ getFunctions: () => ({}), httpsCallable: () => fixture.signature }));
+vi.mock('./localAccount', () => ({ isLocalAccount: () => fixture.local }));
 vi.mock('./recoveryStore', () => ({}));
 vi.mock('./deviceUser', () => ({}));
 vi.mock('firebase/auth', () => ({}));
-vi.mock('firebase/firestore', () => ({
-  doc: (_db: unknown, ...parts: string[]) => parts.join('/'),
-  collection: (_db: unknown, ...parts: string[]) => parts.join('/'),
-  getDocs: async (p: string) => {
+vi.mock('firebase/firestore', () => {
+  const read = async (p: string) => {
     if (p.endsWith('/businessTransactions') && fixture.exportPasses.length) fixture.exportPass++;
     const rows = fixture.exportPasses[fixture.exportPass - 1] ?? fixture.stored;
-    return {docs: [...rows.entries()]
+    return {metadata:{fromCache:false,hasPendingWrites:false},docs: [...rows.entries()]
       .filter(([ref]) => ref.startsWith(p + '/') && !ref.slice(p.length + 1).includes('/'))
       .map(([ref, data]) => ({id: ref.slice(p.length + 1), data: () => data}))};
-  },
+  };
+  return {
+  doc: (_db: unknown, ...parts: string[]) => parts.join('/'),
+  collection: (_db: unknown, ...parts: string[]) => parts.join('/'),
+  getDocs: read, getDocsFromServer: read, waitForPendingWrites: async()=>undefined,
   getDocFromServer: async () => ({data: () => undefined}),
   setDoc: fixture.settingsWrites,
   runTransaction: async (
@@ -45,7 +51,8 @@ vi.mock('firebase/firestore', () => ({
     for (const [ref, data] of pending) fixture.stored.set(ref, data);
     return added;
   },
-}));
+};
+});
 
 import { applyRestore, exportAllData, planNewData } from './accountService';
 import { setDebtHidden } from './debtCategoriesService';
@@ -72,6 +79,8 @@ beforeEach(() => {
   fixture.networkError = null;
   fixture.exportPasses.length = 0;
   fixture.exportPass = 0;
+  fixture.local = true;
+  fixture.signature.mockReset();
 });
 
 it('restores only missing documents, preserves receipts, and adds nothing on retry', async () => {
@@ -200,4 +209,26 @@ it('fails rather than export success if successive complete passes never stabili
   }
   await expect(exportAllData(uid, {requireComplete:true})).rejects.toMatchObject({code:'app/backup-incomplete'});
   expect(fixture.exportPass).toBe(3);
+});
+
+it('requires a server-verified consistent snapshot for an online complete backup',async()=>{
+  fixture.local=false;
+  const moved={id:'moved',amountAgorot:10000,businessId:'synthetic-biz'};
+  const same={id:'moved',amountAgorot:10000};
+  const h=`users/${uid}/householdTransactions/moved`;
+  const b=`users/${uid}/businessTransactions/moved`;
+  fixture.exportPasses.push(new Map([[h,same],[b,moved]]),new Map([[b,moved]]));
+  const hashes=await Promise.all(BACKUP_COLLECTIONS.map(col=>digestBackupRows(col==='businessTransactions'?[moved]:[])));
+  fixture.signature.mockResolvedValue({data:{version:BACKUP_DIGEST_VERSION,hashes}});
+  const result=await exportAllData(uid,{requireComplete:true});
+  expect(result.transactions).toHaveLength(1);
+  expect(result.backup.data.householdTransactions).toEqual([]);
+  expect(result.backup.data.businessTransactions).toEqual([moved]);
+  expect(fixture.signature).toHaveBeenCalledTimes(2);
+});
+
+it('does not claim success when the exact snapshot verification endpoint is unavailable',async()=>{
+  fixture.local=false;
+  fixture.signature.mockRejectedValue(Error('synthetic old server'));
+  await expect(exportAllData(uid,{requireComplete:true})).rejects.toThrow('synthetic old server');
 });
