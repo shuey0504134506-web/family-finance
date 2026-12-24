@@ -247,9 +247,13 @@ export class LocalDb {
     return [...this.outbox];
   }
 
-  /** מוחק את כל המסמכים בתת-עץ (למשל איפוס חשבון). */
-  paths(prefix: string): string[] {
-    return [...this.docs.keys()].filter((p) => p.startsWith(prefix));
+  get pendingCount(): number {
+    return this.outbox.size;
+  }
+
+  /** Snapshot direct children because reconciliation may delete them as it iterates. */
+  collectionPaths(collection: string): string[] {
+    return [...(this.collections.get(collection) ?? [])];
   }
 
   // ---- האזנה ----

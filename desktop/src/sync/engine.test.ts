@@ -163,6 +163,37 @@ describe('SyncEngine', () => {
   });
 });
 
+describe('reconnection and indexed collection reconciliation', () => {
+  it('sends a persisted offline edit once across overlapping reconnects', async () => {
+    const cloud = new FakeCloud();
+    const original = new LocalDb(undefined, true);
+    const path = tx + '/offline';
+    original.set(path, { amount: 123 });
+    const { db, eng } = make(cloud, new LocalDb(original.state, true));
+    eng.setOnline(false);
+    eng.start();
+    eng.start();
+    expect(db.pendingCount).toBe(1);
+    eng.setOnline(true);
+    eng.setOnline(true);
+    await Promise.all([eng.syncNow(), eng.syncNow()]);
+    expect(cloud.writes).toEqual([path]);
+    expect(db.pendingCount).toBe(0);
+    expect(db.get(path)?.data).toEqual({ amount: 123 });
+    eng.stop();
+  });
+
+  it('removes only missing direct children within the current account and query', async () => {
+    const keep = [tx + '/a/items/b', 'users/u2/householdTransactions/a', 'messages/other'];
+    const docs = Object.fromEntries([...keep, tx + '/a', 'messages/self'].map(path => [path, { uid: path === 'messages/other' ? 'u2' : U }]));
+    const {db, eng} = make(new FakeCloud(), new LocalDb({docs, outbox:{}}, true));
+    await eng.syncNow();
+    expect(Object.keys(db.state.docs)).toEqual(keep);
+    expect(db.collectionPaths(tx)).toEqual([]);
+    expect(db.pendingCount).toBe(0);
+  });
+});
+
 it('syncs account photos, background presets and explicit removal on Windows', async () => {
   const cloud = new FakeCloud();
   const { db, eng } = make(cloud);

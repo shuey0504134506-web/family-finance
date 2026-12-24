@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { TransactionRecord } from '../domain/types';
 
 const callbacks = vi.hoisted(() => ({ next: null as null | ((snapshot: {docs: unknown[]}) => void), error: null as null | ((error: Error) => void), starts: 0 }));
 vi.mock('../firebase/config', () => ({ db: {} }));
@@ -39,4 +40,31 @@ describe('warm transaction snapshots', () => {
     expect(peekTransactionSnapshot('synthetic-c','household','upTo','9999-12')).toBeNull();
     vi.useFakeTimers(); stop(); vi.runAllTimers(); vi.useRealTimers();
   });
+});
+
+it('preserves monthly tie order, historical order and offline-to-server metadata', () => {
+  vi.useFakeTimers();
+  try {
+    const makeDoc = (id: string, createdAt: number, fromCache: boolean, hasPendingWrites: boolean) => ({
+      id, data: () => ({ id: 'ignored', date: '2026-12-16', createdAt }),
+      metadata: { fromCache, hasPendingWrites },
+    });
+    const month = vi.fn<(rows: TransactionRecord[]) => void>();
+    const endMonth = subscribeMonthTransactions('contract', 'household', '2026-12', month, vi.fn());
+    const cached = [makeDoc('old', 1, true, false), makeDoc('new', 2, true, true)];
+    callbacks.next?.({ docs: cached });
+    expect(month.mock.lastCall?.[0].map(({ id, pendingSync, serverConfirmed }) => [id, pendingSync, serverConfirmed]))
+      .toEqual([['new', true, false], ['old', false, false]]);
+    callbacks.next?.({ docs: [makeDoc('old', 1, false, false), makeDoc('new', 2, false, false)] });
+    expect(month.mock.lastCall?.[0].map(({ id, pendingSync, serverConfirmed }) => [id, pendingSync, serverConfirmed]))
+      .toEqual([['new', false, true], ['old', false, true]]);
+    endMonth();
+
+    const history = vi.fn<(rows: TransactionRecord[]) => void>();
+    const endHistory = subscribeTransactionsUpTo('contract', 'household', '2026-12', history, vi.fn());
+    callbacks.next?.({ docs: cached });
+    expect(history.mock.lastCall?.[0].map(({ id }) => id)).toEqual(['old', 'new']);
+    endHistory();
+    vi.runAllTimers();
+  } finally { vi.useRealTimers(); }
 });

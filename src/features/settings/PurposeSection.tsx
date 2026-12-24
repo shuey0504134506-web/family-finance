@@ -1,15 +1,20 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { MoveTransactions } from './MoveTransactions';
-import { useBusinessLogo } from '../../hooks/useBusinessLogo';
 import { saveLogo } from '../../services/logoService';
 import { LogoControl } from './LogoControl';
 import { Field } from '../../components/Field';
 import { businessSpace, validateSpaceName, type Business } from '../../domain/spaces';
-import { addBusiness, deleteBusinessAndData, saveBusiness, saveHouseholdName } from '../../services/businessService';
+import {
+  addBusiness,
+  deleteBusinessAndData,
+  saveBusiness,
+  saveHouseholdName,
+} from '../../services/businessService';
 import { isLocalAccount } from '../../services/localAccount';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useSpaces } from '../spaces/SpacesContext';
 import { useSyncNotice } from '../sync/SyncNotice';
+import { NameField, BusinessLogo } from './BusinessFields';
 
 /**
  * ייעוד האפליקציה: העסקים (שם לכל אחד, והוספת עסק), שם משק הבית, ומה מוצג במכשיר הזה.
@@ -55,7 +60,11 @@ export function PurposeSection() {
       setPrefs({ ...prefs, hiddenBusinessIds: prefs.hiddenBusinessIds.filter((x) => x !== deleting.id) });
       setDeleting(null);
     } catch {
-      setDeleteError(isLocalAccount(user) ? 'המחיקה במכשיר לא הצליחה. יש לנסות שוב.' : 'המחיקה לא הצליחה. יש לבדוק חיבור לאינטרנט ולנסות שוב.');
+      setDeleteError(
+        isLocalAccount(user)
+          ? 'המחיקה במכשיר לא הצליחה. יש לנסות שוב.'
+          : 'המחיקה לא הצליחה. יש לבדוק חיבור לאינטרנט ולנסות שוב.',
+      );
     } finally {
       setDeleteBusy(false);
     }
@@ -96,12 +105,20 @@ export function PurposeSection() {
             fieldLabel="שם עסק"
             onSave={(name) => saveBusiness(user.uid, { ...business, name }).catch(fail)}
           />
-          <label className="check-row"><input type="checkbox" checked={!business.excludeFromHousehold}
-            onChange={e=>void saveBusiness(user.uid,{...business,excludeFromHousehold:!e.target.checked}).catch(fail)}/>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={!business.excludeFromHousehold}
+              onChange={(e) =>
+                void saveBusiness(user.uid, { ...business, excludeFromHousehold: !e.target.checked }).catch(fail)
+              }
+            />
             לכלול את נטו העסק בהכנסות משק הבית
           </label>
-          <div className="field-hint">להפרדה מלאה בטלו את הסימון. שני המסכים יישארו זמינים וההגדרה תחול בכל המכשירים המסונכרנים.</div>
-          <MoveTransactions business={business}/>
+          <div className="field-hint">
+            להפרדה מלאה בטלו את הסימון. שני המסכים יישארו זמינים וההגדרה תחול בכל המכשירים המסונכרנים.
+          </div>
+          <MoveTransactions business={business} />
           <BusinessLogo uid={user.uid} businessId={business.id} onFail={fail} />
           <button
             type="button"
@@ -126,10 +143,20 @@ export function PurposeSection() {
               {deleteError}
             </div>
           )}
-          <button type="button" className="btn btn-danger" disabled={deleteBusy} onClick={() => void confirmDelete()}>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={deleteBusy}
+            onClick={() => void confirmDelete()}
+          >
             {deleteBusy ? 'מוחק…' : 'מחיקה סופית'}
           </button>
-          <button type="button" className="btn btn-secondary" disabled={deleteBusy} onClick={() => setDeleting(null)}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={deleteBusy}
+            onClick={() => setDeleting(null)}
+          >
             ביטול
           </button>
         </div>
@@ -183,7 +210,8 @@ export function PurposeSection() {
         </label>
       </fieldset>
       <div className="field-hint">
-        עסק שלא מוצג לא נמחק: כל הנתונים שלו נשמרים וזמינים במכשירים אחרים. כברירת מחדל הוא גם לא נכלל בהכנסות משק הבית במכשיר הזה.
+        עסק שלא מוצג לא נמחק: כל הנתונים שלו נשמרים וזמינים במכשירים אחרים. כברירת מחדל הוא גם לא נכלל בהכנסות משק
+        הבית במכשיר הזה.
       </div>
 
       <label className="check-row">
@@ -195,7 +223,8 @@ export function PurposeSection() {
         <span>להכניס להכנסות משק הבית גם עסקים מוסתרים שסומנו למעלה</span>
       </label>
       <div className="field-hint">
-        מתאים למי שמנהל את העסק במכשיר אחד ואת הבית במכשיר אחר: נטו העסקים שסומנו יופיע גם בבית, בלי לפתוח את מסך העסק.
+        מתאים למי שמנהל את העסק במכשיר אחד ואת הבית במכשיר אחר: נטו העסקים שסומנו יופיע גם בבית, בלי לפתוח את מסך
+        העסק.
       </div>
 
       {displayError && (
@@ -204,62 +233,5 @@ export function PurposeSection() {
         </div>
       )}
     </div>
-  );
-}
-
-/** שדה שם שנשמר אוטומטית ביציאה מהשדה, אם השם תקין ושונה. שם לא תקין חוזר לערך השמור. */
-function NameField({
-  label,
-  value,
-  fieldLabel,
-  onSave,
-}: {
-  label: string;
-  value: string;
-  fieldLabel: string;
-  onSave: (name: string) => void;
-}) {
-  const [text, setText] = useState(value);
-  const [error, setError] = useState('');
-
-  // עדכון משמכשיר אחר (או אחרי שמירה) מתעדכן בשדה.
-  useEffect(() => setText(value), [value]);
-
-  const commit = () => {
-    const problem = validateSpaceName(text, fieldLabel);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    setError('');
-    if (text.trim() !== value.trim()) onSave(text.trim());
-  };
-
-  return (
-    <Field
-      label={label}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      error={error || undefined}
-      autoComplete="off"
-    />
-  );
-}
-
-/** לוגו של עסק קיים: משתנה ונשמר מיד. */
-function BusinessLogo({ uid, businessId, onFail }: { uid: string; businessId: string; onFail: () => void }) {
-  const logo = useBusinessLogo(uid, businessId);
-  const [local, setLocal] = useState<string | null | undefined>(undefined);
-  const shown = local === undefined ? logo : local;
-  useEffect(() => setLocal(undefined), [logo]);
-  return (
-    <LogoControl
-      data={shown}
-      onChange={(data) => {
-        setLocal(data);
-        saveLogo(uid, businessId, data).catch(onFail);
-      }}
-    />
   );
 }

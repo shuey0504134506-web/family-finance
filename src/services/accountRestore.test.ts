@@ -1,0 +1,158 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { parseBackup, type RestorePlan } from '../domain/restore';
+import { debtCatalogForSpace, isDebtCatalog } from '../domain/debtCategoryCatalog';
+
+const fixture = vi.hoisted(() => ({
+  auth: { currentUser: { uid: 'synthetic-owner' } },
+  stored: new Map<string, unknown>(),
+  transactionReadCounts: [] as number[],
+  settingsWrites: vi.fn(),
+  networkError: null as Error | null,
+}));
+
+vi.mock('../firebase/cacheFirst', () => ({ onSnapshot: vi.fn() }));
+vi.mock('../firebase/config', () => ({ auth: fixture.auth, db: {} }));
+vi.mock('./localAccount', () => ({ isLocalAccount: () => true }));
+vi.mock('./recoveryStore', () => ({}));
+vi.mock('./deviceUser', () => ({}));
+vi.mock('firebase/auth', () => ({}));
+vi.mock('firebase/firestore', () => ({
+  doc: (_db: unknown, ...parts: string[]) => parts.join('/'),
+  collection: (_db: unknown, ...parts: string[]) => parts.join('/'),
+  getDocs: async (p: string) => ({docs: [...fixture.stored.entries()]
+    .filter(([ref]) => ref.startsWith(p + '/') && !ref.slice(p.length + 1).includes('/'))
+    .map(([ref, data]) => ({id: ref.slice(p.length + 1), data: () => data}))}),
+  getDocFromServer: async () => ({data: () => undefined}),
+  setDoc: fixture.settingsWrites,
+  runTransaction: async (
+    _db: unknown,
+    fn: (tx: { get: (ref: string) => Promise<{ exists: () => boolean; data: () => unknown }>; set: (ref: string, data: unknown) => void }) => Promise<number>,
+  ) => {
+    if (fixture.networkError) throw fixture.networkError;
+    let reads = 0;
+    const pending = new Map<string, unknown>();
+    const added = await fn({
+      get: async ref => { reads += 1; return { exists: () => fixture.stored.has(ref), data: () => fixture.stored.get(ref) }; },
+      set: (ref, data) => { pending.set(ref, data); },
+    });
+    fixture.transactionReadCounts.push(reads);
+    for (const [ref, data] of pending) fixture.stored.set(ref, data);
+    return added;
+  },
+}));
+
+import { applyRestore, exportAllData, planNewData } from './accountService';
+import { setDebtHidden } from './debtCategoriesService';
+
+const uid = 'synthetic-owner';
+const household = `users/${uid}/householdTransactions`;
+const attachments = `users/${uid}/attachments`;
+const receipt = { transactionId: 'entry-1', marker: 'synthetic-receipt' };
+const restorePlan: RestorePlan = {
+  businesses: [], categories: [], debts: [], standingOrders: [], budgets: [],
+  tasks: [], shoppingItems: [], businessTransactions: [], extraSettings: [],
+  householdTransactions: Array.from({ length: 26 }, (_, i) => ({
+    id: `entry-${i}`, data: { amountAgorot: 1234, counterparty: 'synthetic-merchant' },
+  })),
+  attachments: Array.from({ length: 6 }, (_, i) => ({ id: `receipt-${i}`, data: receipt })),
+  settings: { titheBps: 1000 },
+  invalid: 0,
+};
+
+beforeEach(() => {
+  fixture.stored.clear();
+  fixture.transactionReadCounts.length = 0;
+  fixture.settingsWrites.mockReset();
+  fixture.networkError = null;
+});
+
+it('restores only missing documents, preserves receipts, and adds nothing on retry', async () => {
+  const existing = { amountAgorot: 700 };
+  fixture.stored.set(`${household}/entry-0`, existing);
+  await expect(applyRestore(uid, restorePlan, false)).resolves.toBe(31);
+  expect(fixture.stored.get(`${household}/entry-0`)).toBe(existing);
+  expect(fixture.stored.get(`${household}/entry-1`)).toEqual({ amountAgorot: 1234, counterparty: 'synthetic-merchant' });
+  expect(fixture.stored.get(`${attachments}/receipt-1`)).toEqual(receipt);
+  expect(fixture.transactionReadCounts).toEqual([25, 1, 5, 1]);
+  expect(fixture.settingsWrites).not.toHaveBeenCalled();
+  await expect(applyRestore(uid, restorePlan, false)).resolves.toBe(0);
+  expect(fixture.stored.size).toBe(32);
+});
+
+it('replaces main settings only when explicitly requested', async () => {
+  await applyRestore(uid, restorePlan, true);
+  expect(fixture.settingsWrites).toHaveBeenCalledExactlyOnceWith(`users/${uid}/settings/main`, {
+    titheBps: 1000, updatedAt: expect.any(Number),
+  });
+});
+
+it.each([
+  ['legacy', {hidden: ['Other'], updatedAt: 21}],
+  ['scoped', {"hidden":["Other",{"space":"household","hidden":["Other","Person"],"added":["Family"]},{"space":"business.studio","hidden":["Other","Supplier"],"added":["Equipment"]},{"space":"business.shop","hidden":["Other","Personal"],"added":["Supplies"]}],"updatedAt":21}],
+])('round-trips %s debt preferences through the actual export and restore entry points', async (_label, catalog) => {
+  const ref = `users/${uid}/settings/debtCategories`;
+  const payment = `users/${uid}/settings/paymentMethods`;
+  fixture.stored.set(ref, catalog);
+  fixture.stored.set(payment, {income:['Test transfer'], expense:[], updatedAt:10});
+  const {backup} = await exportAllData(uid, {requireComplete:true});
+  const parsed = parseBackup(JSON.stringify(backup));
+  if (!parsed.ok) throw Error('expected valid backup');
+  expect(parsed.plan.extraSettings.find(x=>x.id==='debtCategories')?.data).toEqual(catalog);
+  expect(parsed.plan.extraSettings.map(x=>x.id).sort()).toEqual(['debtCategories','paymentMethods']);
+  expect(parsed.plan.invalid).toBe(0);
+
+  fixture.stored.clear();
+  const preview = await planNewData(uid, parsed.plan);
+  expect(preview.plan.extraSettings).toHaveLength(2);
+  expect(fixture.stored.size).toBe(0);
+  await expect(applyRestore(uid, preview.plan, false)).resolves.toBe(2);
+  expect(fixture.stored.get(ref)).toEqual(catalog);
+
+  const existing = {hidden:['Keep current preferences'], updatedAt:99};
+  fixture.stored.set(ref, existing);
+  const repeated = await planNewData(uid, parsed.plan);
+  expect(repeated.alreadyExisting).toBe(2);
+  expect(repeated.plan.extraSettings).toEqual([]);
+  await expect(applyRestore(uid, parsed.plan, false)).resolves.toBe(0);
+  expect(fixture.stored.get(ref)).toBe(existing);
+
+  fixture.stored.set(ref, catalog);
+  await setDebtHidden(uid, 'business.studio', 'Other', false);
+  const saved = (fixture.stored.get(ref) as { hidden: unknown }).hidden;
+  if (!isDebtCatalog(saved) || !isDebtCatalog(catalog.hidden)) throw Error('expected valid catalog');
+  expect(debtCatalogForSpace(saved, 'business.studio')).toEqual({
+    ...debtCatalogForSpace(catalog.hidden, 'business.studio'),
+    hidden: debtCatalogForSpace(catalog.hidden, 'business.studio').hidden.filter((label) => label !== 'Other'),
+  });
+  for (const space of ['household', 'business.shop', 'business.new']) {
+    expect(debtCatalogForSpace(saved, space)).toEqual(debtCatalogForSpace(catalog.hidden, space));
+  }
+  await setDebtHidden(uid, 'business.studio', 'Other', true);
+  const rehidden = (fixture.stored.get(ref) as { hidden: unknown }).hidden;
+  if (!isDebtCatalog(rehidden)) throw Error('expected valid catalog');
+  expect(debtCatalogForSpace(rehidden, 'business.studio').hidden.filter((label) => label === 'Other')).toHaveLength(1);
+});
+
+it('rejects malformed scoped entries without overwriting the existing settings', async () => {
+  const ref = `users/${uid}/settings/debtCategories`;
+  const catalog = { hidden: ['Other', { space: 'business.studio', hidden: [], added: [9] }], updatedAt: 1 };
+  fixture.stored.set(`users/${uid}/settings/paymentMethods`, { income: [], expense: [], updatedAt: 2 });
+  fixture.stored.set(ref, catalog);
+  const { backup } = await exportAllData(uid, { requireComplete: true });
+  const parsed = parseBackup(JSON.stringify(backup));
+  if (!parsed.ok) throw Error('expected valid envelope');
+  expect(parsed.plan.extraSettings.map((item) => item.id)).toEqual(['paymentMethods']);
+  expect(backup.data.settings).toContainEqual({ id: 'debtCategories', ...catalog });
+  await expect(setDebtHidden(uid, 'household', 'Other', false)).rejects.toThrow('Invalid debt category catalog');
+  expect(fixture.stored.get(ref)).toBe(catalog);
+});
+
+it('propagates an unavailable transaction instead of falling back to a stale write', async () => {
+  const ref = `users/${uid}/settings/debtCategories`;
+  const catalog = { hidden: ['Other'], updatedAt: 1 };
+  fixture.stored.set(ref, catalog);
+  fixture.networkError = Error('synthetic network unavailable');
+  await expect(setDebtHidden(uid, 'household', 'Other', false)).rejects.toBe(fixture.networkError);
+  expect(fixture.stored.get(ref)).toBe(catalog);
+  expect(fixture.settingsWrites).not.toHaveBeenCalled();
+});

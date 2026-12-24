@@ -1,0 +1,419 @@
+import { useTransactionCategory, TransactionCategoryField } from './TransactionCategoryField';
+import { saveChequeEntry } from '../../services/saveChequeEntry';
+import { useMode, useCheques } from '../../hooks/useCheques';
+import { ChequeDialog } from './ChequeDialog';
+
+import { useContext, useRef, useState, type FormEvent } from 'react';
+import { AttachmentsField } from './AttachmentsField';
+import { SimilarActionsDialog } from '../standing/SimilarActionsDialog';
+import { findStandingOrderSuggestions } from '../../services/standingOrderSuggestions';
+import { useStandingOrders } from '../../hooks/useStandingOrders';
+import {
+  linkTransactionsToOrder,
+  loadTransactionsAfter,
+  orderContinuingAfter,
+} from '../../services/standingOrderService';
+import { useTransactionAttachments } from './useTransactionAttachments';
+import { usePaymentOptions } from '../../hooks/useCustomMethods';
+import { choiceKey, type PaymentChoice } from '../../domain/payment';
+import { PaymentOptions } from '../../components/PaymentOptions';
+import { CURRENCY_CODES, CURRENCY_SYMBOLS, currencySymbol, getCurrency } from '../../domain/currency';
+import { useNavigate } from 'react-router-dom';
+import { Field } from '../../components/Field';
+import { useManualRate } from '../../components/ManualRateDialog';
+import { ScreenHeader } from '../../components/ScreenHeader';
+import { todayIso } from '../../domain/dates';
+import {
+  buildTransaction,
+  validateDraft,
+  type DraftErrors,
+  type TransactionDraft,
+} from '../../domain/transactionInput';
+import { type Space } from '../../domain/spaces';
+import { type StandingOrder, type Transaction } from '../../domain/types';
+import { newId } from '../../services/ids';
+import { queueTransactionFormSave } from '../../services/transactionFormSave';
+import { useReadyAuth } from '../auth/AuthContext';
+import { useMonth } from '../month/MonthContext';
+import { useSpaces } from '../spaces/SpacesContext';
+import { useSyncNotice } from '../sync/SyncNotice';
+import { AI_SUPPORTED, useAiActionAccess } from '../../services/aiService';
+import { AiActionEntry } from './AiActionEntry';
+import { WideLayoutContext } from '../shell/WideLayoutContext';
+
+export function TransactionForm({
+  space,
+  id,
+  initial,
+  existing,
+}: {
+  space: Space;
+  id: string;
+  initial: TransactionDraft;
+  existing: Transaction | null;
+}) {
+  const navigate = useNavigate();
+  const { user } = useReadyAuth();
+  const { nameOf } = useSpaces();
+  const month = useMonth();
+  const scope = space.scope;
+  const { reportFailure } = useSyncNotice();
+
+  const canUseAi = useAiActionAccess(user.uid, (user as { offlineOnly?: boolean }).offlineOnly === true);
+  const [aiOpen, setAiOpen] = useState(false);
+  const wide = useContext(WideLayoutContext);
+
+  const [draft, setDraft] = useState<TransactionDraft>(initial);
+  const manualRate = useManualRate(user.uid, (user as { offlineOnly?: boolean }).offlineOnly === true);
+  // מזהה הוראת קבע חדשה, נוצר פעם אחת בפתיחת הטופס (כמו מזהה הפעולה)
+  const [newOrderId] = useState(newId);
+  // אם אי אפשר לקרוא הוראות קבע (למשל כללי השרת עוד לא עודכנו) לא מציעים את הסימון, כדי שלא תיכשל שמירת הפעולה
+  const { error: ordersError } = useStandingOrders(user.uid);
+  const standingAllowed = !ordersError || !!existing?.standingOrderId;
+  const [suggest, setSuggest] = useState<{
+    order: StandingOrder;
+    candidates: Transaction[];
+    targetMonth: string;
+  } | null>(null);
+  const [suggestBusy, setSuggestBusy] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [errors, setErrors] = useState<DraftErrors>({});
+  // מונע שליחה כפולה גם אם לוחצים מהר מכפי שהמסך מתעדכן.
+  const submitted = useRef(false);
+  // פרטים נוספים (תאריך, מטבע, אמצעי תשלום, מעשר) מוסתרים בהוספה, ופתוחים בעריכה.
+  const [showDetails, setShowDetails] = useState(existing !== null);
+
+  const receipts = useTransactionAttachments(user.uid, id, existing !== null, setShowDetails, reportFailure);
+
+  const categoryField = useTransactionCategory(space, draft, existing, setDraft);
+  const { categories, categoriesLoading, options } = categoryField;
+  const catalog = usePaymentOptions(user.uid, draft.type);
+  const selectedPayment = { method: draft.paymentMethod, label: draft.paymentLabel };
+  const selectedPaymentKey = choiceKey(selectedPayment);
+  const historicalPayment =
+    !!existing && selectedPaymentKey === choiceKey({ method: initial.paymentMethod, label: initial.paymentLabel });
+  function selectPayment(choice: PaymentChoice) {
+    setErrors((previous) => ({ ...previous, paymentMethod: undefined }));
+    setDraft((draft) => ({ ...draft, paymentMethod: choice.method, paymentLabel: choice.label ?? '' }));
+  }
+
+  const isIncome = draft.type === 'income';
+  const title = `${existing ? 'עריכת' : 'הוספת'} ${isIncome ? 'הכנסה' : 'הוצאה'}`;
+
+  const update = <K extends keyof TransactionDraft>(key: K, value: TransactionDraft[K]) => {
+    setDraft((previous) => ({ ...previous, [key]: value }));
+  };
+
+  const leave = (targetMonth?: string) => {
+    if (targetMonth) month.setMonth(targetMonth);
+    if (window.history.length > 1) navigate(-1);
+    else navigate(`/${space.key}`, { replace: true });
+  };
+
+  const mode = useMode(user.uid);
+  const checks = useCheques(user.uid);
+  const [chequeDate, ask] = useState('');
+  const onSubmit = async (event?: FormEvent, due?: string) => {
+    event?.preventDefault();
+    if (submitted.current) return;
+
+    const found = validateDraft(
+      draft,
+      options.map((c) => c.id),
+    );
+    if (!historicalPayment && !catalog.has(selectedPaymentKey))
+      found.paymentMethod = 'יש לבחור או להוסיף אמצעי תשלום.';
+    setErrors(found);
+    if (found.date) setShowDetails(true);
+    if (Object.keys(found).length > 0) return;
+
+    const category = options.find((c) => c.id === draft.categoryId);
+    if (!category) return;
+    const pending = draft.paymentMethod === 'check' && existing?.paymentMethod !== 'check';
+    if (pending && !due) {
+      ask(draft.date || todayIso());
+      return;
+    }
+    const editingCheck = existing?.paymentMethod === 'check';
+    const tracked = checks?.rows.find(
+      (c) => c.scope === scope && c.transaction.id === id && c.kind === 'postedCheque',
+    );
+    if ((pending && !mode) || (editingCheck && (!checks || checks.error))) {
+      reportFailure('הגדרות הצ׳קים לא נטענו. נסו שוב.');
+      return;
+    }
+    if (
+      !(await manualRate.ensure(
+        mode === 'immediate' ? draft.date : (due ?? draft.date),
+        draft.currency,
+        getCurrency(),
+      ))
+    )
+      return;
+    if (submitted.current) return;
+
+    const transaction = buildTransaction(
+      { ...draft, standingOrder: !!draft.standingOrder && standingAllowed && !pending },
+      {
+        id,
+        categoryName: category.name,
+        now: Date.now(),
+        createdAt: existing?.createdAt,
+        businessId: space.businessId,
+        standingOrderId: existing?.standingOrderId ?? newOrderId,
+      },
+    );
+
+    submitted.current = true;
+    const save = () =>
+      saveChequeEntry({
+        uid: user.uid,
+        scope,
+        transaction,
+        trackedDate: tracked?.transaction.date,
+        due: pending ? due : undefined,
+        mode,
+        editing: !!existing,
+      });
+    const newOrder = queueTransactionFormSave({
+      uid: user.uid,
+      scope,
+      transaction,
+      existingOrderId: existing?.standingOrderId,
+      reportFailure,
+      save,
+    });
+    receipts.queueSave();
+    if (!newOrder) {
+      if (pending && mode !== 'immediate') navigate('/' + space.key + '/future?checks=1', { replace: true });
+      else leave(transaction.yearMonth);
+      return;
+    }
+    // מחפשים פעולות דומות בחודשים שאחרי, כדי להציע לקטלג גם אותן. לא מעכבים את המשתמש יותר מרגע.
+    setFinishing(true);
+    void findStandingOrderSuggestions(transaction, () =>
+      loadTransactionsAfter(user.uid, scope, transaction.date),
+    ).then((candidates) => {
+      if (candidates.length === 0) leave(transaction.yearMonth);
+      else setSuggest({ order: newOrder, candidates, targetMonth: transaction.yearMonth });
+    });
+  };
+
+  const confirmSimilar = (selected: Transaction[]) => {
+    if (!suggest) return;
+    setSuggestBusy(true);
+    const last = selected.reduce((max, t) => (t.date > max ? t.date : max), selected[0].date);
+    const order = orderContinuingAfter(suggest.order, last, todayIso(), Date.now());
+    linkTransactionsToOrder(user.uid, scope, selected, order, Date.now()).catch(() =>
+      reportFailure('לא הצלחנו לקטלג את הפעולות הדומות. יש לנסות שוב.'),
+    );
+    leave(suggest.targetMonth);
+  };
+
+  const aiEditor =
+    aiOpen && !existing && canUseAi ? (
+      <AiActionEntry
+        key={user.uid}
+        uid={user.uid}
+        space={space}
+        categories={categories}
+        inline={wide}
+        onClose={() => setAiOpen(false)}
+        onSaved={() => {
+          setAiOpen(false);
+          navigate(`/${space.key}`);
+        }}
+      />
+    ) : null;
+  // Keep this form mounted so Back returns to the unsaved manual draft.
+  if (wide && aiEditor) return aiEditor;
+  return (
+    <div className={`app-shell scope-${scope}`}>
+      <ScreenHeader title={`${title} · ${nameOf(space)}`} />
+      <main className="content">
+        {!existing && AI_SUPPORTED && canUseAi && (
+          <button
+            type="button"
+            className="card ai-card"
+            disabled={categoriesLoading}
+            onClick={() => setAiOpen(true)}
+          >
+            <span className="ai-card-icon" aria-hidden="true">
+              ✦
+            </span>
+            <span className="ai-card-text">
+              <b>יצירת פעולות באמצעות AI</b>
+            </span>
+          </button>
+        )}
+        {chequeDate && (
+          <ChequeDialog
+            initial={chequeDate}
+            close={() => ask('')}
+            accept={(date) => {
+              ask('');
+              void onSubmit(undefined, date);
+            }}
+          />
+        )}
+        {aiEditor}
+        <form className="card form-card" onSubmit={onSubmit} noValidate>
+          <Field
+            label={`סכום (${currencySymbol(draft.currency)})`}
+            inputMode="decimal"
+            autoComplete="off"
+            autoFocus={!existing}
+            placeholder="0.00"
+            value={draft.amountText}
+            onChange={(e) => update('amountText', e.target.value)}
+            error={errors.amount}
+          />
+
+          <Field
+            label={isIncome ? 'מקור ההכנסה / שם הלקוח' : 'שם הספק / בית העסק'}
+            autoComplete="off"
+            value={draft.counterparty}
+            onChange={(e) => update('counterparty', e.target.value)}
+            error={errors.counterparty}
+          />
+
+          <TransactionCategoryField model={categoryField} errors={errors} />
+          <div className="field">
+            <span className="field-label" id="tx-payment-label">
+              {isIncome ? 'צורת הכנסה' : 'צורת תשלום'}
+            </span>
+            <PaymentOptions
+              catalog={catalog}
+              selected={selectedPayment}
+              select={selectPayment}
+              historical={historicalPayment}
+              labelId="tx-payment-label"
+            />
+            {errors.paymentMethod && catalog.has(selectedPaymentKey) && (
+              <div className="field-error">{errors.paymentMethod}</div>
+            )}
+          </div>
+
+          <div className="field">
+            <label htmlFor="tx-note">הערה (לא חובה)</label>
+            <textarea
+              id="tx-note"
+              className={`input textarea${errors.note ? ' input-error' : ''}`}
+              rows={3}
+              value={draft.note}
+              onChange={(e) => update('note', e.target.value)}
+            />
+            {errors.note && <div className="field-error">{errors.note}</div>}
+          </div>
+
+          <button
+            type="button"
+            className="link-btn details-toggle"
+            aria-expanded={showDetails}
+            aria-controls="tx-details"
+            onClick={() => setShowDetails((v) => !v)}
+          >
+            {showDetails ? 'הסתרת פרטים נוספים' : 'פרטים נוספים'}
+          </button>
+          {showDetails && (
+            <div id="tx-details" className="tx-details">
+              <Field
+                label="תאריך"
+                type="date"
+                value={draft.date}
+                onChange={(e) => update('date', e.target.value)}
+                error={errors.date}
+              />
+
+              <div className="field">
+                <span className="field-label" id="tx-currency-label">
+                  מטבע
+                </span>
+                <div className="chip-group" role="radiogroup" aria-labelledby="tx-currency-label">
+                  {CURRENCY_CODES.map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      role="radio"
+                      aria-checked={draft.currency === code}
+                      className={`chip-option${draft.currency === code ? ' is-active' : ''}`}
+                      onClick={async () => {
+                        if (await manualRate.ensure(draft.date, code, getCurrency())) update('currency', code);
+                      }}
+                    >
+                      {CURRENCY_SYMBOLS[code]} {code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {isIncome && scope === 'household' && (
+                <div className="field">
+                  <label htmlFor="tx-tithe-status">חייב במעשר</label>
+                  <select
+                    id="tx-tithe-status"
+                    className="input"
+                    value={draft.titheStatus}
+                    onChange={(e) => update('titheStatus', e.target.value === 'exempt' ? 'exempt' : 'liable')}
+                  >
+                    <option value="liable">חייב במעשר</option>
+                    <option value="exempt">פטור ממעשר</option>
+                  </select>
+                </div>
+              )}
+
+              {!isIncome && (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={draft.isTithePayment}
+                    onChange={(e) => update('isTithePayment', e.target.checked)}
+                  />
+                  <span>זהו תשלום מעשר</span>
+                </label>
+              )}
+
+              {standingAllowed && draft.paymentMethod !== 'check' && (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={!!draft.standingOrder}
+                    onChange={(e) => update('standingOrder', e.target.checked)}
+                  />
+                  <span>
+                    {isIncome
+                      ? 'הוראת קבע: ההכנסה תיכנס אוטומטית כל חודש בתאריך הזה'
+                      : 'הוראת קבע: ההוצאה תיווצר אוטומטית כל חודש בתאריך הזה'}
+                  </span>
+                </label>
+              )}
+
+              <AttachmentsField
+                images={receipts.images}
+                onChange={receipts.setImages}
+                loading={receipts.loading}
+                failed={receipts.failed}
+                isIncome={isIncome}
+              />
+            </div>
+          )}
+
+          <p className="muted small">{`הפעולה תישמר ב: ${nameOf(space)}`}</p>
+          <button type="submit" className="btn btn-primary" disabled={finishing}>
+            {existing ? 'שמירת שינויים' : 'שמירה'}
+          </button>
+        </form>
+      </main>
+      {manualRate.dialog}
+      {suggest && (
+        <SimilarActionsDialog
+          order={suggest.order}
+          candidates={suggest.candidates}
+          busy={suggestBusy}
+          onConfirm={confirmSimilar}
+          onSkip={() => leave(suggest.targetMonth)}
+        />
+      )}
+    </div>
+  );
+}

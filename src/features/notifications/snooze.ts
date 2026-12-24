@@ -24,10 +24,24 @@ export function snoozed(uid: string, id: string, now = Date.now()) {
   return deadlines(uid)[id] > now;
 }
 
+function setReminders(values: Record<string, number>, ids: readonly string[], now: number): void {
+  for (const id in values) if (values[id] <= now) delete values[id];
+  if (!ids.length) return;
+  const until = nextMonth(now);
+  for (const id of ids) values[id] = until;
+}
+
+function storeDeadlines(uid: string, values: Record<string, number>): void {
+  try {
+    privateStorage.setItem(key(uid), JSON.stringify(values));
+    fallback.delete(uid);
+  } catch {
+    fallback.set(uid, values);
+  }
+}
+
 export function snooze(uid: string, ids: string[], now = Date.now()) {
   const values = deadlines(uid);
-  for (const id in values) if (values[id] <= now) delete values[id];
-  for (const id of ids) values[id] = nextMonth(now);
-  try { privateStorage.setItem(key(uid), JSON.stringify(values)); fallback.delete(uid); }
-  catch { fallback.set(uid, values); }
+  setReminders(values, ids, now);
+  storeDeadlines(uid, values);
 }

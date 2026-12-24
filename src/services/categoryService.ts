@@ -2,7 +2,7 @@ import { collection, deleteDoc, doc, setDoc, type Unsubscribe } from 'firebase/f
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
 import type { Category, Scope, TransactionType } from '../domain/types';
-import { DEFAULT_BUSINESS_ID } from '../domain/spaces';
+import { newCategory } from '../domain/newCategory';
 import { newId } from './ids';
 
 /** כל הקטגוריות של המשתמש (עשרות בודדות), ממוינות לפי סדר התצוגה. */
@@ -32,18 +32,7 @@ export function createCategory(
 ): { id: string; saved: Promise<void> } {
   const now = Date.now();
   const id = newId();
-  const category: Category = {
-    id,
-    scope,
-    type,
-    name: name.trim(),
-    active: true,
-    isDefault: false,
-    sortOrder,
-    createdAt: now,
-    updatedAt: now,
-    ...(scope === 'business' && businessId && businessId !== DEFAULT_BUSINESS_ID ? { businessId } : {}),
-  };
+  const category = newCategory({id, scope, type, name, sortOrder, businessId}, now);
   return { id, saved: setDoc(doc(db, 'users', uid, 'categories', id), category) };
 }
 

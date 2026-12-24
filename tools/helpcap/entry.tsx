@@ -1,3 +1,10 @@
+import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { db } from '../../src/firebase/config';
+import { failNextAttachmentRead } from './fake-firestore';
+
+if (new URLSearchParams(location.search).has('parity-test')) {
+  Object.assign(window, { failNextAttachmentRead });
+}
 import { createUserRecords } from '../../src/services/profileService';
 import { saveTransaction } from '../../src/services/transactionService';
 import { saveBudget } from '../../src/services/budgetService';
@@ -35,9 +42,27 @@ async function seed() {
   const hh = en ? 'Our Home' : 'ביתנו האהוב';
   await createUserRecords(uid, {
     firstName: en ? 'Dana' : 'דנה', lastName: en ? 'Cohen' : 'כהן', email: 'dana@example.com',
-    businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh,
+    extraBusinessNames: new URLSearchParams(location.search).has('category-test') ? ['PARITY-BUSINESS-2'] : [],
+    businessName: en ? 'My Business' : 'העסק שלי', accountMode: 'both', householdName: hh, privacyAccepted: true,
   });
+  // Fixture-only access: the fake callable still rejects every network request.
+  if (new URLSearchParams(location.search).has('deferred-test')) {
+    await setDoc(doc(db, 'aiAccess', uid), { personal: true, enabled: true, actionsEnabled: true });
+  }
   const jobs: Array<Promise<void>> = [];
+  const firstRun = doc(db, 'users', uid, 'settings', 'firstRun');
+  const testFirstRun = new URLSearchParams(location.search).has('first-run-test');
+  await setDoc(firstRun, { completed: !testFirstRun });
+  if (testFirstRun) {
+    onSnapshot(firstRun, snapshot => {
+      document.documentElement.dataset.firstRunDone = String(snapshot.data()?.completed === true);
+    });
+    onSnapshot(collection(db, 'users', uid, 'businesses'), snapshot => {
+      document.documentElement.dataset.firstRunBusinesses = JSON.stringify(snapshot.docs.map(record => ({
+        name: record.data().name, excluded: record.data().excludeFromHousehold === true,
+      })));
+    });
+  }
   const d = Math.min(now.getDate(), 28);
   // משק הבית, החודש
   jobs.push(tx('household', 'income', 0, 1, 12000, en ? 'Salary' : 'משכורת', 'salary', 'משכורת', 'transfer'));

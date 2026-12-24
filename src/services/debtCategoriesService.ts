@@ -1,23 +1,26 @@
-import {doc,runTransaction} from 'firebase/firestore';
-import {onSnapshot} from '../firebase/cacheFirst';
-import {db} from '../firebase/config';
-import {catalog,replaceCatalog,validCatalog,type DebtEntry} from '../domain/categoryManagement';
+import { doc, runTransaction, type Unsubscribe } from 'firebase/firestore';
+import { onSnapshot } from '../firebase/cacheFirst';
+import { db } from '../firebase/config';
+import { isDebtCatalog, updateDebtCategoryVisibility, type DebtCatalogEntry } from '../domain/debtCategoryCatalog';
 
-export function subscribeHiddenDebtCategories(uid:string,change:(v:DebtEntry[])=>void,error:(e:Error)=>void){
-  return onSnapshot(doc(db,'users',uid,'settings','debtCategories'),snap=>{
-    const entries=snap.data()?.hidden??[];
-    if(validCatalog(entries))change(entries);
-    else error(Error('invalid debt catalog'));
-  },error);
+export function subscribeHiddenDebtCategories(
+  uid: string,
+  onChange: (entries: DebtCatalogEntry[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(doc(db, 'users', uid, 'settings', 'debtCategories'), (snapshot) => {
+    const entries = snapshot.data()?.hidden ?? [];
+    if (isDebtCatalog(entries)) onChange(entries);
+    else onError(Error('Invalid debt category catalog'));
+  }, onError);
 }
-export function setDebtHidden(uid:string,space:string,name:string,hide:boolean){
-  return runTransaction(db,async tx=>{
-    const ref=doc(db,'users',uid,'settings','debtCategories');
-    const entries=(await tx.get(ref)).data()?.hidden??[];
-    if(!validCatalog(entries))throw Error();
-    const current=catalog(entries,space);
-    const hidden=current.hidden.filter(x=>x!==name);
-    if(hide)hidden.push(name);
-    tx.set(ref,{hidden:replaceCatalog(entries,{...current,hidden}),updatedAt:Date.now()});
+
+export function setDebtHidden(uid: string, space: string, name: string, hide: boolean): Promise<void> {
+  const ref = doc(db, 'users', uid, 'settings', 'debtCategories');
+  // Read the latest catalog before replacing it; a cached whole-document write can erase other spaces.
+  return runTransaction(db, async (transaction) => {
+    const entries = (await transaction.get(ref)).data()?.hidden ?? [];
+    if (!isDebtCatalog(entries)) throw Error('Invalid debt category catalog');
+    transaction.set(ref, { hidden: updateDebtCategoryVisibility(entries, space, name, hide), updatedAt: Date.now() });
   });
 }

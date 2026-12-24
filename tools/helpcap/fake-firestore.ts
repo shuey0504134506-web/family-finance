@@ -53,6 +53,7 @@ const runQuery = (q: Query | Ref) => {
           case '>': return v > t;
           case '<': return v < t;
           case '==': return v === t;
+          case 'in': return Array.isArray(c.value) && c.value.includes(v);
           default: return true;
         }
       });
@@ -70,7 +71,17 @@ const runQuery = (q: Query | Ref) => {
 };
 const snapshotOf = (target: Ref | Query) => (target.__kind === 'doc' ? docSnap(target.path) : runQuery(target));
 
-export const getDoc = async (r: Ref) => docSnap(r.path);
+let failAttachmentRead = false;
+export function failNextAttachmentRead() {
+  failAttachmentRead = true;
+}
+export const getDoc = async (r: Ref) => {
+  if (failAttachmentRead && /^users\/[^/]+\/attachments\/[^/]+$/.test(r.path)) {
+    failAttachmentRead = false;
+    throw new Error('Synthetic attachment read failure');
+  }
+  return docSnap(r.path);
+};
 export const getDocFromServer = getDoc;
 export const getDocs = async (q: Ref | Query) => runQuery(q);
 export const getDocsFromServer = getDocs;
@@ -113,3 +124,14 @@ export const onSnapshot = (target: Ref | Query, ...args: unknown[]) => {
   return () => { listeners.delete(fire); };
 };
 export type Unsubscribe = () => void;
+export const memoryLocalCache = () => ({});
+export const waitForPendingWrites = async () => undefined;
+// Single-client fixture only. Defer writes until the callback succeeds.
+// Contention, rules and retry semantics belong in the emulator suite.
+type FixtureTransaction = Pick<ReturnType<typeof writeBatch>, 'set' | 'update' | 'delete'> & { get: typeof getDoc };
+export async function runTransaction<T>(_db: unknown, execute: (tx: FixtureTransaction) => Promise<T>) {
+  const batch = writeBatch();
+  const result = await execute({ ...batch, get: getDoc });
+  await batch.commit();
+  return result;
+}

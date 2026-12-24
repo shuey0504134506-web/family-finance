@@ -1,11 +1,10 @@
 import { doc, setDoc, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
-import { MAX_CUSTOM_METHODS, MAX_PAYMENT_LABEL } from '../domain/payment';
-import type { TransactionType } from '../domain/types';
+import { MAX_CUSTOM_METHODS, MAX_PAYMENT_LABEL, type CustomMethods } from '../domain/payment';
 
 /** אמצעי תשלום שהמשתמש הוסיף, לכל סוג (הכנסה / הוצאה). מסמך אחד, משותף לכל המכשירים. */
-export type CustomMethods = Record<TransactionType, string[]>;
+export type { CustomMethods } from '../domain/payment';
 
 export const NO_CUSTOM_METHODS: CustomMethods = { income: [], expense: [] };
 

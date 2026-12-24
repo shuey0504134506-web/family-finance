@@ -15,3 +15,17 @@ export const updatePassword = no;
 export const verifyBeforeUpdateEmail = no;
 export const deleteUser = no;
 export const EmailAuthProvider = { credential: () => ({}) };
+
+// Keep the synthetic fixture compatible with application startup. Authentication mutations
+// and provider calls remain unavailable; the fixture uses only the fixed in-memory identity.
+export const initializeAuth = () => ({ ...auth, authStateReady: async () => undefined });
+export const browserLocalPersistence = {};
+export const browserSessionPersistence = {};
+export const indexedDBLocalPersistence = {};
+export const browserPopupRedirectResolver = {};
+export class GoogleAuthProvider { setCustomParameters() { /* no auth provider in fixture */ } }
+export const getIdToken = no;
+export const reload = no;
+export const sendEmailVerification = no;
+export const signInWithPopup = no;
+export const reauthenticateWithPopup = no;

@@ -117,3 +117,35 @@ it('creates income within the chosen business and keeps debt choices without a d
   expect(rows('debts')).toHaveLength(0);
   await expect(applyCategoryChange('sample',true,space,{kind:'debt',items:[],name:GOODS_CATEGORY})).rejects.toThrow();
 });
+
+it('splits a merge without reverting newer amounts, deleted rows or later entries', async () => {
+  const {splitMerge}=await import('./categoryManagement');
+  await apply('Both');
+  const [{id}]=rows<{id:string}>('categoryMerges');
+  state.docs.get('householdTransactions/b2026')!.amountAgorot=750;
+  state.docs.delete('householdTransactions/a2001');
+  state.docs.set('householdTransactions/later',{categoryId:'a',categoryName:'Both'});
+  await expect(splitMerge('sample',true,businessSpace('second'),id)).rejects.toThrow();
+  await splitMerge('sample',true,HOUSEHOLD_SPACE,id);
+  expect(state.docs.get('householdTransactions/b2026')).toMatchObject({categoryId:'b',categoryName:'B',amountAgorot:750});
+  expect(state.docs.has('householdTransactions/a2001')).toBe(false);
+  expect(state.docs.get('householdTransactions/later')).toEqual({categoryId:'a',categoryName:'Both'});
+  expect(state.docs.get('budgets/a@2026-02')?.amountAgorot).toBe(4000);
+  expect(state.docs.get('budgets/b@2026')?.amountAgorot).toBe(20000);
+  expect(rows('categoryMerges')).toHaveLength(0);
+  await expect(splitMerge('sample',true,HOUSEHOLD_SPACE,id)).rejects.toThrow();
+});
+
+it('blocks history access, changes and undo when the active account differs', async () => {
+  const {mergeHistory,splitMerge}=await import('./categoryManagement');
+  const snapshot=structuredClone(state.docs);
+  await expect(mergeHistory('other',false,HOUSEHOLD_SPACE)).rejects.toThrow('account changed');
+  await expect(applyCategoryChange('other',false,HOUSEHOLD_SPACE,change)).rejects.toThrow('account changed');
+  await expect(splitMerge('other',false,HOUSEHOLD_SPACE,'record')).rejects.toThrow('account changed');
+  expect(state.docs).toEqual(snapshot);
+});
+
+it('does not interpret a nested path as a merge record id', async () => {
+  const {splitMerge}=await import('./categoryManagement');
+  await expect(splitMerge('sample',false,HOUSEHOLD_SPACE,'record/sub/id')).rejects.toThrow('invalid key');
+});

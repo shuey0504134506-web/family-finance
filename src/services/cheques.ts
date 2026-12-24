@@ -1,17 +1,8 @@
-import {useEffect,useState} from 'react';
-import {collection,query,where,doc,getDoc,type writeBatch} from 'firebase/firestore';
+import {doc,deleteDoc,setDoc,getDoc,type writeBatch} from 'firebase/firestore';
 import {auth,db} from '../firebase/config';
-import {onSnapshot} from '../firebase/cacheFirst';
 import {dated,chequeMode,type Cheque,type ChequeMode} from '../domain/cheque';
 import {todayIso} from '../domain/dates';
 import {moveStore} from './moveStore';
-
-export function useMode(uid:string){
-  const [state,set]=useState<{uid:string;mode:ChequeMode}>();
-  useEffect(()=>onSnapshot(doc(db,'users',uid,'settings','chequeMode'),
-    snap=>set({uid,mode:chequeMode(snap.data())}),()=>set(undefined)),[uid]);
-  return state?.uid===uid?state.mode:undefined;
-}
 
 export async function readMode(uid:string){
   return chequeMode((await getDoc(doc(db,'users',uid,'settings','chequeMode'))).data());
@@ -24,15 +15,6 @@ export function queueCheque(batch:ReturnType<typeof writeBatch>,uid:string,c:Che
   if(c.kind==='postedCheque'){
     batch.set(doc(db,'users',uid,c.scope==='business'?'businessTransactions':'householdTransactions',t.id),dated(t,c.issued));
   }
-}
-
-export function useCheques(uid:string){
-  const [list,set]=useState<{uid:string;rows:Cheque[];error?:boolean}>();
-  useEffect(()=>onSnapshot(query(collection(db,'users',uid,'settings'),where('kind','in',['cheque','postedCheque','returnedCheque'])),snap=>{
-    const rows=snap.docs.map(d=>d.data() as Cheque).sort((a,b)=>a.transaction.date.localeCompare(b.transaction.date));
-    set({uid,rows});
-  },()=>set({uid,rows:[],error:true})),[uid]);
-  return list?.uid===uid?list:undefined;
 }
 
 export async function settle(uid:string,local:boolean,c:Cheque,action:'automatic'|'manual'|'cancel'|'return'|'defer',date:string){
@@ -70,4 +52,9 @@ export async function settle(uid:string,local:boolean,c:Cheque,action:'automatic
     }
     tx.delete(source);
   });
+}
+
+export function saveChequeMode(uid: string, mode: ChequeMode) {
+  const ref = doc(db, 'users', uid, 'settings', 'chequeMode');
+  return mode === 'immediate' ? deleteDoc(ref) : setDoc(ref, {automatic: mode === 'automatic'});
 }

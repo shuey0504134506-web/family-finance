@@ -1,5 +1,6 @@
+import {earliestDate} from "../../domain/spaceBalance";
 import { describe, expect, it } from 'vitest';
-import { balanceHeadline, monthLabel, notStartedText, previousStageHeadline, sinceStartText, earliestDate, uptoDayOfMonth } from './homeText';
+import { balanceHeadline, monthLabel, notStartedText, previousStageHeadline, sinceStartText, uptoDayOfMonth } from './homeText';
 
 describe('balanceHeadline', () => {
   it('חודש נוכחי בפלוס: "החודש אנחנו בפלוס"', () => {

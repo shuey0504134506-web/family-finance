@@ -7,8 +7,29 @@ import argparse
 parser=argparse.ArgumentParser(description="Offline synthetic Chromium smoke test (desktop renderer, not native Electron).")
 parser.add_argument("--chromium", help="Optional path; otherwise use Playwright's installed Chromium")
 parser.add_argument("--home-screenshot", type=Path)
+parser.add_argument('--upgrade-from', type=Path, help='Start with a previously built desktop renderer, then switch builds with storage intact')
+parser.add_argument('--upgrade-after-backup', action='store_true', help='Create encrypted backups on the installed renderer before switching')
 args=parser.parse_args()
-root=Path(__file__).resolve().parents[2] / 'desktop/dist'
+if args.upgrade_after_backup and not args.upgrade_from:
+ parser.error('--upgrade-after-backup requires --upgrade-from')
+candidate=Path(__file__).resolve().parents[2] / 'desktop/dist'
+root=args.upgrade_from or candidate
+if args.upgrade_from:
+ assert (root/'index.html').is_file() and root.resolve()!=candidate.resolve()
+ assert (root/'index.html').read_bytes()!=(candidate/'index.html').read_bytes()
+def finish_intro(page):
+ dialog=page.locator('dialog.first-run')
+ dialog.get_by_role('button',name='דילוג על הכול').click()
+ dialog.get_by_role('button',name='אישור',exact=True).click()
+ dialog.wait_for(state='hidden')
+
+def select_food(row):
+ picker=row.get_by_role('group',name='קטגוריה')
+ picker.locator('button[aria-expanded]').click()
+ food=picker.get_by_role('button',name='מזון',exact=True)
+ if food.get_attribute('aria-pressed')!='true': food.click()
+ else: picker.locator('button[aria-expanded]').click()
+
 with sync_playwright() as p:
  b=p.chromium.launch(**({'executable_path': args.chromium} if args.chromium else {}),args=['--no-sandbox','--disable-dev-shm-usage'])
  page=b.new_page(viewport={'width':1200,'height':850},locale='he-IL')
@@ -56,6 +77,7 @@ with sync_playwright() as p:
  print(page.locator('input').evaluate_all('(els)=>els.map(e=>e.outerHTML.slice(0,160))'),flush=True)
  for i in range(3): page.get_by_label('התשובה').nth(i).fill('test-answer-'+str(i))
  page.get_by_role('button',name='יצירת החשבון').click()
+ finish_intro(page)
  page.wait_for_timeout(1400)
  print('HOME',page.locator('body').inner_text()[:2400],flush=True)
  home_url=page.url
@@ -75,7 +97,7 @@ with sync_playwright() as p:
  second.locator('input[type=checkbox]').uncheck()
  first.get_by_label('שם העסק').fill('Synthetic Merchant')
  first.locator('input[type=date]').fill('2026-12-04')
- first.get_by_label('קטגוריה').select_option('household-expense-food')
+ select_food(first)
  second.get_by_label('שם העסק').fill('Unchecked merchant')
  assert first.locator('input[type=checkbox]').is_checked()
  assert not second.locator('input[type=checkbox]').is_checked()
@@ -86,7 +108,7 @@ with sync_playwright() as p:
  page.locator('input[type=file]').set_input_files({'name':'suspect.csv','mimeType':'text/csv','buffer':'תאריך,חובה,הערות\n20/12/2026,20,Synthetic Merchant'.encode()})
  suspect=page.locator('.imp-row').first
  suspect.get_by_label('שם העסק').fill('Synthetic Merchant')
- suspect.get_by_label('קטגוריה').select_option('household-expense-food')
+ select_food(suspect)
  suspect.locator('input[type=checkbox]').check()
  page.get_by_role('tab',name='חדשות',exact=True).click()
  assert page.locator('.imp-row').count()==1, page.locator('body').inner_text()
@@ -136,7 +158,7 @@ with sync_playwright() as p:
  page.locator('.imp-row').nth(11).wait_for()
  for i,r in enumerate(page.locator('.imp-row').all()):
   r.get_by_label('שם העסק').fill(f'Layout sample {i}')
-  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  select_food(r)
   r.locator('input[type=checkbox]').check()
  page.get_by_role('button',name='ייבוא 12 פעולות').click()
  page.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()
@@ -151,7 +173,7 @@ with sync_playwright() as p:
  page.wait_for_timeout(100)
  assert page.locator('.txc.is-highlight').count()==1
  print('RESULT',page.url,flush=True)
- page.locator('.screen-header-row button[aria-label=חיפוש]').click()
+ page.go_back()
  page.wait_for_timeout(200)
  assert page.locator('#search-text').input_value()=='Synthetic Merchant'
  assert page.get_by_role('group',name='סוג פעולה').get_by_role('button',name='הוצאות').get_attribute('aria-pressed')=='true'
@@ -198,6 +220,9 @@ with sync_playwright() as p:
    if (!key) throw Error('Missing account');
    localStorage.setItem('ff.autoBackup.v1.' + key.slice('ff.system-notices.'.length), JSON.stringify({enabled:true}));
  }""")
+ if args.upgrade_from and not args.upgrade_after_backup:
+  root=candidate
+  print('Switch renderer on same origin with existing offline profile',flush=True)
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
@@ -224,6 +249,7 @@ with sync_playwright() as p:
  assert 'אסמכתא 123' in result.inner_text()
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='ניהול האפליקציה').click()
+ page.get_by_text('גיבוי ושחזור',exact=True).click()
  page.get_by_text('הורדת קובץ גיבוי עם סיסמה',exact=True).click()
  recovery='test-backup-password-123'
  page.get_by_label('סיסמת שחזור לגיבוי',exact=True).fill(recovery)
@@ -327,9 +353,13 @@ with sync_playwright() as p:
      return count === 3;
    } finally { db.close(); }
  }""", timeout=15000)
- assert download_latest()!=replacement_file
+ before_upgrade=download_latest()
+ assert before_upgrade!=replacement_file
  print("PASS scheduled retry and seven-day backup without reload",flush=True)
  assert not page.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).is_visible()
+ if args.upgrade_after_backup:
+  root=candidate
+  print('Switch renderer after encrypted backup rotation',flush=True)
  page.reload()
  page.get_by_role('button',name='Test Synthetic',exact=False).click()
  page.locator('input[type=password]').fill('test-password-123')
@@ -343,15 +373,19 @@ with sync_playwright() as p:
  print('PASS backup failure in notifications after reopening, mark read and open settings',flush=True)
  with page.expect_download() as managed_download:
   page.get_by_role('button',name='הורדת הגיבוי האחרון').click()
- assert json.loads(Path(managed_download.value.path()).read_text())['mode']=='recipient'
+ reopened_backup=Path(managed_download.value.path()).read_bytes()
+ assert json.loads(reopened_backup)['mode']=='recipient'
+ assert before_upgrade==reopened_backup, 'Unexpected change to the managed backup on reopen'
  page.get_by_role('link',name='חיפוש',exact=True).click()
  page.locator('#search-text').fill('Synthetic Merchant')
+ page.locator('ul[aria-label="תוצאות חיפוש"] button').first.wait_for()
  assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
  page.locator('#search-text').fill('Restored Synthetic')
+ page.locator('ul[aria-label="תוצאות חיפוש"] button').first.wait_for()
  assert page.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
  page.get_by_role('link',name='הגדרות',exact=True).click()
  page.get_by_role('button',name='שפה ומטבע').click()
- page.locator('#app-lang').select_option('en')
+ page.get_by_role('group',name='שפה',exact=True).get_by_role('button',name='English').click()
  page.get_by_role('link',name='Help',exact=True).click()
  assert page.locator('html').get_attribute('dir')=='ltr'
  page.locator('#help-search').fill('budget')
@@ -371,8 +405,10 @@ with sync_playwright() as p:
   clean.get_by_role('button',name='המשך לשאלות שחזור').click()
   for i in range(3): clean.get_by_label('התשובה').nth(i).fill('restore-answer-'+str(i))
   clean.get_by_role('button',name='יצירת החשבון').click()
+  finish_intro(clean)
   clean.get_by_role('link',name='הגדרות',exact=True).click()
   clean.get_by_role('button',name='ניהול האפליקציה').click()
+  clean.get_by_text('גיבוי ושחזור',exact=True).click()
   restore_picker=clean.locator('input[type=file][accept*="json"]')
   for attempt in range(2):
    restore_picker.set_input_files({'name':label+'.json','mimeType':'application/json','buffer':data})
@@ -387,7 +423,9 @@ with sync_playwright() as p:
     assert not restore.is_enabled()
   clean.get_by_role('link',name='חיפוש',exact=True).click()
   clean.locator('#search-text').fill('Synthetic Merchant')
-  assert clean.locator('ul[aria-label="תוצאות חיפוש"] button').count()==1
+  results=clean.locator('ul[aria-label="תוצאות חיפוש"] button')
+  results.filter(has_text='Synthetic Merchant').first.wait_for()
+  assert results.count()==1
   clean.close()
   print('PASS clean profile and repeat restore:',label,flush=True)
  # Android's offline renderer has a dedicated phone shell and IndexedDB vault.
@@ -411,11 +449,12 @@ with sync_playwright() as p:
  phone.get_by_role('button',name='המשך לשאלות שחזור').click()
  for i in range(3): phone.get_by_label('התשובה').nth(i).fill('phone-answer-'+str(i))
  phone.get_by_role('button',name='יצירת החשבון').click()
+ finish_intro(phone)
  phone.locator('.home-clean').wait_for()
  phone_home=phone.url
  phone.goto('http://localhost/#/household/import')
  phone.locator('input[type=file]').set_input_files({'name':'one.csv','mimeType':'text/csv','buffer':'תאריך,חובה,שם בית העסק\n04/12/2026,20,Phone sample'.encode()})
- phone.locator('.imp-row').first.get_by_label('קטגוריה').select_option('household-expense-food')
+ select_food(phone.locator('.imp-row').first)
  phone.locator('.imp-row').first.locator('input[type=checkbox]').check()
  phone.get_by_role('button',name='ייבוא 1 פעולות').click()
  phone.get_by_text('נשמרו 1 פעולות',exact=True).wait_for()
@@ -425,7 +464,7 @@ with sync_playwright() as p:
  phone.locator('.imp-row').nth(11).wait_for()
  for i,r in enumerate(phone.locator('.imp-row').all()):
   r.get_by_label('שם העסק').fill(f'Layout sample {i}')
-  r.get_by_label('קטגוריה').select_option('household-expense-food')
+  select_food(r)
   r.locator('input[type=checkbox]').check()
  phone.get_by_role('button',name='ייבוא 12 פעולות').click()
  phone.get_by_text('נשמרו 12 פעולות',exact=True).wait_for()

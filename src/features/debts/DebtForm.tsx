@@ -1,0 +1,359 @@
+import { prepareDebtEntry } from '../../domain/debtEntry';
+import { SchedulePicker } from './SchedulePicker';
+import { type Instalment } from '../../domain/repayment';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Icon } from '../../components/Icon';
+import { CategoryChip } from '../../components/CategoryChip';
+import { CategoryDialog } from '../../components/CategoryDialog';
+import { Field } from '../../components/Field';
+import {
+  CURRENCY_CODES,
+  CURRENCY_SYMBOLS,
+  currencyOf,
+  getCurrency,
+  type CurrencyCode,
+} from '../../domain/currency';
+import { isGoodsDebt, MAX_DEBT_CATEGORY, validateDebt, type Debt, type DebtDirection } from '../../domain/debt';
+import { managedDebtCategoryNames } from '../../domain/categoryManagement';
+import { formatDisplayDate, todayIso } from '../../domain/dates';
+import { parseShekelsToAgorot } from '../../domain/money';
+import { choiceKey, parseChoiceKey } from '../../domain/payment';
+import { PaymentOptions } from '../../components/PaymentOptions';
+import { usePaymentOptions } from '../../hooks/useCustomMethods';
+import { useHiddenDebtCategories } from '../../hooks/useHiddenDebtCategories';
+import { setDebtHidden } from '../../services/debtCategoriesService';
+import { newId } from '../../services/ids';
+import { useReadyAuth } from '../auth/AuthContext';
+import { useSyncNotice } from '../sync/SyncNotice';
+import { useSpace } from '../spaces/SpaceRoute';
+
+export function DebtForm({
+  initial,
+  debts,
+  scope,
+  spaceBusinessId,
+  onSave,
+  onCancel,
+}: {
+  initial: Debt | null;
+  debts: readonly Debt[];
+  scope: Debt['scope'];
+  spaceBusinessId?: string;
+  onSave: (debt: Debt) => void;
+  onCancel: () => void;
+}) {
+  const { user } = useReadyAuth();
+  const catalog = usePaymentOptions(user.uid, 'expense');
+  const [id] = useState(() => initial?.id ?? newId());
+  const [goods, setGoods] = useState(initial ? isGoodsDebt(initial) : false);
+  const [direction, setDirection] = useState<DebtDirection>(initial?.direction ?? 'owe');
+  const [name, setName] = useState(initial?.name ?? '');
+  const [amountText, setAmountText] = useState(
+    initial && !isGoodsDebt(initial) ? String(initial.amountAgorot / 100) : '',
+  );
+  const [currency, setCurrency] = useState<CurrencyCode>(initial ? currencyOf(initial) : getCurrency());
+  const [category, setCategory] = useState(initial && !isGoodsDebt(initial) ? initial.category : '');
+  const [newCategory, setNewCategory] = useState('');
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState('');
+  const [extraCategories, setExtraCategories] = useState<string[]>([]);
+  const [payment, setPayment] = useState(
+    choiceKey({ method: initial?.paymentMethod ?? 'cash', label: initial?.paymentLabel }),
+  );
+  const [date, setDate] = useState(initial?.date ?? todayIso());
+  const [picker, pick] = useState(false);
+  const [schedule, attach] = useState<Instalment[] | undefined>(initial?.schedule);
+  const [dueDate, setDueDate] = useState(initial?.dueDate ?? '');
+  const [note, setNote] = useState(initial?.note ?? '');
+  const [errors, setErrors] = useState<ReturnType<typeof validateDebt>>({});
+
+  const { reportFailure } = useSyncNotice();
+  const space = useSpace();
+  const spaceKey = space.key;
+  const { hidden: hiddenCategories, added } = useHiddenDebtCategories(user.uid, spaceKey);
+  const [managing, setManaging] = useState<string | null>(null);
+  const categories = useMemo(() => {
+    const base = managedDebtCategoryNames(space, debts, { hidden: hiddenCategories, added }, initial?.category);
+    return [...base, ...extraCategories.filter((c) => !base.includes(c))];
+  }, [space, debts, hiddenCategories, added, initial?.category, extraCategories]);
+  const failCategory = () => reportFailure('לא הצלחנו לסנכרן את שינוי הקטגוריות. יש לנסות שוב.');
+  const choice = parseChoiceKey(payment);
+  const historicalPayment =
+    !!initial &&
+    !isGoodsDebt(initial) &&
+    choiceKey({ method: initial.paymentMethod, label: initial.paymentLabel }) === payment;
+  const chosenCategory = category;
+
+  const onAddCategory = () => {
+    const name = newCategory.trim();
+    if (!name) return setCategoryError('יש להזין שם לקטגוריה.');
+    if (name.length > MAX_DEBT_CATEGORY) return setCategoryError(`השם ארוך מדי (עד ${MAX_DEBT_CATEGORY} תווים).`);
+    // קטגוריה קיימת: בוחרים אותה במקום ליצור כפילות
+    if (!categories.includes(name)) setExtraCategories((previous) => [...previous, name]);
+    setCategory(name);
+    setNewCategory('');
+    setCategoryError('');
+    setAddingCategory(false);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const { errors: found, debt } = prepareDebtEntry(
+      {
+        id,
+        initial,
+        scope,
+        spaceBusinessId,
+        goods,
+        direction,
+        name,
+        amountText,
+        currency,
+        chosenCategory,
+        schedule,
+        choice,
+        date,
+        dueDate,
+        note,
+        paymentAvailable: historicalPayment || catalog.has(payment),
+      },
+      Date.now(),
+    );
+    setErrors(found);
+    if (!debt) return;
+    if (!goods && hiddenCategories.includes(chosenCategory)) {
+      setDebtHidden(user.uid, spaceKey, chosenCategory, false).catch(failCategory);
+    }
+    onSave(debt);
+  };
+
+  return (
+    <form className="card stack" onSubmit={submit} noValidate>
+      <h2 className="card-title">{initial ? 'עריכת חוב' : 'חוב חדש'}</h2>
+
+      <div className="segmented" role="group" aria-label="מה החוב">
+        {(
+          [
+            [false, 'כסף'],
+            [true, 'מצרכים / חפצים'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={label}
+            type="button"
+            className={goods === value ? 'is-active' : ''}
+            aria-pressed={goods === value}
+            onClick={() => setGoods(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="segmented" role="group" aria-label="סוג החוב">
+        {(
+          [
+            ['owe', 'אני חייב'],
+            ['owed', 'חייבים לי'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={direction === value ? 'is-active' : ''}
+            aria-pressed={direction === value}
+            onClick={() => setDirection(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <Field
+        label={direction === 'owe' ? 'למי אני חייב' : 'מי חייב לי'}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        error={errors.name}
+      />
+      {!goods && (
+        <>
+          <Field
+            label={`סכום (${CURRENCY_SYMBOLS[currency]})`}
+            inputMode="decimal"
+            value={amountText}
+            onChange={(e) => setAmountText(e.target.value)}
+            error={errors.amount}
+          />
+
+          <div className="field">
+            <span className="field-label" id="debt-currency-label">
+              מטבע
+            </span>
+            <div className="chip-group" role="radiogroup" aria-labelledby="debt-currency-label">
+              {CURRENCY_CODES.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  role="radio"
+                  aria-checked={currency === code}
+                  className={`chip-option${currency === code ? ' is-active' : ''}`}
+                  onClick={() => setCurrency(code)}
+                >
+                  {CURRENCY_SYMBOLS[code]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
+            <span className="field-label" id="debt-cat-label">
+              קטגוריה
+            </span>
+            <div
+              className={`chip-group${errors.category ? ' chip-group-error' : ''}`}
+              role="radiogroup"
+              aria-labelledby="debt-cat-label"
+            >
+              {categories.map((c) => (
+                <CategoryChip
+                  key={c}
+                  label={c}
+                  selected={category === c}
+                  onSelect={() => setCategory(c)}
+                  onManage={() => setManaging(c)}
+                />
+              ))}
+            </div>
+            {managing && (
+              <CategoryDialog
+                name={managing}
+                onClose={() => setManaging(null)}
+                deleteLabel="הסרה"
+                confirmLabel="כן, להסיר"
+                deleteText="להסיר את הקטגוריה מהרשימה? חובות שכבר נרשמו בה נשארים איתה. כדי להחזיר אותה, מוסיפים קטגוריה באותו שם."
+                onDelete={() => {
+                  if (category === managing) setCategory('');
+                  setDebtHidden(user.uid, spaceKey, managing, true).catch(failCategory);
+                }}
+              />
+            )}
+            {errors.category && <div className="field-error">{errors.category}</div>}
+            {addingCategory ? (
+              <div className="inline-add">
+                <input
+                  className={`input${categoryError ? ' input-error' : ''}`}
+                  aria-label="שם הקטגוריה החדשה"
+                  autoFocus
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onAddCategory();
+                    }
+                  }}
+                />
+                {categoryError && <div className="field-error">{categoryError}</div>}
+                <div className="inline-add-actions">
+                  <button type="button" className="btn btn-primary" onClick={onAddCategory}>
+                    הוספה
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setAddingCategory(false);
+                      setCategoryError('');
+                    }}
+                  >
+                    ביטול
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="link-btn" onClick={() => setAddingCategory(true)}>
+                <Icon name="plus" /> קטגוריה חדשה
+              </button>
+            )}
+          </div>
+
+          <div className="field">
+            <span className="field-label" id="debt-pay-label">
+              {direction === 'owe' ? 'צורת קבלת ההלוואה' : 'צורת מתן ההלוואה'}
+            </span>
+            <PaymentOptions
+              catalog={catalog}
+              selected={choice}
+              select={(method) => setPayment(choiceKey(method))}
+              historical={historicalPayment}
+              labelId="debt-pay-label"
+            />
+          </div>
+        </>
+      )}
+
+      <Field
+        label="תאריך"
+        type="date"
+        value={date}
+        onChange={(e) => setDate(e.target.value)}
+        error={errors.date}
+      />
+      {!schedule && (
+        <Field
+          label="תאריך יעד לפירעון (לא חובה)"
+          type="date"
+          value={dueDate}
+          onChange={(e) => setDueDate(e.target.value)}
+          error={errors.dueDate}
+        />
+      )}
+      {!goods && direction === 'owe' && !initial?.payments.length && (
+        <button
+          className="btn btn-primary"
+          type="button"
+          onClick={() => (schedule ? attach(undefined) : pick(true))}
+        >
+          {schedule ? 'הסרת לוח סילוקין' : 'הוספת לוח סילוקין'}
+        </button>
+      )}
+      {schedule && (
+        <small>
+          לוח סילוקין · {schedule.length} תשלומים עד {formatDisplayDate(schedule[schedule.length - 1].date)}
+        </small>
+      )}
+      {picker && (
+        <SchedulePicker
+          amount={parseShekelsToAgorot(amountText) ?? 0}
+          currency={currency}
+          close={() => pick(false)}
+          onPick={(rows) => {
+            attach(rows);
+            setDueDate('');
+            pick(false);
+          }}
+        />
+      )}
+
+      <div className="field">
+        <label htmlFor="debt-note">{goods ? 'מה נלקח או הושאל (למשל: 2 ליטר חלב, סולם)' : 'הערה'}</label>
+        <textarea
+          id="debt-note"
+          className="input textarea"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        {errors.note && <div className="field-error">{errors.note}</div>}
+      </div>
+
+      <div className="form-actions">
+        <button type="submit" className="btn btn-primary">
+          שמירה
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>
+          ביטול
+        </button>
+      </div>
+    </form>
+  );
+}

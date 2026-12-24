@@ -33,14 +33,20 @@ export function periodTotals(
       fromBusinessAgorot: 0,
     };
   }
+  const selectedMonths = new Set(yearMonths);
+  const byMonth = new Map<string, Tx[]>();
+  for (const item of business) {
+    if (!selectedMonths.has(item.yearMonth)) continue;
+    const group = byMonth.get(item.yearMonth);
+    if (group) group.push(item);
+    else byMonth.set(item.yearMonth, [item]);
+  }
+  // Keep caller order and apply the transfer rules to each month separately.
   let fromBusiness = 0;
   for (const ym of yearMonths) {
-    fromBusiness += transferFromBusinesses(
-      business.filter((t) => t.yearMonth === ym),
-      mode,
-    );
+    fromBusiness += transferFromBusinesses(byMonth.get(ym) ?? [], mode);
   }
-  const own = totalsOf(inMonths(household, new Set(yearMonths)));
+  const own = totalsOf(inMonths(household, selectedMonths));
   const income = own.incomeAgorot + fromBusiness;
   return {
     incomeAgorot: income,

@@ -1,8 +1,7 @@
-import type { Content, Poll } from '../../functions/notice-content.mjs';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { collection, limit, orderBy, query, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
-import { app, auth, db } from '../firebase/config';
+import { app, db } from '../firebase/config';
 export { setApprovalRequired, subscribeApprovalRequired } from './approvalService';
 
 export async function loadAiUsage(uid:string){
@@ -155,14 +154,14 @@ export async function deleteAccountByAdmin(uid: string): Promise<void> {
 }
 
 /** שליחת הודעה שקופצת אצל המשתמש. uid='all' = לכל החשבונות המאושרים. text ריק = הסרה מחשבון אחד. */
-export async function sendNotice(uid: string | 'all', title: string, text: string,file?:unknown, content?:Content): Promise<number> {
-  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uid, title, text,file, content:content ?? null });
+export async function sendNotice(uid: string | 'all', title: string, text: string,file?:unknown): Promise<number> {
+  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uid, title, text,file });
   return result.data.sent;
 }
 
 /** הודעה לקבוצת חשבונות נבחרת (עד 500). */
-export async function sendNoticeToGroup(uids: string[], title: string, text: string,file?:unknown, content?:Content): Promise<number> {
-  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uids, title, text,file, content:content ?? null });
+export async function sendNoticeToGroup(uids: string[], title: string, text: string,file?:unknown): Promise<number> {
+  const result = await httpsCallable<unknown, { sent: number }>(functions(), 'adminSendNotice')({ uids, title, text,file });
   return result.data.sent;
 }
 
@@ -184,12 +183,4 @@ export interface AdminLogEntry {
 export async function loadAdminLog(): Promise<AdminLogEntry[]> {
   const result = await httpsCallable<void, { entries: AdminLogEntry[] }>(functions(), 'adminListLog')();
   return result.data.entries;
-}
-
-export function voteNotice(id:string, choice:number) {
-  return httpsCallable<unknown,{choice:number}>(functions(),'voteNotice')({id,choice,recipientUid:auth.currentUser?.uid ?? null});
-}
-export type PollResult = Poll & {id:string; counts:number[]; createdAt:number; title:string};
-export function loadPolls() {
-  return httpsCallable<unknown,PollResult[]>(functions(),'adminNoticePolls')({});
 }

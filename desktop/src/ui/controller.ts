@@ -133,7 +133,7 @@ export class Controller {
     this.password = password;
     beginRecoverySession(u.meta.uid, password);
     setActiveDb(u.db);
-    this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'offline', pending: u.db.pendingPaths().length, lastSync: u.lastSync } : { kind: 'local' } });
+    this.set({ me: u.meta, phase: 'in', recoveryQuestions: u.recoveryQuestions, needsPasswordSync: false, sync: u.meta.kind === 'online' ? { kind: 'offline', pending: u.db.pendingCount, lastSync: u.lastSync } : { kind: 'local' } });
     if (u.meta.kind === 'online') {
       if (awaitPull) {
         try { await this.connectCloud(true); } catch (e) { await this.logout(); await this.session.remove(u.meta.id); this.set({ accounts: await this.session.list() }); throw e; }
@@ -230,20 +230,28 @@ export class Controller {
     await this.engine?.syncNow();
   }
 
-  async logout(): Promise<void> {
-    const u = this.cur;
-    if (u) await u.flush(); // Keep the unlocked session if persistence fails.
+  private stopSyncForLogout(): void {
     this.engine?.stop();
     this.offEngine?.();
     this.engine = null;
     this.offEngine = null;
-    await this.connecting;
-    this.connecting = null;
-    if (u) { await u.lock(); }
+  }
+
+  private clearLocalAccount(): void {
     this.cur = null;
     clearRecoverySession();
     this.password = '';
     setActiveDb(new LocalDb());
+  }
+
+  async logout(): Promise<void> {
+    const u = this.cur;
+    if (u) await u.flush(); // Keep the unlocked session if persistence fails.
+    this.stopSyncForLogout();
+    await this.connecting;
+    this.connecting = null;
+    if (u) await u.lock();
+    this.clearLocalAccount();
     try { await this.cloud.signOut(); } catch { /* אין חיבור */ }
     publishUser(null);
     this.set({ phase: 'picker', me: null, sync: { kind: 'local' }, accounts: await this.session.list(), recoveryQuestions: null, needsPasswordSync: false });

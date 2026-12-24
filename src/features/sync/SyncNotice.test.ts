@@ -12,3 +12,27 @@ it('retains both system alerts, suppresses same-day repeats and expires old noti
   expect(recordNotice(list, backup, now + 86400000)).toHaveLength(3);
   expect(recordNotice(list, orders, now + 61 * 86400000)).toHaveLength(1);
 });
+
+it('keeps the existing same-day row and replaces previous-day matches for popups only', () => {
+  const now = new Date(2026, 11, 3, 12).getTime();
+  const later = new Date(2026, 11, 4, 12).getTime();
+  const body = 'synthetic reminder';
+  const old = recordNotice([], body, now, 'backup');
+  expect(recordNotice(old, body, now + 10, 'backup', true)).toEqual(old);
+  const newer = recordNotice(old, body, later, 'backup', true);
+  expect(newer).toHaveLength(1);
+  expect(newer[0]).toMatchObject({ popup: true, date: later });
+  expect(newer[0].id).not.toBe(old[0].id);
+  expect(recordNotice(old, body, later, 'standing', true)).toHaveLength(2);
+});
+
+it('retains at most 100 rows after adding a distinct notice', () => {
+  const now = Date.now();
+  const existing = Array.from({ length: 100 }, (_, i) => ({
+    id: 'system-synthetic-' + i, kind: 'backup' as const, body: String(i), date: now - i,
+  }));
+  const rows = recordNotice(existing, 'new', now, 'backup');
+  expect(rows).toHaveLength(100);
+  expect(rows[0].body).toBe('new');
+  expect(rows.slice(1)).toEqual(existing.slice(0, 99));
+});

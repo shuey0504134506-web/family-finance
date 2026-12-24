@@ -126,3 +126,22 @@ describe('transferFromBusinesses', () => {
     expect(transferFromBusinesses([])).toBe(0);
   });
 });
+
+describe('ledger totals parity at record and amount boundaries', () => {
+  it('keeps signed integer subtotals and source order independent of the interleaving of record types', () => {
+    const rows = [income(1234), expense(879), income(-19), expense(-21), income(1)];
+    expect(totalsOf(rows)).toEqual({ incomeAgorot: 1216, expenseAgorot: 858, balanceAgorot: 358 });
+    expect(rows.map(row => row.amountAgorot)).toEqual([1234, 879, -19, -21, 1]);
+  });
+
+  it('rejects transient subtotal overflow even when later rows would cancel it', () => {
+    expect(() => totalsOf([income(Number.MAX_SAFE_INTEGER), expense(50), income(1), income(-1)]))
+      .toThrow('sum must be a safe integer');
+  });
+
+  it('validates the income subtotal before expense amounts', () => {
+    expect(() => totalsOf([expense(0.5), income(Number.MAX_SAFE_INTEGER), income(1)]))
+      .toThrow('sum must be a safe integer');
+    expect(() => totalsOf([expense(0.5)])).toThrow('amount must be a safe integer');
+  });
+});

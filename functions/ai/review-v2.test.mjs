@@ -61,3 +61,24 @@ test('cache isolates users, data, and prompt revisions and expires in memory', (
   now = 100;
   assert.equal(c.get(key), null);
 });
+
+test('review projections preserve daily and budget allowlists, not extra evidence fields', () => {
+  const input = {
+    space: 'synthetic-space', currency: 'ILS', selectedMonth: '2026-01',
+    today: '2026-01-12', todayTotals: { count: 2 }, monthlyTotals: [{ amount: 300 }],
+    budgets: [{ amount: 200 }], monthlyCategoryTotals: [{ amount: 45 }],
+    debts: [{ label: 'synthetic-debt' }], extra: 'not-in-narrow-projection',
+  };
+  assert.deepEqual(policy.selectReviewData(input, 'עדכון יומי?!', ['daily']), {
+    currency: 'ILS', selectedMonth: '2026-01', today: '2026-01-12',
+    todayTotals: input.todayTotals, monthlyTotals: input.monthlyTotals,
+  });
+  assert.deepEqual(policy.selectReviewData(input, 'מה ניצול התקציב החודש?', ['budget']), {
+    currency: 'ILS', selectedMonth: '2026-01', today: '2026-01-12',
+    budgets: input.budgets, monthlyCategoryTotals: input.monthlyCategoryTotals,
+  });
+  const { space: _space, ...broad } = input;
+  assert.deepEqual(policy.selectReviewData(input, 'מה מצב החובות והתקציב?', ['budget', 'debt']), broad);
+  assert.deepEqual(policy.selectReviewData(input, 'מהי קרן חירום?', ['help']), {});
+  assert.equal(input.space, 'synthetic-space');
+});

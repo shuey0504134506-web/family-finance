@@ -92,6 +92,33 @@ export function noteOf(row: ImportRow): string {
   return parts.join(' · ');
 }
 
+function buildApprovedTransaction(
+  row: ImportRow,
+  id: string,
+  choice: RowChoice,
+  context: { currency: NonNullable<ImportRow['currency']>; categoryName: string; now: number; businessId?: string },
+): Transaction {
+  const payment: PaymentChoice = parseChoiceKey(choice.paymentKey);
+  const shekels = Math.floor(row.amountAgorot / 100);
+  const agorot = String(row.amountAgorot % 100).padStart(2, '0');
+  return buildTransaction(
+    {
+      type: row.type,
+      amountText: `${shekels}.${agorot}`,
+      date: row.date,
+      counterparty: row.name.slice(0, MAX_COUNTERPARTY_LENGTH),
+      categoryId: choice.categoryId,
+      paymentMethod: payment.method,
+      paymentLabel: payment.label ?? '',
+      note: noteOf(row),
+      titheStatus: 'liable',
+      isTithePayment: false,
+      currency: context.currency,
+    },
+    { id, categoryName: context.categoryName, now: context.now, businessId: context.businessId },
+  );
+}
+
 /** הופך את השורות המסומנות והמוכנות לפעולות לשמירה. */
 export function buildImportTransactions(
   items: readonly { planned: PlannedRow; choice: RowChoice }[],
@@ -103,27 +130,12 @@ export function buildImportTransactions(
   for (const { planned, choice } of items) {
     const { row } = planned;
     if (!reviewChoice(planned, choice).choice.selected || row.currency === null || rowProblem(planned, choice, categoryIds)) continue;
-    const payment: PaymentChoice = parseChoiceKey(choice.paymentKey);
-    const shekels = Math.floor(row.amountAgorot / 100);
-    const agorot = String(row.amountAgorot % 100).padStart(2, '0');
-    out.push(
-      buildTransaction(
-        {
-          type: row.type,
-          amountText: `${shekels}.${agorot}`,
-          date: row.date,
-          counterparty: row.name.slice(0, MAX_COUNTERPARTY_LENGTH),
-          categoryId: choice.categoryId,
-          paymentMethod: payment.method,
-          paymentLabel: payment.label ?? '',
-          note: noteOf(row),
-          titheStatus: 'liable',
-          isTithePayment: false,
-          currency: row.currency,
-        },
-        { id: planned.id, categoryName: names.get(choice.categoryId)!, now: context.now, businessId: context.businessId },
-      ),
-    );
+    out.push(buildApprovedTransaction(row, planned.id, choice, {
+      currency: row.currency,
+      categoryName: names.get(choice.categoryId)!,
+      now: context.now,
+      businessId: context.businessId,
+    }));
   }
   return out;
 }

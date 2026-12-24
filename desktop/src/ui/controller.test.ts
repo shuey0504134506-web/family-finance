@@ -1,3 +1,4 @@
+import { hasRecoverySession } from '../../../src/domain/recoverySession';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Storage } from '../core/session';
 import type { DocData } from '../db/localDb';
@@ -89,6 +90,46 @@ describe('Controller', () => {
     expect(c.getState().accounts).toHaveLength(1);
     await c.removeLocal(u.meta.id, 'local-password');
     expect(c.getState().accounts).toHaveLength(0);
+  });
+
+  it('keeps the active vault after a failed logout write and retries without losing it', async () => {
+    const storage = memory();
+    const cloud = new FakeCloudAuth();
+    const c = new Controller(storage, cloud, async () => undefined, { iterations: 1000 }, () => false);
+    await c.boot();
+    const vault = await c.signUpOffline(input, 'synthetic-password');
+    const uid = vault.meta.uid;
+    const row = `users/${uid}/householdTransactions/synthetic-entry`;
+    c.db!.set(row, { amountAgorot: 1234 });
+    vi.spyOn(storage, 'write').mockRejectedValueOnce(new Error('synthetic disk failure'));
+    const cloudSignOut = vi.spyOn(cloud, 'signOut');
+
+    await expect(c.logout()).rejects.toThrow('synthetic disk failure');
+    expect(c.getState()).toMatchObject({ phase: 'in', me: { uid }, saveFailed: true });
+    expect(c.db?.get(row)?.data.amountAgorot).toBe(1234);
+    expect(hasRecoverySession(uid)).toBe(true);
+    expect(cloudSignOut).not.toHaveBeenCalled();
+
+    await c.logout();
+    expect(c.getState()).toMatchObject({ phase: 'picker', me: null });
+    expect(c.db).toBeNull();
+    expect(auth_probe.user()).toBeNull();
+    expect(hasRecoverySession(uid)).toBe(false);
+    await c.unlock(vault.meta.id, 'synthetic-password');
+    expect(c.db?.get(row)?.data.amountAgorot).toBe(1234);
+    await c.logout();
+  });
+
+  it('clears the local account even if the cloud sign-out call fails', async () => {
+    const { c, cloud } = make(undefined, false);
+    await c.boot();
+    const vault = await c.signUpOffline(input, 'synthetic-password');
+    vi.spyOn(cloud, 'signOut').mockRejectedValueOnce(new Error('synthetic offline cloud'));
+    await c.logout();
+    expect(c.getState()).toMatchObject({ phase: 'picker', me: null, recoveryQuestions: null });
+    expect(c.db).toBeNull();
+    expect(auth_probe.user()).toBeNull();
+    expect(hasRecoverySession(vault.meta.uid)).toBe(false);
   });
 
   it('reconnects manually after a transient sign-in failure', async () => {

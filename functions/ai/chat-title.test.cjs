@@ -15,3 +15,40 @@ test('English title remains English and plain responses are not lost', () => {
 test('existing conversation does not request or parse a title', () => {
   let answer = '';const stream = createTitleStream(false,s=>answer+=s);stream.push('Hello');assert.equal(stream.finish(),undefined);assert.equal(answer,'Hello');
 });
+
+test('title framing survives every split within the opening and closing markers', () => {
+  const raw = ' [[TITLE]]  הוצאות   חודשיות  [[/TITLE]]\nהנה הפירוט';
+  const close = raw.indexOf('[[/TITLE]]');
+  for (let cut = 1; cut < close + '[[/TITLE]]'.length; cut += 1) {
+    const emitted = [];
+    const stream = createTitleStream(true, chunk => emitted.push(chunk));
+    stream.push(raw.slice(0, cut));
+    stream.push(raw.slice(cut));
+    assert.equal(stream.finish(), 'הוצאות חודשיות', `split at ${cut}`);
+    assert.equal(emitted.join(''), 'הנה הפירוט', `split at ${cut}`);
+  }
+});
+
+test('finish flushes a partial plain prefix but does not expose an unfinished title', () => {
+  const emitted = [];
+  const partial = createTitleStream(true, chunk => emitted.push(chunk));
+  partial.push('  [[TI');
+  assert.equal(partial.finish(), undefined);
+  assert.deepEqual(emitted, ['  [[TI']);
+  const incomplete = createTitleStream(true, chunk => emitted.push(chunk));
+  incomplete.push('[[TITLE]]טיוטה');
+  assert.equal(incomplete.finish(), undefined);
+  assert.deepEqual(emitted, ['  [[TI']);
+});
+
+test('an unclosed header longer than the original bound falls back to plain text', () => {
+  const emitted = [];
+  const stream = createTitleStream(true, chunk => emitted.push(chunk));
+  const header = '[[TITLE]]' + 'x'.repeat(191);
+  assert.equal(header.length, 200);
+  stream.push(header);
+  assert.deepEqual(emitted, []);
+  stream.push('x');
+  assert.equal(stream.finish(), undefined);
+  assert.deepEqual(emitted, [header + 'x']);
+});

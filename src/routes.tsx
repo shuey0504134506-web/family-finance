@@ -1,4 +1,3 @@
-import {FutureScreen} from "./features/home/FutureScreen";
 import {FirstRun} from './features/settings/FirstRun';
 import { PhoneAccess } from './features/transactions/PhoneExpense';
 const phoneEntry = import.meta.env.VITE_PHONE_ENTRY === 'true';
@@ -32,8 +31,6 @@ import { LockProvider } from './features/lock/LockContext';
 import { LockGate } from './features/lock/LockScreen';
 import { AutoBackupHost } from './features/settings/AutoBackupHost';
 import { SettingsProvider } from './features/settings/SettingsContext';
-import { TransactionListScreen } from './features/transactions/TransactionListScreen';
-import { TransactionFormScreen } from './features/transactions/TransactionFormScreen';
 import { SpaceRoute } from './features/spaces/SpaceRoute';
 import { QuickAddRedirect } from './features/spaces/QuickAddRedirect';
 import { SpacesProvider, useSpaces } from './features/spaces/SpacesContext';
@@ -46,7 +43,9 @@ import { Capacitor } from '@capacitor/core';
  * אם הקובץ של המסך כבר לא קיים בשרת (פורסמה גרסה חדשה בזמן שהאפליקציה פתוחה), טוענים את האפליקציה מחדש פעם אחת.
  */
 const RELOAD_KEY = 'ff.chunkReload.v1';
-function lazyScreen<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) {
+// The selected export retains its concrete props via M[K]; the constraint accepts any component.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyScreen<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
   return lazy(async () => {
     try {
       const module = await load();
@@ -72,6 +71,9 @@ function lazyScreen<K extends string>(load: () => Promise<Record<K, ComponentTyp
     }
   });
 }
+const TransactionListScreen = lazyScreen(() => import('./features/transactions/TransactionListScreen'), 'TransactionListScreen');
+const TransactionFormScreen = lazyScreen(() => import('./features/transactions/TransactionFormScreen'), 'TransactionFormScreen');
+const FutureScreen = lazyScreen(() => import('./features/home/FutureScreen'), 'FutureScreen');
 const AdminScreen = lazyScreen(() => import('./features/admin/AdminScreen'), 'AdminScreen');
 const AiHistoryScreen = lazyScreen(() => import('./features/ai/AiHistoryScreen'), 'AiHistoryScreen');
 const AiActionPage = lazyScreen(() => import('./features/transactions/AiActionEntry'), 'AiActionPage');
@@ -204,15 +206,15 @@ export function AppRoutes() {
         <Route path="/quick/:type" element={<QuickAddRedirect />} />
         <Route element={<SpaceRoute />}>
           <Route path="/:scope" element={<HomeScreen />} />
-          <Route path="/:scope/list/:type" element={<TransactionListScreen />} />
-          <Route path="/:scope/add/:type" element={<TransactionFormScreen mode="add" />} />
-          <Route path="/:scope/edit/:id" element={<TransactionFormScreen mode="edit" />} />
+          <Route path="/:scope/list/:type" element={<Suspense fallback={<LoadingScreen />}><TransactionListScreen /></Suspense>} />
+          <Route path="/:scope/add/:type" element={<Suspense fallback={<LoadingScreen />}><TransactionFormScreen mode="add" /></Suspense>} />
+          <Route path="/:scope/edit/:id" element={<Suspense fallback={<LoadingScreen />}><TransactionFormScreen mode="edit" /></Suspense>} />
           <Route path="/:scope/budget" element={<BudgetScreen />} />
           <Route path="/:scope/categories" element={<CategoryScreen />} />
           <Route path="/:scope/menu" element={<MenuScreen />} />
           <Route path="/:scope/import" element={<ImportScreen />} />
           <Route path="/:scope/debts" element={<DebtsScreen />} />
-          <Route path="/:scope/future" element={<FutureScreen />} />
+          <Route path="/:scope/future" element={<Suspense fallback={<LoadingScreen />}><FutureScreen /></Suspense>} />
           <Route path="/:scope/standing" element={<StandingOrdersScreen />} />
           <Route path="/:scope/ai" element={<AiReviewScreen />} />
           <Route path="/:scope/ai-actions" element={<AiActionPage />} />

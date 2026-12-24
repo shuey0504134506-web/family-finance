@@ -17,7 +17,11 @@ describe('Business setup', () => {
     await business.saved;
     const write = batch.set.mock.calls.find(([path]) => path === 'users/demo/businesses/' + business.id);
     expect(write).toBeDefined();
-    expect(write![1].excludeFromHousehold ?? false).toBe(separate ?? false);
+    if (separate) expect(write?.[1]).toHaveProperty('excludeFromHousehold', true);
+    else expect(write?.[1]).not.toHaveProperty('excludeFromHousehold');
+    const categories = batch.set.mock.calls.filter(([path]) => String(path).startsWith('users/demo/categories/'));
+    expect(categories.length).toBeGreaterThan(0);
+    expect(categories.every(([, category]) => category.businessId === business.id)).toBe(true);
     expect(batch.commit).toHaveBeenCalledTimes(1);
   });
 });

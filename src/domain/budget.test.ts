@@ -231,3 +231,23 @@ describe('יעד חיסכון חודשי', () => {
     expect(savingsProgress(100000, -5000)).toMatchObject({ status: 'far', percent: 0, missingAgorot: 105000 });
   });
 });
+
+it('preserves explicit zero overrides and category order in a second business', () => {
+  const make = (categoryId: string, amountAgorot: number, period?: string, businessId = 'b2') => ({
+    id: categoryId + (period ?? ''), scope: 'business' as const, categoryId, amountAgorot,
+    period, businessId, createdAt: 0, updatedAt: 0,
+  });
+  const overall = overallBudgetId('business', 'b2');
+  const goal = savingsGoalId('business', 'b2');
+  const result = effectiveMonthly([
+    make('fuel', 450), make('food', 500), make('food', 0, '2026-10'),
+    make('new', 200, '2026-10'), make('fuel', 1000, '2026-10', 'main'),
+    make(overall, 1000), make(overall, 0, '2026-10'),
+    make(goal, 100), make(goal, 0, '2026-10'), make('fuel', 700, '2026'),
+  ], 'business', 'b2', '2026-10');
+  expect([...result.byCategory]).toEqual([['fuel', 450], ['food', 0], ['new', 200]]);
+  expect([...result.overriddenCategories]).toEqual(['food', 'new']);
+  expect(result).toMatchObject({
+    overallAgorot: 0, overallOverridden: true, categoriesTotalAgorot: 650, savingsGoalAgorot: 0,
+  });
+});

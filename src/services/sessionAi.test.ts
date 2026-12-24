@@ -21,12 +21,22 @@ it('session keys cannot follow a user switch or survive sign out',()=>{
   expect(sessionPayload()).toEqual({});
 });
 
-it('keeps the selected Cloudflare account only with its matching session key',()=>{
+it('keeps a validated account choice only for its matching temporary key and owner',()=>{
   const id='a'.repeat(32);
-  setSessionKeys('a',{cloudflare:'first'},id);
-  setSessionKeys('a',mergeSessionKeys('a',{groq:'second'}));
+  const keys={cloudflare:'synthetic-first'};
+  setSessionKeys('a',keys,id);
+  keys.cloudflare='unrelated-value';
+  expect(sessionPayload()).toMatchObject({sessionKeys:{cloudflare:'synthetic-first'},cloudflareAccountId:id});
+  setSessionKeys('a',mergeSessionKeys('a',{groq:'synthetic-groq'}));
   expect(sessionPayload().cloudflareAccountId).toBe(id);
-  setSessionKeys('a',{cloudflare:'replacement'});
-  expect(sessionPayload().cloudflareAccountId).toBeUndefined();
-  setSessionKeys('a',{});
+  setSessionKeys('a',mergeSessionKeys('a',{cloudflare:'replacement'}));
+  expect(sessionPayload()).not.toHaveProperty('cloudflareAccountId');
+  setSessionKeys('a',mergeSessionKeys('a',{cloudflare:'replacement'}),id);
+  setSessionKeys('a',mergeSessionKeys('a',{cloudflare:null}));
+  expect(sessionPayload()).not.toHaveProperty('cloudflareAccountId');
+  data.currentUser={uid:'b'};
+  expect(sessionPayload()).toEqual({});
+  data.change(data.currentUser);
+  data.currentUser={uid:'a'};
+  expect(sessionPayload()).toEqual({});
 });

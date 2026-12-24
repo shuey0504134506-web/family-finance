@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setCurrency, type Rates } from './currency';
 import { applyConversion, conversionNote, convertBudgets, datesNeedingRates, mainAmountOf } from './fx';
-import type { TransactionRecord } from './types';
+import type { Budget, TransactionRecord } from './types';
 
 const rates = (usd: number): Rates => ({ ILS: 1, USD: usd, EUR: 0.25, GBP: 0.21 });
 
@@ -97,5 +97,30 @@ describe('conversionNote', () => {
   it('הוזנה למפרע אחרי ההחלפה: לפי שער יום הפעולה', () => {
     const item = { date: '2026-10-01', createdAt: at('2026-10-14') };
     expect(conversionNote(item, true, at('2026-10-13'))).toBe('הומר לפי שער יום 01/10/2026 לסכום');
+  });
+});
+
+function budgetOf({ id, amountAgorot, currency }: TransactionRecord): Budget {
+  return { id, amountAgorot, currency, scope: 'household', categoryId: 'synthetic-category', createdAt: 0, updatedAt: 0 };
+}
+
+describe('expense and budget rate parity', () => {
+  it.each([undefined, 0, -1, Infinity, NaN])('omits foreign values when the target rate is %s', target => {
+    const foreign = tx('fx', '2026-01-01', 3, 'USD');
+    const local = tx('legacy', '2026-01-02', 2);
+    const source = { USD: 2, ILS: target };
+    expect(applyConversion([foreign, local], () => source)).toEqual({ all: [foreign, local], items: [local] });
+    expect(convertBudgets([budgetOf(foreign), budgetOf(local)], source)).toEqual([budgetOf(local)]);
+  });
+
+  it('rounds converted minor units the same way without replacing the listed original', () => {
+    const item = tx('fx', '2026-01-01', 3, 'USD');
+    const source = { USD: 2, ILS: 1 };
+    expect(applyConversion([item], () => source)).toEqual({
+      all: [{ ...item, mainAgorot: 2 }],
+      items: [{ ...item, currency: 'ILS', amountAgorot: 2 }],
+    });
+    expect(convertBudgets([budgetOf(item)], source)).toEqual([{ ...budgetOf(item), currency: 'ILS', amountAgorot: 2 }]);
+    expect(item.amountAgorot).toBe(3);
   });
 });

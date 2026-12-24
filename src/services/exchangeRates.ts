@@ -7,6 +7,7 @@ import { CURRENCY_CODES, type Rates } from '../domain/currency';
  */
 const URL = 'https://api.frankfurter.dev/v1/latest?base=ILS&symbols=USD,EUR,GBP';
 const STORAGE_KEY = 'ff.rates.v1';
+const RATE_REQUEST_TIMEOUT_MS = 6_000;
 /** שער שנשמר לפני פחות מזה נחשב טרי ואין צורך להביא שוב. */
 const FRESH_MS = 6 * 60 * 60 * 1000;
 
@@ -49,8 +50,10 @@ function readCache(): RatesSnapshot | null {
 export async function loadRates(now: number = Date.now()): Promise<RatesSnapshot | null> {
   const cached = readCache();
   if (cached && now - cached.fetchedAt < FRESH_MS) return { ...cached, stale: false };
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), RATE_REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(URL);
+    const response = await fetch(URL, { signal: controller.signal });
     if (!response.ok) throw new Error(`rates ${response.status}`);
     const snapshot = parseRatesResponse(await response.json(), now);
     if (!snapshot) throw new Error('rates invalid');
@@ -62,5 +65,7 @@ export async function loadRates(now: number = Date.now()): Promise<RatesSnapshot
     return snapshot;
   } catch {
     return cached ? { ...cached, stale: true } : null;
+  } finally {
+    clearTimeout(timeout);
   }
 }

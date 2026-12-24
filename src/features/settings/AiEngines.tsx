@@ -1,3 +1,7 @@
+import {readEngineStatus,type EngineStatus} from './engineStatus';
+import {saveAiKeyBatches} from './aiKeyBatches';
+import {CloudflareAccountFields} from './CloudflareAccountFields';
+import {cloudflareSelectionPayload,initialCloudflareSelection,recoverCloudflareSelection} from './cloudflareSelection';
 import {mergeSessionKeys,setSessionKeys,useSessionProviders} from '../../services/sessionAi';
 import {useEffect,useRef,useState} from 'react';
 import {doc} from 'firebase/firestore';
@@ -15,7 +19,7 @@ const template=encodeURIComponent(JSON.stringify([
   {key:'c1fde68c7bcc44588cbb6ddbc16d6480',type:'read'},
 ]));
 const cloudflareUrl='https://dash.cloudflare.com/?to=/:account/api-tokens&name=Family%20Finance&permissionGroupKeys='+template;
-type Account={id:string;name:string};
+
 const engines=[
   ['google','Google Gemini','https://aistudio.google.com/apikey'],
   ['groq','Groq','https://console.groq.com/keys'],
@@ -23,7 +27,7 @@ const engines=[
   ['cloudflare','Cloudflare',cloudflareUrl],
   ['zai','Z.ai','https://z.ai/manage-apikey/apikey-list'],
 ] as const;
-type Status={providers:string[];revision:number};
+type Status=EngineStatus;
 type Patch=Record<string,string|null>;
 export function useEngines(){
   const {user}=useReadyAuth();
@@ -33,13 +37,18 @@ export function useEngines(){
     if(local)return;
     return onSnapshot(doc(db,'aiAccess',uid),snap=>{
       const data=snap.data();
-      set({uid,status:data?.personal===true?{providers:data.providers,revision:data.revision}:{providers:[],revision:0}});
+      set({uid,status:readEngineStatus(data)});
     },()=>set({uid,status:null}));
   },[uid,local]);
   return state?.uid===uid?state.status:undefined;
 }
 
-export function AiEngines({onBusy,onDirty}:{onBusy?:(busy:boolean)=>void;onDirty?:(dirty:boolean)=>void}){
+type EngineProps = {onBusy?:(busy:boolean)=>void;onDirty?:(dirty:boolean)=>void};
+export function AiEngines(props: EngineProps) {
+  const {user} = useReadyAuth();
+  return <EngineFields key={user.uid} {...props}/>;
+}
+function EngineFields({onBusy,onDirty}: EngineProps){
   const {user}=useReadyAuth();
   const status=useEngines();
   const temporaryProviders=useSessionProviders(user.uid);
@@ -53,10 +62,7 @@ export function AiEngines({onBusy,onDirty}:{onBusy?:(busy:boolean)=>void;onDirty
       .catch(()=>{if(live)fail('לא ניתן לבדוק את זמינות המנועים. נסו לפתוח את המסך מחדש.');});
     return ()=>{live=false;};
   },[user.uid,local]);
-  const [accountId,setAccountId]=useState('');
-  const [accounts,setAccounts]=useState<Account[]>([]);
-  const [manual,showManual]=useState(false);
-  const [cloudError,setCloudError]=useState('');
+  const [cloudflare,setCloudflare]=useState(initialCloudflareSelection);
   const [invalid,setInvalid]=useState<string[]>([]);
   const [patch,set]=useState<Patch>({});
   const [revision,start]=useState<number>();
@@ -69,7 +75,7 @@ export function AiEngines({onBusy,onDirty}:{onBusy?:(busy:boolean)=>void;onDirty
   },[success]);
   function change(id:string,value:string|null){
     if(id==='cloudflare'){
-      setAccounts([]);setAccountId('');setCloudError('');showManual(false);
+      setCloudflare(initialCloudflareSelection);
     }
     setInvalid(old=>old.filter(name=>name!==id));
     start(revision??status?.revision);
@@ -87,41 +93,29 @@ export function AiEngines({onBusy,onDirty}:{onBusy?:(busy:boolean)=>void;onDirty
       const pending={...keys};
       const bad=Object.keys(keys).filter(id=>keys[id]!==null&&!/^[A-Za-z0-9._~+/=-]{20,400}$/.test(keys[id] as string));
       setInvalid(bad);
-      const valid=Object.entries(keys).filter(([id])=>!bad.includes(id));
-      // Commit other changes first. A Cloudflare check must never roll them back.
-      const batches=[valid.filter(([id])=>id!=='cloudflare'),valid.filter(([id])=>id==='cloudflare')];
-      let current=revision,enabled=false,saved=false;
-      for(const entries of batches){
-        if(!entries.length)continue;
-        const batch=Object.fromEntries(entries);
+      const valid = Object.fromEntries(Object.entries(keys).filter(([id])=>!bad.includes(id)));
+      const isCurrent=()=>auth.currentUser?.uid===user.uid;
+      const result=await saveAiKeyBatches(valid,revision??status.revision,isCurrent,async (batch,current)=>{
         const next=mergeSessionKeys(user.uid,batch);
-        const selected=batch.cloudflare&&accountId.trim()?{cloudflareAccountId:accountId.trim()}:{};
-        try{
-          const {data}=await call({uid:user.uid,keys:batch,...selected,...(persistent?{revision:current}:{temporary:true})});
-          if(auth.currentUser?.uid!==user.uid)return;
-          setSessionKeys(user.uid,persistent?{}:next,data.cloudflareAccountId);
-          current=data.revision;
-          enabled=(persistent?data.providers.length:Object.keys(next).length)>0;
-          saved=true;
-          for(const [id] of entries)delete pending[id];
-          if('cloudflare' in batch){
-            setAccountId('');setAccounts([]);setCloudError('');showManual(false);
-          }
-        }catch(e){
-          if(auth.currentUser?.uid!==user.uid)return;
-          const details=(e as {details?:{reason?:string;accounts?:Account[]}})?.details;
-          if(batch.cloudflare&&details?.reason){
-            setAccounts(details.accounts??[]);
-            showManual(details.reason!=='choose');
-            setCloudError(details.reason==='choose'?'בחרו את חשבון Cloudflare לחיבור ולחצו על אישור.':
-              details.reason==='id'?'מזהה החשבון צריך להכיל 32 תווים.':
-              details.reason==='workers'?'בדקו שהמפתח שייך לחשבון ושיש לו הרשאת Workers AI Read.':
-              'לא זיהינו את החשבון. הדביקו את מזהה החשבון או צרו מפתח בקישור למעלה.');
-          }else fail(describeAiError(e));
-          break;
+        const selected=cloudflareSelectionPayload(batch.cloudflare,cloudflare);
+        const {data}=persistent?await call({uid:user.uid,revision:current,keys:batch,...selected}):
+          await call({uid:user.uid,temporary:true,keys:batch,...selected});
+        if(isCurrent()){
+          setSessionKeys(user.uid,persistent?{}:next,batch.cloudflare?data.cloudflareAccountId:undefined);
+          if('cloudflare' in batch)setCloudflare(initialCloudflareSelection);
         }
+        return {revision:data.revision,enabled:(persistent?data.providers.length:Object.keys(next).length)>0};
+      });
+      if(!result||!isCurrent())return;
+      for (const id of Object.keys(valid)) if (!(id in result.pending)) delete pending[id];
+      const saved=result.saved;
+      const enabled=saved?.enabled;
+      const current=saved?.revision ?? revision;
+      if(result.failure){
+        const recovery=result.failure.phase==='cloudflare'&&pending.cloudflare ? recoverCloudflareSelection(result.failure.cause,cloudflare) : undefined;
+        if(recovery)setCloudflare(recovery);
+        else fail(describeAiError(result.failure.cause));
       }
-      if(auth.currentUser?.uid!==user.uid)return;
       set(pending);
       const partial=Object.keys(pending).length>0;
       start(partial?current:undefined);
@@ -152,25 +146,8 @@ export function AiEngines({onBusy,onDirty}:{onBusy?:(busy:boolean)=>void;onDirty
         <input className="input" aria-invalid={invalid.includes(id)||undefined} aria-label={name} dir="ltr" type="password" autoComplete="new-password" spellCheck={false} maxLength={400} disabled={busy||removed} value={patch[id]??''}
           placeholder={removed?'יוסר באישור':saved?'מפתח שמור ••••':'הדבקת מפתח אישי'} onChange={e=>change(id,e.target.value)}/>
         {invalid.includes(id)&&<p role="alert">בדקו שהדבקתם את המפתח המלא ללא רווחים.</p>}
-        {id==='cloudflare'&&patch.cloudflare&&<>
-          {cloudError&&<p role="alert">{cloudError}</p>}
-          {accounts.length>0&&!manual&&<label>חשבון Cloudflare
-            <select className="input" value={accountId} disabled={busy} onChange={e=>{setAccountId(e.target.value);setCloudError('');}}>
-              <option value="">בחירת חשבון</option>
-              {accounts.map(a=><option key={a.id} value={a.id} translate="no">{a.name} · {a.id.slice(-6)}</option>)}
-            </select>
-          </label>}
-          <button type="button" className="link-btn" disabled={busy} aria-expanded={manual}
-            onClick={()=>{showManual(!manual);setAccountId('');setCloudError('');}}>
-            {manual?'חזרה לזיהוי אוטומטי':'הזנת מזהה חשבון ידנית'}
-          </button>
-          {manual&&<label>מזהה חשבון Cloudflare (Account ID)
-            <input className="input" dir="ltr" autoComplete="off" value={accountId} disabled={busy}
-              onChange={e=>{setAccountId(e.target.value);setCloudError('');}}/>
-            <small>במסך הבית של Cloudflare פתחו את התפריט ליד החשבון ובחרו Copy account ID. כך אפשר להשתמש במפתח Workers AI קיים בלי להוסיף הרשאת קריאת חשבון.</small>
-          </label>}
-          <button type="button" className="link-btn" disabled={busy} onClick={()=>change(id,'')}>ניקוי השדה והמשך בלי שינוי ב־Cloudflare</button>
-        </>}
+        {id==='cloudflare'&&patch.cloudflare&&<CloudflareAccountFields
+          selection={cloudflare} disabled={busy} onChange={setCloudflare} onClear={()=>change(id,'')}/>}
         {saved&&<button type="button" className="link-btn" disabled={busy} onClick={()=>change(id,removed?'':null)}>{removed?'ביטול הסרה':'הסרה'}</button>}
       </div>;
     })}

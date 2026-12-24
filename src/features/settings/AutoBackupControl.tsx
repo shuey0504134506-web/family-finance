@@ -11,7 +11,8 @@ import { getLang } from '../../i18n/lang';
 import { saveFile } from '../../native/saveFile';
 import { useReadyAuth } from '../auth/AuthContext';
 import { readAutoBackup, writeAutoBackup } from './autoBackupStore';
-import { createManagedBackup, latestManagedBackup } from './managedBackup';
+import { createManagedBackup } from './managedBackup';
+import { latestManagedBackup } from './managedBackupDb';
 
 export function AutoBackupControl({ blocked }: { blocked: boolean }) {
   const { record } = useSyncNotice();

@@ -1,6 +1,7 @@
 import {useSyncExternalStore} from 'react';
 import {onAuthStateChanged} from 'firebase/auth';
 import {auth} from '../firebase/config';
+import {isCloudflareAccountId} from '../domain/cloudflareAccount';
 
 // Temporary keys never enter storage, chat history, Firestore, or a backup.
 type Keys=Record<string,string>;
@@ -29,14 +30,21 @@ export function mergeSessionKeys(uid:string,patch:Record<string,string|null>){
 export function setSessionKeys(uid:string,keys:Keys,accountId?:string){
   if(auth.currentUser?.uid!==uid)throw Error('auth/user-changed');
   if(!Object.keys(keys).length){clear();return;}
-  const same=active?.uid===uid&&active.keys.cloudflare===keys.cloudflare;
-  const cloudflareAccountId=keys.cloudflare?(accountId??(same?active?.cloudflareAccountId:undefined)):undefined;
-  active={uid,keys,revision:Date.now(),cloudflareAccountId};
+  const sameKey=active?.uid===uid&&active.keys.cloudflare===keys.cloudflare;
+  const cloudflareAccountId=keys.cloudflare
+    ? (isCloudflareAccountId(accountId) ? accountId : sameKey ? active?.cloudflareAccountId : undefined)
+    : undefined;
+  active={uid,keys:{...keys},revision:Date.now(),cloudflareAccountId};
   stop?.();
   stop=onAuthStateChanged(auth,user=>{if(user?.uid!==uid)clear();});
   listeners.forEach(fn=>fn());
 }
-export function sessionPayload():{sessionKeys?:Keys;sessionOwner?:string;sessionRevision?:number;cloudflareAccountId?:string}{
+export function sessionPayload(): { sessionKeys?: Keys; sessionOwner?: string; sessionRevision?: number; cloudflareAccountId?: string } {
   if(!active||auth.currentUser?.uid!==active.uid)return {};
-  return {...(active.cloudflareAccountId?{cloudflareAccountId:active.cloudflareAccountId}:{}),sessionKeys:active.keys,sessionOwner:active.uid,sessionRevision:active.revision};
+  return {
+    sessionKeys:{...active.keys},
+    sessionOwner:active.uid,
+    sessionRevision:active.revision,
+    ...(active.cloudflareAccountId ? {cloudflareAccountId:active.cloudflareAccountId} : {}),
+  };
 }

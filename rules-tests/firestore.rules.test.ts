@@ -698,6 +698,38 @@ describe('Personal setup and money moves',()=>{
   });
 });
 
+describe('private records used by receipts and notifications', () => {
+  it.each([
+    ['attachments/synthetic-entry', { images: ['data:image/png;base64,aGVsbG8='], updatedAt: 1 }],
+    ['notificationState/synthetic-notice', { read: true, shown: true }],
+    ['notificationEvents/synthetic-event', {
+      title: 'Synthetic event', body: 'Synthetic body', date: 1, to: '/household/edit/synthetic-entry',
+    }],
+  ] as const)('lets the owner manage %s without exposing the record to a different account', async (suffix, record) => {
+    const path = 'users/alice/' + suffix;
+    const owner = doc(alice(), path);
+    await assertSucceeds(setDoc(owner, record));
+    expect((await assertSucceeds(getDoc(owner))).data()).toEqual(record);
+    await assertFails(getDoc(doc(bob(), path)));
+    await assertFails(getDoc(doc(anonymous(), path)));
+  });
+
+  it('keeps receipt replacement and removal scoped to the owning account', async () => {
+    const owner = doc(alice(), 'users/alice/attachments/synthetic-entry');
+    const other = doc(bob(), 'users/bob/attachments/synthetic-entry');
+    const first = { images: ['data:image/png;base64,YWxpY2U='], updatedAt: 1 };
+    const second = { images: ['data:image/png;base64,Ym9i'], updatedAt: 2 };
+    const replacement = { images: ['data:image/png;base64,cmVwbGFjZWQ='], updatedAt: 3 };
+
+    await assertSucceeds(setDoc(owner, first));
+    await assertSucceeds(setDoc(other, second));
+    await assertSucceeds(updateDoc(owner, replacement));
+    expect((await assertSucceeds(getDoc(owner))).data()).toEqual(replacement);
+    await assertSucceeds(deleteDoc(owner));
+    expect((await assertSucceeds(getDoc(owner))).exists()).toBe(false);
+    expect((await assertSucceeds(getDoc(other))).data()).toEqual(second);
+  });
+});
 it('isolates pending cheques and merge records by owner',async()=>{
   for(const [path,value] of [
     ['settings/cheque_tx1',{kind:'cheque',issued:'2026-10-01',scope:'household',transaction:transaction({paymentMethod:'check'})}],

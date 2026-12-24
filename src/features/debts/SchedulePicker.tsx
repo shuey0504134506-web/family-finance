@@ -1,7 +1,8 @@
 import {useState} from 'react';
 import {Modal} from '../../components/Modal';
 import {Amount} from '../../components/Amount';
-import {parseSchedule,type Instalment} from '../../domain/repayment';
+import {readSchedule} from "../../services/scheduleImport";
+import type {Instalment} from '../../domain/repayment';
 import type {CurrencyCode} from '../../domain/currency';
 import {formatDisplayDate} from '../../domain/dates';
 
@@ -12,13 +13,7 @@ export function SchedulePicker({amount,currency,onPick,close}:{amount:number;cur
   async function load(file:File){
     wait(true);fail('');set([]);
     try{
-      if(!amount||file.size>5_000_000)throw Error();
-      const {read,utils}=await import('@e965/xlsx');
-      const book=read(await file.arrayBuffer(),{type:'array',raw:true,dateNF:'yyyy-mm-dd',sheetRows:550});
-      if(book.SheetNames.length!==1)throw Error();
-      const sheet=book.Sheets[book.SheetNames[0]];
-      if(sheet['!fullref']||!sheet['!ref']||utils.decode_range(sheet['!ref']).e.c>100)throw Error();
-      set(parseSchedule(utils.sheet_to_json<string[]>(sheet,{header:1,raw:false,defval:''}),amount));
+      set(await readSchedule(file, amount));
     }catch{fail('בדקו שהקרן תואמת לסכום החוב, שהתאריכים עולים ושיש גיליון יחיד עם עמודות תאריך, קרן וריבית. עד 500 תשלומים ו־5 MB.');}
     finally{wait(false);}
   }

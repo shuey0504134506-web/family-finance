@@ -3,7 +3,7 @@ import type {Transaction} from '../../domain/types';
 import {currencyOf} from '../../domain/currency';
 import {paymentLabelOf} from '../../domain/payment';
 import {getLang} from '../../i18n/lang';
-import {useCheques} from '../../services/cheques';
+import { useCheques } from '../../hooks/useCheques';
 
 export function ExcelButton({items,filename,uid,disabled}:{items:readonly Transaction[];filename:string;uid:string;disabled:boolean}){
   const [busy,setBusy]=useState(false);

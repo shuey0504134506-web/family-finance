@@ -12,6 +12,7 @@ export default mergeConfig(base, {
       'firebase/app': here('./fake-app.ts'),
       'firebase/auth': here('./fake-auth.ts'),
       'firebase/firestore': here('./fake-firestore.ts'),
+      'firebase/functions': here('./fake-functions.ts'),
     },
   },
   build: { rollupOptions: { input: here('./index.html') } },

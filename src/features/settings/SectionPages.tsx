@@ -1,4 +1,4 @@
-import { sectionNavigation,sectionBack } from './sectionNavigation';
+import { sectionNavigation,sectionBack,sectionParams } from './sectionNavigation';
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft } from '../../components/icons';
@@ -12,13 +12,7 @@ export function useOpenSection(): [string | null, (id: string | null) => void] {
   const setOpen = useCallback(
     (id: string | null) => {
       setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete('panel');
-          if (id) next.set(PARAM, id);
-          else next.delete(PARAM);
-          return next;
-        },
+        prev => sectionParams(prev,id),
         sectionNavigation(id),
       );
     },

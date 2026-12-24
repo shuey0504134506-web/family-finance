@@ -1,25 +1,33 @@
+import { filePayload, restoreAttachment, type Payload } from '../../services/noticeAttachments';
 import { useState, useRef } from 'react';
-import { parseContent, type Content } from '../../../functions/notice-content.mjs';
-import { sendNotice, sendNoticeToGroup, type AdminUserRow } from '../../services/adminService';
+import { MAX_NOTICE_GROUP_SELECTION, parseContent, type Content } from '../../../functions/notice-content.mjs';
+import { type AdminUserRow } from '../../services/adminService';
 import { isAdminEmail } from '../../config/admin';
 import { NoticeEditor } from './NoticeEditor';
-import { PollResults } from './NoticeExtras';
-import { FilePicker, filePayload } from './NoticeFile';
-import { workspace, useRows, useHold, type Row } from './workspace';
+import { AdminPollResults } from './AdminPollResults';
+import { createNoticeDelivery } from '../../services/outgoingDelivery';
+import { auth } from '../../firebase/config';
+import { FilePicker } from './NoticeFile';
+import { useRows, useHold, useWorkspaceAction } from './workspace';
+import { workspace, type Row } from '../../services/adminWorkspace';
 
-type Draft = Row & { title: string; content: Content; file: Awaited<ReturnType<typeof filePayload>> };
+type Draft = Row & { title: string; content: Content; file: Payload | null };
 type Sent = Pick<Draft, 'id' | 'text' | 'title'> & {
   count: number;
   createdAt: number;
   file: string | null;
   content: Content | null;
 };
-function restore(file: Draft['file']) {
-  if (file)
-    return new File([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], file.name, { type: file.mime });
-}
-
-export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: string[] }) {
+export function Outgoing({
+  users,
+  initial,
+  adminUid,
+}: {
+  adminUid: string;
+  users: AdminUserRow[];
+  initial?: string[];
+}) {
+  const [deliver] = useState(() => createNoticeDelivery(adminUid));
   const drafts = useRows<Draft>('drafts');
   const hold = useHold();
   const [sent, show] = useState<Sent[]>();
@@ -30,8 +38,9 @@ export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: 
   const [code, setCode] = useState<string | null>(null);
   const [content, setContent] = useState<Content>({ buttons: [] });
   const [file, choose] = useState<File>();
-  const [busy, wait] = useState(false);
-  const [status, tell] = useState('');
+  const { busy, status, tell, run } = useWorkspaceAction(
+    'הפעולה לא הושלמה. רעננו ובדקו את הרשימה לפני ניסיון נוסף.',
+  );
   const [all, broadcast] = useState(false);
   const [selected, select] = useState<string[]>(initial ?? []);
   const [term, search] = useState('');
@@ -44,7 +53,7 @@ export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: 
     setTitle(d?.title ?? '');
     setText(d?.text ?? '');
     setContent(d?.content ?? { buttons: [] });
-    choose(restore(d?.file ?? null));
+    choose(restoreAttachment(d?.file ?? null));
     setCode(null);
     open(true);
     tell('');
@@ -52,18 +61,6 @@ export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: 
     broadcast(false);
     select(initial ?? []);
     top.current?.scrollIntoView({ block: 'start' });
-  }
-  async function run(task: () => Promise<void>) {
-    if (busy) return;
-    wait(true);
-    tell('');
-    try {
-      await task();
-    } catch {
-      tell('הפעולה לא הושלמה. רעננו ובדקו את הרשימה לפני ניסיון נוסף.');
-    } finally {
-      wait(false);
-    }
   }
   async function submit(send: boolean) {
     let extra: Content;
@@ -79,19 +76,16 @@ export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: 
     )
       return;
     await run(async () => {
+      const account = auth.currentUser;
+      if (account?.uid !== adminUid) throw Error('Account changed');
       const payload = await filePayload(file);
+      if (auth.currentUser !== account) throw Error('Account changed');
       if (send) {
-        const count = all
-          ? await sendNotice('all', title, text, payload, extra)
-          : available.length === 1
-            ? await sendNotice(available[0].uid, title, text, payload, extra)
-            : await sendNoticeToGroup(
-                available.map((u) => u.uid),
-                title,
-                text,
-                payload,
-                extra,
-              );
+        const count = await deliver(
+          { title, text, content: extra, file: payload },
+          all ? 'all' : available.map((u) => u.uid),
+        );
+        if (count === undefined) return;
         tell('מספר החשבונות שאליהם נשלחה ההודעה ' + count + (id ? ' · הטיוטה המקורית נשמרה לשימוש חוזר.' : ''));
         show(undefined);
       } else {
@@ -177,12 +171,16 @@ export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: 
               <button className="link-btn" onClick={() => select([])}>
                 ניקוי בחירה ({available.length})
               </button>
-              {available.length > 500 && <p>אפשר לבחור עד 500 נמענים בקבוצה.</p>}
+              {available.length > MAX_NOTICE_GROUP_SELECTION && <p>אפשר לבחור עד 500 נמענים בקבוצה.</p>}
             </>
           )}
           <button
             className="btn btn-primary"
-            disabled={code !== null || !text.trim() || (!all && (!available.length || available.length > 500))}
+            disabled={
+              code !== null ||
+              !text.trim() ||
+              (!all && (!available.length || available.length > MAX_NOTICE_GROUP_SELECTION))
+            }
             onClick={() => void submit(true)}
           >
             {all ? 'שליחה לכולם' : 'שליחה לנבחרים (' + available.length + ')'}
@@ -279,7 +277,7 @@ export function Outgoing({ users, initial }: { users: AdminUserRow[]; initial?: 
               </button>
             </article>
           ))}
-          <PollResults />
+          <AdminPollResults uid={adminUid} />
         </>
       )}
       {busy && <p role="status">מבצע…</p>}

@@ -8,7 +8,7 @@ import { parseSpaceKey } from '../../domain/spaces';
 import { paymentLabelOf } from '../../domain/payment';
 import type { TransactionRecord } from '../../domain/types';
 import { trackSyncConfirmation } from '../../domain/syncConfirmation';
-import { useCheques } from '../../services/cheques';
+import { useCheques } from '../../hooks/useCheques';
 import { deleteTransaction } from '../../services/transactionService';
 import { useReadyAuth } from '../auth/AuthContext';
 import { useSettings } from '../settings/SettingsContext';

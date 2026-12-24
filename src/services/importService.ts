@@ -94,19 +94,10 @@ export async function loadExistingForImport(uid: string, space: Space, from: str
 }
 
 const BATCH_SIZE = 200;
+const IMPORT_ACK_WAIT_MS = 4_000;
+type ImportOutcome = 'synced' | 'queued';
 
-/**
- * שומר את הפעולות בקבוצות. כל פעולה נכתבת תחת מזהה קבוע, ולכן הרצה חוזרת לא יוצרת כפילות.
- * בלי אינטרנט הכתיבה נשמרת במכשיר ומסונכרנת אחר כך: לכן ממתינים רק זמן קצר לאישור השרת.
- * מחזיר 'synced' כשהשרת אישר, 'queued' כשנשמר במכשיר וממתין לחיבור. `settled` מדווח על כישלון מאוחר.
- */
-export async function commitImport(
-  uid: string,
-  space: Space,
-  transactions: readonly Transaction[],
-  dates:Record<string,string>={},
-): Promise<{ outcome: 'synced' | 'queued'; settled: Promise<void> }> {
-  const immediate=transactions.some(t=>t.paymentMethod==='check')&&await readMode(uid)==='immediate';
+function queueImportBatches(uid: string, space: Space, transactions: readonly Transaction[], dates: Record<string,string>, immediate: boolean): Promise<void> {
   const commits: Promise<void>[] = [];
   for (let i = 0; i < transactions.length; i += BATCH_SIZE) {
     const batch = writeBatch(db);
@@ -116,7 +107,30 @@ export async function commitImport(
     }
     commits.push(batch.commit());
   }
-  const settled = Promise.all(commits).then(() => undefined);
-  const outcome = await Promise.race([settled.then(() => 'synced' as const), new Promise<'queued'>((r) => setTimeout(() => r('queued'), 4000))]);
+  return Promise.all(commits).then(() => undefined);
+}
+
+async function waitForImportAck(settled: Promise<void>): Promise<ImportOutcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      settled.then(() => 'synced' as const),
+      new Promise<'queued'>(resolve => { timer = setTimeout(() => resolve('queued'), IMPORT_ACK_WAIT_MS); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Queue writes under stable IDs and preserve their eventual result after the UI stops waiting. */
+export async function commitImport(
+  uid: string,
+  space: Space,
+  transactions: readonly Transaction[],
+  dates: Record<string,string> = {},
+): Promise<{ outcome: ImportOutcome; settled: Promise<void> }> {
+  const immediate = transactions.some(t => t.paymentMethod === 'check') && await readMode(uid) === 'immediate';
+  const settled = queueImportBatches(uid, space, transactions, dates, immediate);
+  const outcome = await waitForImportAck(settled);
   return { outcome, settled };
 }

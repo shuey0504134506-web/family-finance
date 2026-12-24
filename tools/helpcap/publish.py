@@ -1,23 +1,27 @@
-"""ממיר את הצילומים ל-webp ב-public/help ומייצר src/features/help/scenes.json (שם הקובץ + מיקום היעד)."""
-import hashlib, json
+"""Encode the two web help galleries and their translated scene maps."""
+import sys
 from pathlib import Path
-from PIL import Image
+from tempfile import TemporaryDirectory
+from shutil import copytree
+
 ROOT = Path(__file__).resolve().parents[2]
-pub = ROOT / 'public/help'
-if pub.exists():
-    for f in pub.rglob('*.webp'): f.unlink()
-result = {}
-for lang in ('he', 'en'):
-    d = Path('/tmp/capshots') / lang
-    m = json.loads((d / 'manifest.json').read_text())
-    (pub / lang).mkdir(parents=True, exist_ok=True)
-    result[lang] = {}
-    for sid, r in m.items():
-        png = d / f'{sid}.png'
-        h = hashlib.sha1(png.read_bytes()).hexdigest()[:10]
-        out = pub / lang / f'{h}.webp'
-        if not out.exists():
-            Image.open(png).convert('RGB').resize((540, 960), Image.LANCZOS).save(out, 'WEBP', quality=72, method=6)
-        result[lang][sid] = dict(img=f'{h}.webp', **{k: round(v, 4) for k, v in r.items()})
-(ROOT / 'src/features/help/scenes.json').write_text(json.dumps(result, ensure_ascii=False, indent=1) + '\n')
-print({l: len(v) for l, v in result.items()}, sum(f.stat().st_size for f in pub.rglob('*.webp')) // 1024, 'KB')
+sys.path.insert(0, str(ROOT / 'tools'))
+from help_assets import encode_scenes, write_manifest
+
+
+def publish(source, output, manifest):
+    with TemporaryDirectory() as tmp:
+        galleries = {
+            lang: encode_scenes(source / lang, Path(tmp) / lang, 72, (540, 960))
+            for lang in ('he', 'en')
+        }
+        for old in output.rglob('*.webp'):
+            old.unlink()
+        copytree(tmp, output, dirs_exist_ok=True)
+        write_manifest(manifest, galleries)
+    print({lang: len(rows) for lang, rows in galleries.items()},
+          sum(f.stat().st_size for f in output.rglob('*.webp')) // 1024, 'KB')
+
+
+if __name__ == '__main__':
+    publish(Path('/tmp/capshots'), ROOT / 'public/help', ROOT / 'src/features/help/scenes.json')
