@@ -93,7 +93,7 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
     await logAction('payment:remove', uid, target.email, '');
     return { ok: true };
   }
-  if (typeof dueAt !== 'number' || !Number.isFinite(dueAt) || dueAt <= 0) {
+  if (!Number.isSafeInteger(dueAt) || dueAt <= 0 || dueAt > Date.UTC(10000, 0, 1) - 1) {
     throw new HttpsError('invalid-argument', 'מועד לא תקין.');
   }
   const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -108,7 +108,7 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
     if (!ok) throw new HttpsError('invalid-argument', 'קישור התשלום חייב להתחיל ב-https://');
   }
   const payment = {
-    dueAt: Math.round(dueAt),
+    dueAt,
     amountText: text(amountText, 60),
     url: link,
     message: text(message, 1000),
@@ -125,7 +125,12 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
 /**
  * מחיקת חשבון משאירה רשומת חסימה מינימלית למניעת גישה מסשן ישן.
  */
-const { removeAccount, selfRemoval } = require('./account-removal');
+const { removeAccount, selfRemoval, resumeRemoval } = require('./account-removal');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+exports.resumeAccountRemoval = onDocumentCreated(
+  {document:'accountRemovalJobs/{uid}', region:REGION, retry:true, timeoutSeconds:300},
+  event => resumeRemoval(getFirestore(), getAuth(), event.params.uid, event.data.get('id')),
+);
 exports.deleteOwnAccount = onCall({ region: REGION, timeoutSeconds: 300 }, (request) =>
   selfRemoval(request, getAuth(), getFirestore(), ADMIN_EMAILS),
 );

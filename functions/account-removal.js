@@ -1,5 +1,5 @@
 'use strict';
-const {createHmac} = require('node:crypto');
+const {createHmac, randomUUID} = require('node:crypto');
 const {HttpsError} = require('firebase-functions/v2/https');
 
 async function removeAccount(db, auth, uid) {
@@ -7,9 +7,55 @@ async function removeAccount(db, auth, uid) {
   const approval = db.doc('approvals/'+uid);
   // Replace private notice history with a minimal durable access barrier.
   // Retain it after Auth deletion so old tokens cannot recreate a pending account.
-  await approval.set({status:'blocked', deletionPending:true});
-  await auth.updateUser(uid,{disabled:true});
-  await auth.revokeRefreshTokens(uid);
+  const job = db.doc('accountRemovalJobs/' + uid);
+  const id = randomUUID();
+  const claimed = await db.runTransaction(async tx => {
+    const pending = await tx.get(job);
+    if (pending.exists && pending.get('until') > Date.now()) return null;
+    const operation = pending.get('id') || id;
+    tx.set(approval, {status:'blocked', deletionPending:true});
+    tx.set(job, {id:operation, until:Date.now()+360000});
+    return operation;
+  });
+  if (!claimed) throw new HttpsError('aborted', 'Deletion already running');
+  await finishRemoval(db, auth, uid, claimed);
+}
+
+// A retried event must never restart a completed job or act on a newer job.
+async function resumeRemoval(db, auth, uid, id) {
+  const job = db.doc('accountRemovalJobs/' + uid);
+  const claimed = await db.runTransaction(async tx => {
+    const row = await tx.get(job);
+    if (!row.exists || row.get('id') !== id) return false;
+    if (row.get('until') > Date.now()) throw new Error('Deletion in progress');
+    tx.update(job, {until:Date.now()+360000});
+    return true;
+  });
+  if (claimed) await finishRemoval(db, auth, uid, id);
+}
+
+async function finishRemoval(db, auth, uid, id) {
+  const job = db.doc('accountRemovalJobs/' + uid);
+  try {
+    await cleanup(db, auth, uid);
+    await db.runTransaction(async tx => {
+      if ((await tx.get(job)).get('id') === id) tx.delete(job);
+    });
+  } catch (error) {
+    await db.runTransaction(async tx => {
+      if ((await tx.get(job)).get('id') === id) tx.update(job, {until:0});
+    });
+    throw error;
+  }
+}
+
+async function cleanup(db, auth, uid) {
+  try {
+    await auth.updateUser(uid,{disabled:true});
+    await auth.revokeRefreshTokens(uid);
+  } catch (error) {
+    if (error.code !== 'auth/user-not-found') throw error;
+  }
 
   // The invitation slot or number may change owners between query and deletion.
   for (const name of ['phoneLinks','phoneCodes','phoneCalls','phoneSessions','messages']) {
@@ -37,7 +83,8 @@ async function removeAccount(db, auth, uid) {
   for (const name of ['users','usage','adminNotes','aiAccess','aiVault','aiUsage']) {
     await db.recursiveDelete(db.collection(name).doc(uid));
   }
-  await auth.deleteUser(uid);
+  try { await auth.deleteUser(uid); }
+  catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
 }
 
 async function selfRemoval(request, auth, db, protectedEmails) {
@@ -54,4 +101,4 @@ async function selfRemoval(request, auth, db, protectedEmails) {
   await removeAccount(db,auth,uid);
   return {ok:true};
 }
-module.exports = {removeAccount,selfRemoval};
+module.exports = {removeAccount,resumeRemoval,selfRemoval};

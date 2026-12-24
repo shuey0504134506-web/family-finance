@@ -31,9 +31,9 @@ export function DebtsScreen() {
   const goodsOwed = openGoods.length - goodsOwe;
   const visible = debts.filter((d) => (filter === 'open' ? !isSettled(d) : isSettled(d)));
 
-  const persist = (debt: Debt) => {
+  const persist = (debt: Debt, base: Debt | null, paymentOnly = false) => {
     setFailure('');
-    saveDebt(user.uid, debt).catch(() => setFailure('לא הצלחנו לשמור. יש לנסות שוב.'));
+    saveDebt(user.uid, debt, base, paymentOnly).catch(() => setFailure('לא הצלחנו לשמור. יש לנסות שוב.'));
   };
   const remove = (id: string) => {
     setFailure('');
@@ -70,7 +70,7 @@ export function DebtsScreen() {
             debts={debts}
             onCancel={() => setEditing(null)}
             onSave={(debt) => {
-              persist(debt);
+              persist(debt, editing === 'new' ? null : editing);
               setEditing(null);
             }}
             spaceBusinessId={space.scope === 'business' ? space.businessId : undefined}
@@ -149,7 +149,7 @@ export function DebtsScreen() {
                     <DebtCard
                       debt={d}
                       onEdit={() => setEditing(d)}
-                      onChange={persist}
+                      onChange={next => persist(next, d, true)}
                       onDelete={() => remove(d.id)}
                     />
                   </div>

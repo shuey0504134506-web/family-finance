@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, collectionGroup, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { expect, vi, afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
 /**
@@ -425,9 +425,15 @@ describe('אישור חשבונות', () => {
   it('ממתין כשדרישת האישור מופעלת: יכול לכתוב את רשומות ההרשמה ולקרוא את הפרופיל, אבל לא נתונים', async () => {
     await setRequired(true);
     await seed('carol', 'pending');
-    await assertSucceeds(setDoc(doc(as('carol'), 'users/carol'), userProfile));
+    const pending = as('carol');
+    const registration = writeBatch(pending);
+    registration.set(doc(pending, 'users/carol'), userProfile);
+    registration.set(doc(pending, 'users/carol/settings/firstRun'), {completed: false});
+    await assertSucceeds(registration.commit());
+    await assertFails(updateDoc(doc(pending, 'users/carol/settings/firstRun'), {completed: true}));
     await assertSucceeds(getDoc(doc(as('carol'), 'users/carol')));
-    await assertSucceeds(setDoc(doc(as('carol'), 'users/carol/householdTransactions/tx1'), transaction()));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol/householdTransactions/tx1'), transaction()));
+    await assertFails(setDoc(doc(as('carol'), 'users/carol/settings/paymentMethods'), { income: [], expense: [], updatedAt: 2 }));
     await assertFails(getDoc(doc(as('carol'), 'users/carol/householdTransactions/tx1')));
     await assertFails(getDocs(collectionGroup(as('carol'), 'householdTransactions')));
   });

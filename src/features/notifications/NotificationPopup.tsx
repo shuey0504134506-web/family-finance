@@ -74,7 +74,7 @@ export function NotificationPopup({ uid, email, now }: { now: number; uid: strin
           השלמת הפעולה
         </Link>
       )}
-      {next.reply && <NotificationReply uid={uid} email={email} notice={next} />}
+      {next.reply && <NotificationReply key={uid + next.id} uid={uid} email={email} notice={next} />}
       {next.to && (
         <Link className="btn btn-primary" to={next.to} onClick={close}>
           פתיחה

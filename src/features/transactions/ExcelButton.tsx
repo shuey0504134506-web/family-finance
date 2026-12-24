@@ -1,3 +1,4 @@
+import { listNotice } from '../../native/listNotice';
 import {useState} from 'react';
 import type {Transaction} from '../../domain/types';
 import {currencyOf} from '../../domain/currency';
@@ -22,7 +23,7 @@ export function ExcelButton({items,filename,uid,disabled}:{items:readonly Transa
       const book=xlsx.utils.book_new();
       xlsx.utils.book_append_sheet(book,sheet,'Transactions');
       const data=xlsx.write(book,{bookType:'xlsx',type:'base64'});
-      await saveFile(filename+'.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',true);
+      listNotice(await saveFile(filename+'.xlsx',data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',true));
     }catch{window.alert('שמירת הרשימה נכשלה. נסו שוב.');}
     finally{setBusy(false);}
   }

@@ -5,7 +5,7 @@ const Module=require('node:module');
 const original=Module._load;
 let db;
 Module._load=function(name,...args){
-  if(name==='firebase-admin/auth')return {getAuth:()=>({getUser:async uid=>({uid,disabled:false})})};
+  if(name==='firebase-admin/auth')return {getAuth:()=>({verifyIdToken:async (uid,revoked)=>{assert.equal(revoked,true);return {uid}},getUser:async uid=>({uid,disabled:false})})};
   if(name==='firebase-admin/firestore')return {getFirestore:()=>db,FieldPath:{documentId:()=>'__name__'}};
   if(name==='firebase-functions/v2/https')return {onCall:(_,fn)=>fn,onRequest:(_,fn)=>fn,HttpsError:Error};
   return original.call(this,name,...args);
@@ -45,7 +45,7 @@ function setup(live=false,callback=()=>{},speech='הוצאתי 250.15 שקל ב�
     await callback(records);
     return {text:field?speech[field]:speech};
   }});
-  const request=(data,uid='demo')=>phoneTicket({auth:{uid},data});
+  const request=(data,uid='demo')=>phoneTicket({auth:{uid},rawRequest:{get:()=>"Bearer "+uid},data});
   async function call(args){
     let result;
     const res={type:()=>res,set:()=>res,send:text=>result=text};

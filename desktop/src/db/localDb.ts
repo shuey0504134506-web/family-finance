@@ -109,6 +109,17 @@ function matches(data: DocData, w: Where): boolean {
 }
 
 export class LocalDb {
+  private frozen = false;
+  freezeWrites(): () => void {
+    this.assertWritable();
+    this.frozen = true;
+    return () => { this.frozen = false; };
+  }
+
+  private assertWritable(): void {
+    if (this.frozen) throw new Error('Vault locked');
+  }
+
   private collections = new Map<string,Set<string>>();
   private indexPath(path:string){
     const key=parentOf(path);
@@ -172,6 +183,7 @@ export class LocalDb {
 
   // ---- כתיבה (מקומית) ----
   set(path: string, data: Record<string, unknown>, merge = false): void {
+    this.assertWritable();
     const base: DocData = merge && this.docs.has(path) ? structuredClone(this.docs.get(path)!) : {};
     mergeInto(base, data);
     this.docs.set(path, base);this.indexPath(path);
@@ -180,6 +192,7 @@ export class LocalDb {
   }
 
   update(path: string, patch: Record<string, unknown>): void {
+    this.assertWritable();
     const cur = this.docs.get(path);
     if (!cur) throw Object.assign(new Error('not-found'), { code: 'not-found' });
     const next = structuredClone(cur);
@@ -190,6 +203,7 @@ export class LocalDb {
   }
 
   delete(path: string): void {
+    this.assertWritable();
     if (!this.docs.has(path)) return;
     this.docs.delete(path);this.collections.get(parentOf(path))?.delete(path);
     this.mark(path, 'delete');
@@ -198,6 +212,7 @@ export class LocalDb {
 
   /** כמה פעולות כתיבה כאחת (writeBatch): מדווח פעם אחת ורק אם הצליחו כולן. */
   batch(ops: (() => void)[]): void {
+    this.assertWritable();
     const snapshot = this.state;
     const revisions = new Map(this.revisions);
     try {
@@ -225,6 +240,7 @@ export class LocalDb {
 
   // ---- יישום שינויים מהענן (בלי לסמן כממתין) ----
   applyRemote(path: string, data: DocData | null): void {
+    this.assertWritable();
     if (this.outbox.has(path)) return; // שינוי מקומי שעוד לא עלה גובר
     if (data === null) {this.docs.delete(path);this.collections.get(parentOf(path))?.delete(path);}
     else {this.docs.set(path, data);this.indexPath(path);}
@@ -236,6 +252,7 @@ export class LocalDb {
   pendingOperation(path: string): 'set' | 'delete' | undefined { return this.outbox.get(path); }
 
   ack(path: string, op: 'set' | 'delete', revision: number): void {
+    this.assertWritable();
     if (this.outbox.get(path) === op && this.pendingRevision(path) === revision) {
       this.outbox.delete(path);
       this.revisions.delete(path);

@@ -42,10 +42,15 @@ export function useTransactionAttachments(
     return () => { cancelled = true; };
   }, [uid, transactionId, editing, key, revealDetails]);
 
-  function setImages(images: string[]) {
+  const [pending, setPending] = useState<Record<string, number>>({});
+  function setProcessing(start: boolean) {
+    setPending(old => ({ ...old, [key]: Math.max(0, (old[key] ?? 0) + (start ? 1 : -1)) }));
+  }
+
+  function setImages(images: string[] | ((previous: string[]) => string[])) {
     setState((previous) => {
       if (previous.key !== key || previous.status !== 'ready') return previous;
-      return { ...previous, images };
+      return { ...previous, images: typeof images === 'function' ? images(previous.images) : images };
     });
   }
 
@@ -61,6 +66,8 @@ export function useTransactionAttachments(
   return {
     images: draft.images,
     setImages,
+    processing: !!pending[key],
+    setProcessing,
     loading: draft.status === 'loading',
     failed: draft.status === 'failed',
     queueSave,

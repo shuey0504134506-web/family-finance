@@ -55,7 +55,7 @@ export function usePaymentOptions(uid: string, type: TransactionType) {
     }
     const plan = planCustomPaymentAdd(label, custom, type);
     if (plan.kind === 'invalid') return plan.error;
-    saveCustomMethods(uid, plan.methods).catch(fail);
+    saveCustomMethods(uid, type, plan.methods).catch(fail);
     select(plan.selection);
     return null;
   }
@@ -63,7 +63,7 @@ export function usePaymentOptions(uid: string, type: TransactionType) {
   function remove(choice: PaymentChoice) {
     if (choice.method !== 'other') return toggle(choice.method);
     if (!choice.label) return false;
-    saveCustomMethods(uid, planCustomPaymentRemoval(choice.label, custom, type)).catch(fail);
+    saveCustomMethods(uid, type, planCustomPaymentRemoval(choice.label, custom, type)).catch(fail);
     return true;
   }
   return { options, hidden, add, remove, has: (key: string) => options.some(c => choiceKey(c) === key) };

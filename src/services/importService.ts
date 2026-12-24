@@ -1,6 +1,6 @@
 import {readMode,queueCheque} from './cheques';
 import {cheque} from "../domain/cheque";
-import { getDocs, query, where, writeBatch } from 'firebase/firestore';
+import { getDocs, query, where, runTransaction } from 'firebase/firestore';
 import { doc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { looksLikeHtml, parseCsv, parseHtmlTables, type Sheet } from '../domain/import/text';
@@ -100,12 +100,21 @@ type ImportOutcome = 'synced' | 'queued';
 function queueImportBatches(uid: string, space: Space, transactions: readonly Transaction[], dates: Record<string,string>, immediate: boolean): Promise<void> {
   const commits: Promise<void>[] = [];
   for (let i = 0; i < transactions.length; i += BATCH_SIZE) {
-    const batch = writeBatch(db);
-    for (const t of transactions.slice(i, i + BATCH_SIZE)) {
-      if(t.paymentMethod==='check')queueCheque(batch,uid,cheque(space.scope,t,dates[t.id]??t.date,immediate));
-      else batch.set(doc(transactionsCollection(uid, space.scope), t.id), t);
-    }
-    commits.push(batch.commit());
+    const rows = transactions.slice(i, i + BATCH_SIZE);
+    commits.push(runTransaction(db, async tx => {
+      const candidates = await Promise.all(rows.map(async t => {
+        const ref = doc(transactionsCollection(uid, space.scope), t.id);
+        if ((await tx.get(ref)).exists()) return null;
+        if (t.paymentMethod === 'check' && (await tx.get(doc(db, 'users', uid, 'settings', 'cheque_' + t.id))).exists()) return null;
+        return { ref, t };
+      }));
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        const { ref, t } = candidate;
+        if (t.paymentMethod === 'check') queueCheque(tx, uid, cheque(space.scope, t, dates[t.id] ?? t.date, immediate));
+        else tx.set(ref, t);
+      }
+    }));
   }
   return Promise.all(commits).then(() => undefined);
 }

@@ -57,15 +57,17 @@ export function LockSection() {
 
   return (
     <div className="settings-form">
-      <fieldset className="radio-group">
-        <legend>איך נכנסים לאפליקציה</legend>
+      <div className="field">
+        <span className="field-label" id="lock-method-title">איך נכנסים לאפליקציה</span>
+        <fieldset className="radio-group lock-methods" aria-labelledby="lock-method-title">
         {(Object.keys(METHOD_LABELS) as LockMethod[]).map((m) => (
           <label key={m} className="check-row">
             <input type="radio" name="lock-method" checked={shown === m} onChange={() => choose(m)} />
             <span>{m==='password'&&googleOnly(user)?'כניסה עם Google (דורשת אינטרנט)':METHOD_LABELS[m]}</span>
           </label>
         ))}
-      </fieldset>
+        </fieldset>
+      </div>
 
       {setup === null && (method === 'pin' || method === 'pattern') && (
         <button type="button" className="btn btn-secondary" onClick={() => { setNotice(''); setSetup(method); }}>

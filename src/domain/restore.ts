@@ -1,3 +1,4 @@
+import { cleanMerge } from './restoreMerge';
 import { BACKUP_FORMAT, BACKUP_VERSION } from './export';
 import { type RestoreDoc, isObj, isInt } from './restoreFields';
 import { cleanDebt, cleanStandingOrder, cleanTransaction } from './restoreTransactions';
@@ -12,6 +13,7 @@ export interface RestorePlan {
   debts: RestoreDoc[];
   /** הוראות קבע. גיבויים ישנים אינם כוללים אותן. */
   standingOrders: RestoreDoc[];
+  categoryMerges: RestoreDoc[];
   budgets: RestoreDoc[];
   tasks: RestoreDoc[];
   shoppingItems: RestoreDoc[];
@@ -70,6 +72,7 @@ export function parseBackup(text: string): ParseResult {
   const businesses = cleanList(data.businesses, cleanBusiness);
   const categories = cleanList(data.categories, cleanCategory);
   const debts = cleanList(data.debts, cleanDebt);
+  const merges = cleanList(data.categoryMerges, cleanMerge);
   const orders = cleanList(data.standingOrders, cleanStandingOrder);
   const budgets = cleanList(data.budgets, cleanBudget);
   const tasks = cleanList(data.tasks, cleanTask);
@@ -92,6 +95,7 @@ export function parseBackup(text: string): ParseResult {
     categories: categories.docs,
     debts: debts.docs,
     standingOrders: orders.docs,
+    categoryMerges: merges.docs,
     budgets: budgets.docs,
     tasks: tasks.docs,
     shoppingItems: shopping.docs,
@@ -105,6 +109,7 @@ export function parseBackup(text: string): ParseResult {
       categories.invalid +
       debts.invalid +
       orders.invalid +
+      merges.invalid +
       budgets.invalid +
       tasks.invalid +
       shopping.invalid +
@@ -118,6 +123,7 @@ export function parseBackup(text: string): ParseResult {
     plan.categories.length +
     plan.debts.length +
     plan.standingOrders.length +
+    plan.categoryMerges.length +
     plan.budgets.length +
     plan.tasks.length +
     plan.shoppingItems.length +

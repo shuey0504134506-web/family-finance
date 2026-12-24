@@ -128,3 +128,10 @@ describe('isDismissed', () => {
     expect(isDismissed({}, s)).toBe(false);
   });
 });
+
+it('keeps the cycle identity when a stale device uses another billing day', () => {
+  const order = orderFromTransaction(tx(), 'household', { id: 'cycle', now: 1, today: '2026-10-18' });
+  const first = transactionFromOrder(order, '2026-11-01', 2);
+  expect(transactionFromOrder(order, '2026-11-29', 3).id).toBe(first.id);
+  expect(transactionFromOrder(order, '2026-12-01', 3).id).not.toBe(first.id);
+});

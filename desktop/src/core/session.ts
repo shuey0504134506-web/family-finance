@@ -27,6 +27,8 @@ const vaultName = (id: string) => `vault-${id}.json`;
 export class WrongPassword extends Error {}
 
 export class Unlocked {
+  private closing: Promise<void> | null = null;
+  private mutations: Promise<void> = Promise.resolve();
   private revision = 0;
   private chain: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -67,6 +69,10 @@ export class Unlocked {
 
   /** כותב את כל המצב לקובץ (מוצפן, בכתיבה אטומית). */
   flush(): Promise<void> {
+    return this.closing ?? this.enqueueWrite();
+  }
+
+  private enqueueWrite(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     // Capture state when this queued write starts, not when it is enqueued.
     this.chain = this.chain
@@ -83,19 +89,29 @@ export class Unlocked {
     do { revision = this.revision; await this.flush(); } while (revision !== this.revision);
   }
 
-  async changePassword(newPassword: string): Promise<void> {
-    await this.flushLatest();
-    this.file = await changeVaultPassword(this.file, this.dataKey, newPassword);
-    await this.flush();
+  private mutate(task: () => Promise<void>): Promise<void> {
+    if (this.closing) return Promise.reject(new Error('Vault locked'));
+    this.mutations = this.mutations.catch(() => undefined).then(task);
+    return this.mutations;
   }
 
-  async setRecovery(questions: readonly RecoveryQuestion[], answers: readonly string[]): Promise<void> {
-    // Finish any queued data encryption before replacing the recovery wrapper;
-    // otherwise an older flush may overwrite the newly generated wrapper.
-    await this.flush();
-    this.file = await setVaultRecovery(this.file, this.dataKey, questions, answers);
-    this.recoveryAnswers = [...answers];
-    await this.flush();
+  changePassword(newPassword: string): Promise<void> {
+    return this.mutate(async () => {
+      await this.enqueueWrite();
+      this.file = await changeVaultPassword(this.file, this.dataKey, newPassword);
+      await this.enqueueWrite();
+    });
+  }
+
+  setRecovery(questions: readonly RecoveryQuestion[], answers: readonly string[]): Promise<void> {
+    return this.mutate(async () => {
+      // Finish any queued data encryption before replacing the recovery wrapper;
+      // otherwise an older flush may overwrite the newly generated wrapper.
+      await this.enqueueWrite();
+      this.file = await setVaultRecovery(this.file, this.dataKey, questions, answers);
+      this.recoveryAnswers = [...answers];
+      await this.enqueueWrite();
+    });
   }
 
   get recoveryQuestions(): RecoveryQuestion[] | null {
@@ -108,14 +124,27 @@ export class Unlocked {
   }
 
   async updateMeta(patch: Partial<Pick<AccountMeta, 'email' | 'displayName'>>): Promise<void> {
-    Object.assign(this.meta, patch);
-    await this.flush();
+    return this.mutate(async () => {
+      Object.assign(this.meta, patch);
+      await this.enqueueWrite();
+    });
   }
 
   async lock(): Promise<void> {
-    await this.flush();
-    this.db.onChange = null;
-    this.dataKey.fill(0);
+    if (this.closing) return this.closing;
+    const resume = this.db.freezeWrites();
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.closing = this.mutations.then(async () => {
+      await this.enqueueWrite();
+      this.db.onChange = null;
+      this.dataKey.fill(0);
+    }).catch(error => {
+      this.closing = null;
+      this.mutations = Promise.resolve();
+      resume();
+      throw error;
+    });
+    return this.closing;
   }
 }
 

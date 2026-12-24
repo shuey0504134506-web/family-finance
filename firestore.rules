@@ -49,6 +49,16 @@ service cloud.firestore {
     }
 
     function isWriter(uid) {
+      return isReader(uid);
+    }
+
+    // A pending user can bootstrap the registration batch once, never edit a ledger.
+    function registering(uid) {
+      return profileAccess(uid) && !exists(/databases/$(database)/documents/users/$(uid))
+             && existsAfter(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function profileAccess(uid) {
       return isOwner(uid)
              && get(approvalPath(uid)).data.status in ['approved', 'pending']
              && !paymentDue(get(approvalPath(uid)).data);
@@ -459,8 +469,8 @@ service cloud.firestore {
           && request.resource.data.to.matches('/[^/]+/edit/[^/]+');
       }
 
-      allow read: if isWriter(uid);
-      allow create: if isWriter(uid) && validUser(request.resource.data)
+      allow read: if profileAccess(uid);
+      allow create: if profileAccess(uid) && validUser(request.resource.data)
                     && request.resource.data.privacyPolicyVersion == 1;
       allow update: if isWriter(uid)
                     && validUser(request.resource.data)
@@ -494,7 +504,7 @@ service cloud.firestore {
 
       match /settings/{settingsId} {
         allow read: if isReader(uid);
-        allow create, update: if isWriter(uid)
+        allow create, update: if (isWriter(uid) || (settingsId in ['firstRun','main'] && registering(uid)))
                               && ((settingsId == 'firstRun' && request.resource.data.keys().hasOnly(['completed']) && request.resource.data.completed is bool)
                                   || (settingsId == 'chequeMode' && request.resource.data.keys().hasOnly(['automatic']) && request.resource.data.automatic is bool)
                                   || (settingsId.matches('cheque_.{1,100}') && request.resource.data.keys().hasOnly(['kind','issued','scope','transaction'])
@@ -512,7 +522,7 @@ service cloud.firestore {
 
       match /businessProfile/{profileId} {
         allow read: if isReader(uid);
-        allow create, update: if isWriter(uid)
+        allow create, update: if (isWriter(uid) || registering(uid))
                               && profileId == 'main'
                               && validProfileDoc(request.resource.data);
         allow delete: if isWriter(uid);
@@ -520,7 +530,7 @@ service cloud.firestore {
 
       match /householdProfile/{profileId} {
         allow read: if isReader(uid);
-        allow create, update: if isWriter(uid)
+        allow create, update: if (isWriter(uid) || registering(uid))
                               && profileId == 'main'
                               && validProfileDoc(request.resource.data);
         allow delete: if isWriter(uid);
@@ -528,7 +538,7 @@ service cloud.firestore {
 
       match /businesses/{businessId} {
         allow read: if isReader(uid);
-        allow create: if isWriter(uid) && validBusiness(request.resource.data, businessId);
+        allow create: if (isWriter(uid) || registering(uid)) && validBusiness(request.resource.data, businessId);
         allow update: if isWriter(uid)
                       && validBusiness(request.resource.data, businessId)
                       && request.resource.data.createdAt == resource.data.createdAt;
@@ -547,7 +557,7 @@ service cloud.firestore {
 
       match /categories/{categoryId} {
         allow read: if isReader(uid);
-        allow create: if isWriter(uid) && validCategory(request.resource.data, categoryId);
+        allow create: if (isWriter(uid) || registering(uid)) && validCategory(request.resource.data, categoryId);
         allow update: if isWriter(uid)
                       && validCategory(request.resource.data, categoryId)
                       && request.resource.data.createdAt == resource.data.createdAt;

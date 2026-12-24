@@ -49,7 +49,7 @@ const household = `users/${uid}/householdTransactions`;
 const attachments = `users/${uid}/attachments`;
 const receipt = { transactionId: 'entry-1', marker: 'synthetic-receipt' };
 const restorePlan: RestorePlan = {
-  businesses: [], categories: [], debts: [], standingOrders: [], budgets: [],
+  businesses: [], categories: [], debts: [], standingOrders: [], categoryMerges: [], budgets: [],
   tasks: [], shoppingItems: [], businessTransactions: [], extraSettings: [],
   householdTransactions: Array.from({ length: 26 }, (_, i) => ({
     id: `entry-${i}`, data: { amountAgorot: 1234, counterparty: 'synthetic-merchant' },
@@ -155,4 +155,19 @@ it('propagates an unavailable transaction instead of falling back to a stale wri
   await expect(setDebtHidden(uid, 'household', 'Other', false)).rejects.toBe(fixture.networkError);
   expect(fixture.stored.get(ref)).toBe(catalog);
   expect(fixture.settingsWrites).not.toHaveBeenCalled();
+});
+
+it('restores the undo log on a clean device without duplicating it', async () => {
+  const path = 'users/' + uid + '/categoryMerges/history';
+  const before = { space: 'household', hidden: [], added: ['a', 'b'] };
+  const merge = { id: 'history', kind: 'debt', space: 'household', at: 1, name: 'ab',
+    items: ['a', 'b'].map(id => ({id, name:id})), before, after: {...before, added:['ab']}, debts: [] };
+  fixture.stored.set(path, merge);
+  const result = await exportAllData(uid, {requireComplete:true});
+  fixture.stored.clear();
+  const parsed = parseBackup(JSON.stringify(result.backup));
+  if (!parsed.ok) throw Error('missing history');
+  expect(await applyRestore(uid, parsed.plan, false)).toBe(1);
+  expect(fixture.stored.get(path)).toEqual(merge);
+  expect(await applyRestore(uid, parsed.plan, false)).toBe(0);
 });

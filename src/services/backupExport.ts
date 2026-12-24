@@ -37,6 +37,34 @@ export async function exportAllData(
     }
   };
 
+  const collect = () => Promise.all([
+    read<Transaction>('businessTransactions'),
+    read<Transaction>('householdTransactions'),
+    read<{ id: string; name?: string }>('businesses'),
+    read<Category>('categories'),
+    read<object>('budgets'),
+    read<object>('tasks'),
+    read<object>('shoppingItems'),
+    read<{ id: string }>('settings').then((list) => list.filter((s) => s.id !== 'firstRun')),
+    read<object>('debts'),
+    read<object>('standingOrders', true),
+    options.requireComplete ? read<object>('categoryMerges') : Promise.resolve([] as object[]),
+    options.withAttachments ? read<object>('attachments') : Promise.resolve([] as object[]),
+  ]);
+
+  let snapshot = await collect();
+  if (options.requireComplete) {
+    // Each verification pass starts after all reads in the previous pass finished.
+    for (let attempt = 0; ; attempt++) {
+      activeBackupAccount(uid);
+      const next = await collect();
+      const stable = next.every((rows, i) => rows.length === snapshot[i].length &&
+        rows.every((row, j) => JSON.stringify(row) === JSON.stringify(snapshot[i][j])));
+      snapshot = next;
+      if (stable) break;
+      if (attempt >= 1) throw appError('app/backup-incomplete');
+    }
+  }
   const [
     businessTx,
     householdTx,
@@ -48,21 +76,9 @@ export async function exportAllData(
     settingsDocs,
     debts,
     standingOrders,
+    categoryMerges,
     attachments,
-  ] = await Promise.all([
-    read<Transaction>('businessTransactions'),
-    read<Transaction>('householdTransactions'),
-    read<{ id: string; name?: string }>('businesses'),
-    read<Category>('categories'),
-    read<object>('budgets'),
-    read<object>('tasks'),
-    read<object>('shoppingItems'),
-    read<{ id: string }>('settings').then((list) => list.filter((s) => s.id !== 'firstRun')),
-    read<object>('debts'),
-    read<object>('standingOrders', true),
-    // תמונות מצורפות כבדות, ולכן נכללות רק כשמבקשים (כולל בגיבוי אוטומטי)
-    options.withAttachments ? read<object>('attachments') : Promise.resolve([] as object[]),
-  ]);
+  ] = snapshot;
 
   const businessNames = new Map(businesses.map((b) => [b.id, (b as { name?: string }).name ?? '']));
   const legacyName = (await readLegacyBusinessName(uid)) ?? '';
@@ -82,6 +98,7 @@ export async function exportAllData(
     budgets,
     debts,
     standingOrders,
+    categoryMerges,
     tasks,
     shoppingItems,
     ...(options.withAttachments ? { attachments } : {}),

@@ -115,7 +115,7 @@ export function TransactionForm({
   const [chequeDate, ask] = useState('');
   const onSubmit = async (event?: FormEvent, due?: string) => {
     event?.preventDefault();
-    if (submitted.current) return;
+    if (submitted.current || receipts.processing || receipts.loading) return;
 
     const found = validateDraft(
       draft,
@@ -150,7 +150,7 @@ export function TransactionForm({
       ))
     )
       return;
-    if (submitted.current) return;
+    if (submitted.current || receipts.processing || receipts.loading) return;
 
     const transaction = buildTransaction(
       { ...draft, standingOrder: !!draft.standingOrder && standingAllowed && !pending },
@@ -389,6 +389,8 @@ export function TransactionForm({
               )}
 
               <AttachmentsField
+                processing={receipts.processing}
+                setProcessing={receipts.setProcessing}
                 images={receipts.images}
                 onChange={receipts.setImages}
                 loading={receipts.loading}
@@ -399,7 +401,7 @@ export function TransactionForm({
           )}
 
           <p className="muted small">{`הפעולה תישמר ב: ${nameOf(space)}`}</p>
-          <button type="submit" className="btn btn-primary" disabled={finishing}>
+          <button type="submit" className="btn btn-primary" disabled={finishing || receipts.processing || receipts.loading}>
             {existing ? 'שמירת שינויים' : 'שמירה'}
           </button>
         </form>

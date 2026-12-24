@@ -13,6 +13,7 @@ export function NotificationReply({ notice, uid, email }: { notice: Notice; uid:
           uid,
           email,
           `תגובה להודעה "${notice.title}" (${notice.id.slice(6)})\n\n${draft.trim()}`,
+          setState,
         ),
       );
     } catch {
@@ -27,6 +28,7 @@ export function NotificationReply({ notice, uid, email }: { notice: Notice; uid:
         className="input"
         aria-label="תגובה למנהל"
         value={draft}
+        disabled={state === 'sending'}
         maxLength={1500}
         onChange={(e) => setDraft(e.target.value)}
       />

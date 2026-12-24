@@ -29,6 +29,7 @@ export async function sendMessageToAdmin(
   uid: string,
   email: string | null,
   text: string,
+  onSettled?: (result: 'sent' | 'error') => void,
 ): Promise<'sent' | 'queued'> {
   const write = addDoc(collection(db, 'messages'), {
     uid,
@@ -36,10 +37,15 @@ export async function sendMessageToAdmin(
     text: text.trim().slice(0, MAX_MESSAGE_LENGTH),
     createdAt: Date.now(),
   }).then(() => 'sent' as const);
-  // אם הכתיבה תיכשל מאוחר יותר (למשל חסימה בשרת) אין למי לדווח; לא משאירים שגיאה לא מטופלת
-  write.catch(() => undefined);
-  const queued = new Promise<'queued'>((resolve) => window.setTimeout(() => resolve('queued'), QUEUE_AFTER_MS));
-  return Promise.race([write, queued]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const queued = new Promise<'queued'>(resolve => {
+    timer = setTimeout(() => resolve('queued'), QUEUE_AFTER_MS);
+  });
+  const result = await Promise.race([write, queued]).finally(() => clearTimeout(timer));
+  if (result === 'queued' && onSettled) {
+    void write.then(() => onSettled('sent'), () => onSettled('error'));
+  }
+  return result;
 }
 
 /** ההודעות שלי ותשובות המנהל, בזמן אמת, מהחדשה לישנה. */

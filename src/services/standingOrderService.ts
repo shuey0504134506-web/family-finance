@@ -6,9 +6,8 @@ import {
   deleteDoc,
   getDocs,
   query,
-  setDoc,
+  runTransaction,
   where,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
@@ -38,8 +37,15 @@ export function subscribeStandingOrders(
   );
 }
 
-export function saveStandingOrder(uid: string, order: StandingOrder): Promise<void> {
-  return setDoc(doc(ordersCollection(uid), order.id), order);
+export function saveStandingOrder(uid: string, order: StandingOrder, base?: StandingOrder): Promise<void> {
+  const ref = doc(ordersCollection(uid), order.id);
+  return runTransaction(db, async tx => {
+    const current = (await tx.get(ref)).data() as StandingOrder | undefined;
+    if (!base ? !!current : !current || current.updatedAt !== base.updatedAt || current.nextDue !== base.nextDue ||
+        current.createdAt !== base.createdAt || yearMonthOfDate(current.nextDue) > yearMonthOfDate(order.nextDue))
+      throw Error('stale order');
+    tx.set(ref, order);
+  });
 }
 
 /** מחיקת ההוראה. הפעולות שכבר נוצרו נשארות כפעולות רגילות (הקישור להוראה נשאר ריק). */
@@ -65,19 +71,24 @@ export function linkTransactionsToOrder(
   order: StandingOrder,
   now: number,
 ): Promise<void> {
-  const batch = writeBatch(db);
-  for (const t of transactions) {
-    batch.set(doc(transactionsCollection(uid, scope), t.id), {
-      ...t,
-      counterparty: order.name,
-      categoryId: order.categoryId,
-      categoryName: order.categoryName,
-      standingOrderId: order.id,
-      updatedAt: now,
-    });
-  }
-  batch.set(doc(ordersCollection(uid), order.id), order);
-  return batch.commit();
+  return runTransaction(db, async tx => {
+    const ref = doc(ordersCollection(uid), order.id);
+    const current = (await tx.get(ref)).data() as StandingOrder | undefined;
+    if (current && (current.createdAt !== order.createdAt || current.nextDue > order.nextDue ||
+        current.updatedAt > order.updatedAt)) throw Error('stale order');
+    const rows = await Promise.all(transactions.map(async original => {
+      const row = doc(transactionsCollection(uid, scope), original.id);
+      const live = (await tx.get(row)).data() as Transaction | undefined;
+      if (!live || live.createdAt !== original.createdAt || live.updatedAt !== original.updatedAt ||
+          (live.standingOrderId && live.standingOrderId !== order.id)) throw Error('stale suggestion');
+      return {row, live};
+    }));
+    for (const {row, live} of rows) {
+      tx.set(row, { ...live, counterparty: order.name, categoryId: order.categoryId,
+        categoryName: order.categoryName, standingOrderId: order.id, updatedAt: now });
+    }
+    tx.set(ref, order);
+  });
 }
 
 /** נבחרה סדרה קיימת: ההוראה ממשיכה מהחיוב שאחרי האחרונה בסדרה. */
@@ -87,60 +98,62 @@ export function orderContinuingAfter(order: StandingOrder, lastDate: IsoDate, to
 
 /**
  * יוצר את כל הפעולות שהגיע זמנן ומקדם את תאריך החיוב הבא, בכתיבה אחת.
- * מזהי הפעולות קבועים (הוראה + תאריך), ולכן מכשיר נוסף שמריץ את אותו חיוב לא יוצר כפילות.
- * מחזיר כמה פעולות נוצרו.
+ * One monthly ID per cycle. Always use the live order after a retry.
  */
 export async function runDueOrders(uid: string, orders: readonly StandingOrder[], today: IsoDate, now: number): Promise<number> {
-  const immediate=orders.some(o=>o.paymentMethod==='check'&&o.nextDue<=today)&&await readMode(uid)==='immediate';
-  let created = 0;
-  const commits: Promise<void>[] = [];
-  for (const order of orders) {
-    const dates = dueDatesUpTo(order, today);
-    if (dates.length === 0) continue;
-    const batch = writeBatch(db);
-    const legacyBatch = writeBatch(db);
-    for (const date of dates) {
-      const tx = transactionFromOrder(order, date, now);
-      if(tx.paymentMethod==='check'){
-        const pending=cheque(order.scope,tx,date,immediate);
-        queueCheque(batch,uid,pending);
-        queueCheque(legacyBatch,uid,pending);
-        continue;
-      }
-      const txRef = doc(transactionsCollection(uid, order.scope), tx.id);
-      batch.set(txRef, tx);
-      legacyBatch.set(txRef, tx);
-      const space = order.scope === 'business' ? businessSpace(order.businessId ?? '').key : 'household';
-      const amount = new Intl.NumberFormat('he', { style: 'currency', currency: tx.currency ?? 'ILS' }).format(tx.amountAgorot / 100);
-      batch.set(doc(db, 'users', uid, 'notificationEvents', tx.id), {
-        title: tx.type === 'income' ? 'נרשמה הכנסה אוטומטית' : 'נרשמה הוצאה אוטומטית',
-        body: order.name + ' · ' + amount + ' · ' + date,
-        date: now,
-        to: `/${space}/edit/${tx.id}`,
+  const due = orders.filter(order => dueDatesUpTo(order, today).length > 0);
+  const immediate = due.some(o => o.paymentMethod === 'check') && await readMode(uid) === 'immediate';
+  const counts = await Promise.all(due.map(async original => {
+    function post(notify: boolean) {
+      return runTransaction(db, async batch => {
+        const ref = doc(ordersCollection(uid), original.id);
+        const order = (await batch.get(ref)).data() as StandingOrder | undefined;
+        if (!order || order.createdAt !== original.createdAt || order.paymentMethod !== original.paymentMethod) return 0;
+        const dates = dueDatesUpTo(order, today);
+        if (!dates.length) return 0;
+        const entries = await Promise.all(dates.map(async date => {
+          const tx = transactionFromOrder(order, date, now);
+          const ledger = transactionsCollection(uid, order.scope);
+          const target = doc(ledger, tx.id);
+          const legacy = 'so_' + order.id + '_' + date;
+          const refs = [target, doc(ledger, legacy)];
+          if (tx.paymentMethod === 'check') {
+            for (const id of [tx.id, legacy]) refs.push(doc(db, 'users', uid, 'settings', 'cheque_' + id));
+          }
+          const saved = await Promise.all(refs.map(row => batch.get(row)));
+          return saved.some(row => row.exists()) ? null : { target, tx, date };
+        }));
+        for (const entry of entries) {
+          if (!entry) continue;
+          const { target, tx, date } = entry;
+          if (tx.paymentMethod === 'check') {
+            queueCheque(batch, uid, cheque(order.scope, tx, date, immediate));
+            continue;
+          }
+          batch.set(target, tx);
+          if (!notify) continue;
+          const space = order.scope === 'business' ? businessSpace(order.businessId ?? '').key : 'household';
+          const amount = new Intl.NumberFormat('he', { style: 'currency', currency: tx.currency ?? 'ILS' }).format(tx.amountAgorot / 100);
+          batch.set(doc(db, 'users', uid, 'notificationEvents', tx.id), {
+            title: tx.type === 'income' ? 'נרשמה הכנסה אוטומטית' : 'נרשמה הוצאה אוטומטית',
+            body: order.name + ' · ' + amount + ' · ' + date, date: now, to: `/${space}/edit/${tx.id}`,
+          });
+        }
+        const nextDue = nextDueAfter(order.dayOfMonth, dates[dates.length - 1]);
+        const active = !order.lastDueMonth || yearMonthOfDate(nextDue) <= order.lastDueMonth;
+        batch.set(ref, { ...order, nextDue, active, updatedAt: Math.max(now, order.updatedAt + 1) });
+        return entries.filter(Boolean).length;
       });
     }
-    // אם נותרו חיובים שעוד לא נוצרו (תקרת ההשלמה), הם ייווצרו בהרצה הבאה
-    const last = dates[dates.length - 1];
-    const orderRef = doc(ordersCollection(uid), order.id);
-    const nextDue = nextDueAfter(order.dayOfMonth, last);
-    const active = !order.lastDueMonth || yearMonthOfDate(nextDue) <= order.lastDueMonth;
-    const updated = { nextDue, active, updatedAt: now };
-    batch.update(orderRef, updated);
-    legacyBatch.update(orderRef, updated);
-    // כל הוראה בכתיבה משלה והכתיבות רצות במקביל: בלי חיבור כתיבה אחת לא מחזירה תשובה עד שהחיבור חוזר,
-    // ואם היינו ממתינים לה, ההוראות שאחריה (עד 50 ויותר) היו נתקעות מאחוריה
-    commits.push(batch.commit().catch((error: { code?: string }) => {
-      // Older deployed rules reject the entire batch containing notification events.
-      if (error.code !== 'permission-denied') throw error;
-      return legacyBatch.commit();
-    }));
-    created += dates.length;
-  }
-  await Promise.all(commits);
-  return created;
+    try { return await post(true); }
+    catch (error) {
+      if ((error as { code?: string }).code !== 'permission-denied') throw error;
+      return post(false);
+    }
+  }));
+  return counts.reduce((total, count) => total + count, 0);
 }
 
-/** כל הפעולות של הוראת קבע אחת, בזמן אמת. */
 export function subscribeOrderTransactions(
   uid: string,
   scope: Scope,

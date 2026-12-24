@@ -128,3 +128,19 @@ it('flushLatest persists intervening edits and sync metadata before it resolves'
   expect(reopened.db.pendingPaths()).toEqual([[key, 'set']]);
   expect(reopened.lastSync).toBe(123);
 });
+
+it('freezes edits during lock and keeps the key usable after a failed write', async () => {
+  const st = memory();
+  const session = new Session(st, opts);
+  const account = await session.createOffline({ email: '', displayName: 'x' }, 'test');
+  const write = st.write;
+  st.write = async () => { throw Error('disk full'); };
+  const closing = account.lock();
+  expect(() => account.db.set('a/b', { n: 1 })).toThrow('locked');
+  await expect(closing).rejects.toThrow('disk full');
+  st.write = write;
+  account.db.set('a/b', { n: 2 });
+  await Promise.all([account.lock(), account.lock()]);
+  expect(() => account.db.delete('a/b')).toThrow('locked');
+  expect((await session.unlock(account.meta.id, 'test')).db.get('a/b')?.data.n).toBe(2);
+});

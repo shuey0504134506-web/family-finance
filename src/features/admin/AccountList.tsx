@@ -1,3 +1,4 @@
+import { listNotice } from '../../native/listNotice';
 import { useAdminAccounts } from './useAdminAccounts';
 import { useMemo, useState } from 'react';
 import { isAdminEmail } from '../../config/admin';
@@ -39,7 +40,7 @@ export function useAccountList(accounts: ReturnType<typeof useAdminAccounts>) {
   const exportCsv = async () => {
     setActionError(null);
     try {
-      await saveFile('accounts.csv', accountsCsv(filteredUsers), 'text/csv;charset=utf-8');
+      listNotice(await saveFile('accounts.csv', accountsCsv(filteredUsers), 'text/csv;charset=utf-8'));
     } catch {
       setActionError('הייצוא נכשל.');
     }

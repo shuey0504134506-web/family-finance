@@ -2,6 +2,8 @@
 const { HttpsError } = require('firebase-functions/v2/https');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
+const { verifySession } = require('./current-session');
+const { requirePhoneIdentity } = require('./phone/authorization');
 const { verifiedAdminSession } = require('./security');
 
 /**
@@ -48,8 +50,20 @@ const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
 const dayKey = (ms) => dayFormat.format(new Date(ms));
 
 async function requireActiveAccount(request) {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'יש להתחבר.');
+  const uid = await verifySession(request, getAuth);
+  if (request.data?.uid !== undefined && request.data.uid !== uid)
+    throw new HttpsError('permission-denied', 'החשבון התחלף.');
+  return checkApproval(uid);
+}
+
+// Only server-side bridge callbacks receive this function.
+async function requirePhoneAccount(request) {
   const uid = request.auth.uid;
+  await requirePhoneIdentity(getAuth(), uid);
+  return checkApproval(uid);
+}
+
+async function checkApproval(uid) {
   const db = getFirestore();
   const [approval, config] = await Promise.all([
     db.collection('approvals').doc(uid).get(),
@@ -64,4 +78,4 @@ async function requireActiveAccount(request) {
   return uid;
 }
 
-module.exports = { requireAdmin, requireActiveAccount, logAction, ADMIN_EMAILS, REGION, dayKey };
+module.exports = { requirePhoneAccount, requireAdmin, requireActiveAccount, logAction, ADMIN_EMAILS, REGION, dayKey };

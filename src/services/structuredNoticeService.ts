@@ -56,7 +56,7 @@ export async function sendStructuredNotice(attempt: StructuredNoticeAttempt): Pr
       !integerIn(confirmation?.eligible, 1, requested))) throw Error('Invalid broadcast audience');
 
   const send = httpsCallable<typeof payload, Partial<StructuredNoticeResult>>(
-    getFunctions(app, 'europe-west1'), 'adminSendNotice', { timeout: 30_000 },
+    getFunctions(app, 'europe-west1'), 'adminSendNoticeV2', { timeout: 30_000 },
   );
   const { data } = await send(payload);
   if (auth.currentUser !== account) throw Error('Account changed');

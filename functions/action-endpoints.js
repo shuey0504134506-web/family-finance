@@ -1,7 +1,7 @@
 'use strict';
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { requireActiveAccount, REGION, dayKey } = require('./access');
+const { requireActiveAccount, requirePhoneAccount, REGION, dayKey } = require('./access');
 const { secrets, providerMeter, usageTokens, takeAiQuota, cleanText } = require('./ai-runtime');
 const { personalConfig } = require('./ai/personal');
 
@@ -9,8 +9,8 @@ exports.aiDraftActions = onCall(
   { secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 },
   (request) => draftActions(request),
 );
-async function draftActions(request, phoneSegments) {
-  const uid = await requireActiveAccount(request);
+async function draftActions(request, phoneSegments, authorize = requireActiveAccount) {
+  const uid = await authorize(request);
   const cfg = await personalConfig(getFirestore(), uid, request.data);
   const raw = request.data ?? {};
   if (raw.consent !== true) throw new HttpsError('failed-precondition', 'יש לאשר שליחת הטקסט לספק AI.');
@@ -138,10 +138,11 @@ exports.aiTranscribeAction = onCall(
 );
 Object.assign(
   exports,
-  require('./phone/bridge')({ secrets, region: REGION, transcribe: transcribeAction, draftActions }),
+  require('./phone/bridge')({ secrets, region: REGION, transcribe: (req, wav, field) => transcribeAction(req, wav, field, requirePhoneAccount),
+    draftActions: (req, segments) => draftActions(req, segments, requirePhoneAccount) }),
 );
-async function transcribeAction(request, internalWav, field) {
-  const uid = await requireActiveAccount(request);
+async function transcribeAction(request, internalWav, field, authorize = requireActiveAccount) {
+  const uid = await authorize(request);
   const cfg = await personalConfig(getFirestore(), uid, request.data);
   const { audio, mime, lang, consent } = request.data ?? {};
   if (

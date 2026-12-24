@@ -1,4 +1,4 @@
-import { doc, setDoc, type Unsubscribe } from 'firebase/firestore';
+import { doc, runTransaction, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
 import { MAX_CUSTOM_METHODS, MAX_PAYMENT_LABEL, type CustomMethods } from '../domain/payment';
@@ -30,10 +30,12 @@ export function subscribeCustomMethods(
   );
 }
 
-export function saveCustomMethods(uid: string, methods: CustomMethods): Promise<void> {
-  return setDoc(doc(db, 'users', uid, 'settings', 'paymentMethods'), {
-    income: methods.income,
-    expense: methods.expense,
-    updatedAt: Date.now(),
+export function saveCustomMethods(uid: string, type: keyof CustomMethods, methods: CustomMethods): Promise<void> {
+  const ref = doc(db, 'users', uid, 'settings', 'paymentMethods');
+  return runTransaction(db, async tx => {
+    const current = await tx.get(ref);
+    const patch = { [type]: methods[type], updatedAt: Date.now() };
+    if (current.exists()) tx.set(ref, { ...current.data(), ...patch });
+    else tx.set(ref, { ...NO_CUSTOM_METHODS, ...patch });
   });
 }

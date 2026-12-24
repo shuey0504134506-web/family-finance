@@ -9,12 +9,16 @@ import { saveImage } from '../../native/saveFile';
 export function AttachmentsField({
   images,
   onChange,
+  processing,
+  setProcessing,
   loading,
   failed,
   isIncome,
 }: {
   images: string[];
-  onChange: (images: string[]) => void;
+  onChange: (images: string[] | ((previous: string[]) => string[])) => void;
+  processing: boolean;
+  setProcessing: (value: boolean) => void;
   loading: boolean;
   failed: boolean;
   /** הכנסה: "תלוש או אסמכתה". הוצאה: "קבלה או חשבונית". */
@@ -40,16 +44,17 @@ export function AttachmentsField({
   const onFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setError('');
-    const next = [...images];
-    for (const file of Array.from(files)) {
-      if (next.length >= MAX_ATTACHMENTS) break;
+    const selected = Array.from(files).slice(0, MAX_ATTACHMENTS - images.length);
+    setProcessing(true);
+    for (const file of selected) {
       try {
-        next.push(await fileToAttachment(file));
+        const image = await fileToAttachment(file);
+        onChange(previous => previous.length < MAX_ATTACHMENTS ? [...previous, image] : previous);
       } catch {
         setError('לא הצלחנו להשתמש באחד הקבצים. יש לבחור תמונה (JPG, PNG או WebP).');
       }
     }
-    onChange(next);
+    setProcessing(false);
   };
 
   return (
@@ -76,7 +81,7 @@ export function AttachmentsField({
                     type="button"
                     className="att-remove"
                     aria-label={`הסרת תמונה ${i + 1}`}
-                    onClick={() => onChange(images.filter((_, j) => j !== i))}
+                    onClick={() => onChange(previous => previous.filter((_, j) => j !== i))}
                   >
                     ✕
                   </button>
@@ -84,7 +89,7 @@ export function AttachmentsField({
               ))}
             </ul>
           )}
-          {full ? (
+          {processing ? <span role="status">מעבד תמונות…</span> : full ? (
             <div className="muted small">הגעת למקסימום ({MAX_ATTACHMENTS} תמונות)</div>
           ) : (
             <div className="att-actions">

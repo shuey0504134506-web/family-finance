@@ -1,8 +1,9 @@
-import { lazy, Suspense, useLayoutEffect, useRef, type ComponentProps } from 'react';
+import { retryScreen } from '../../components/retryScreen';
+import { Suspense, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import type { AiActionEntry as Composer } from './ActionComposer';
 
-const ActionComposer = lazy(() => import('./ActionComposer').then(module => ({ default: module.AiActionEntry })));
+const ActionComposer = retryScreen<Props>(() => import('./ActionComposer').then(module => ({ default: module.AiActionEntry })));
 
 type Props = ComponentProps<typeof Composer>;
 

@@ -33,6 +33,12 @@ const deliverStructuredNotice = structuredNoticeDelivery({
   adminEmails: ADMIN_EMAILS,
   broadcastScope: noticeBroadcast,
 });
+// A distinct callable prevents a new client from inadvertently invoking a
+// legacy handler that sends before returning an incompatible acknowledgement.
+exports.adminSendNoticeV2 = onCall({ region: REGION, timeoutSeconds: 120 }, async request => {
+  await requireAdmin(request);
+  return deliverStructuredNotice(request);
+});
 exports.adminSendNotice = onCall(
   { region: REGION, timeoutSeconds: 120 },
   noticeHandler({ requireAdmin, deliverStructured: deliverStructuredNotice, deliverInstalled }),

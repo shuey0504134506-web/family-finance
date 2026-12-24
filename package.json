@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.5.2",
+    "@capacitor/core": "^8.7.2",
     "@capacitor/filesystem": "^8.1.4",
     "@capacitor/share": "^8.0.3",
     "@e965/xlsx": "^0.20.3",
@@ -33,11 +33,15 @@
   "overrides": {
     "@grpc/grpc-js": "^1.14.0",
     "tar": "8.1.8",
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "minimatch@>=7 <11.0.10": "11.0.22",
+    "workbox-build": {
+      "glob": "15.0.10"
+    }
   },
   "devDependencies": {
-    "@capacitor/android": "^8.5.2",
-    "@capacitor/cli": "^8.5.2",
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/cli": "^8.7.2",
     "@eslint/js": "^9.15.0",
     "@firebase/rules-unit-testing": "^4.0.1",
     "@types/node": "^22.20.5",

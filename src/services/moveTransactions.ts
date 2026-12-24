@@ -27,6 +27,7 @@ export function movedRow(row:Transaction,businessId:string,categoryId:string,now
 const key=(type:string,name:string)=>type+'|'+(name.trim()||'ללא קטגוריה');
 export async function moveSelected(uid:string,local:boolean,target:Business,rows:Transaction[],progress:(n:number)=>void){
   if(!rows.length||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error();
+  if (rows.some(row => row.paymentMethod === 'check')) throw Error('cheque-transfer');
   requireCurrentAccount(uid);
   const {sdk,db}=await moveStore(local);
   requireCurrentAccount(uid);
@@ -59,6 +60,7 @@ export async function moveSelected(uid:string,local:boolean,target:Business,rows
       const checks=await Promise.all(group.map(async row=>{
         const source=ref('householdTransactions',row.id),dest=ref('businessTransactions',row.id);
         const [before,after]=await Promise.all([tx.get(source),tx.get(dest)]);
+        if ((await tx.get(ref('settings','cheque_'+row.id))).exists()) throw Error('cheque-transfer');
         const current=before.data();
         if(!current||after.exists()||Object.keys(current).length!==Object.keys(row).length||
           Object.entries(row).some(([field,v])=>current[field]!==v))throw Error('changed');
