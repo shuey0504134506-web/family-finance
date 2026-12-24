@@ -1,7 +1,7 @@
 import { doc, runTransaction, type Unsubscribe } from 'firebase/firestore';
 import { onSnapshot } from '../firebase/cacheFirst';
 import { db } from '../firebase/config';
-import { MAX_CUSTOM_METHODS, MAX_PAYMENT_LABEL, type CustomMethods } from '../domain/payment';
+import { MAX_CUSTOM_METHODS, MAX_PAYMENT_LABEL, validateCustomMethod, type CustomMethods } from '../domain/payment';
 
 /** אמצעי תשלום שהמשתמש הוסיף, לכל סוג (הכנסה / הוצאה). מסמך אחד, משותף לכל המכשירים. */
 export type { CustomMethods } from '../domain/payment';
@@ -30,12 +30,25 @@ export function subscribeCustomMethods(
   );
 }
 
-export function saveCustomMethods(uid: string, type: keyof CustomMethods, methods: CustomMethods): Promise<void> {
+export type CustomMethodChange = { kind: 'add' | 'remove'; label: string };
+
+export function saveCustomMethods(uid: string, type: keyof CustomMethods, change: CustomMethodChange): Promise<void> {
   const ref = doc(db, 'users', uid, 'settings', 'paymentMethods');
   return runTransaction(db, async tx => {
     const current = await tx.get(ref);
-    const patch = { [type]: methods[type], updatedAt: Date.now() };
-    if (current.exists()) tx.set(ref, { ...current.data(), ...patch });
-    else tx.set(ref, { ...NO_CUSTOM_METHODS, ...patch });
+    const methods = clean(current.data()?.[type]);
+    let next: string[];
+    if (change.kind === 'add') {
+      const label = change.label.trim();
+      if (methods.includes(label)) return;
+      const error = validateCustomMethod(label, methods, type);
+      if (error) throw Error(error);
+      next = [...methods, label];
+    } else {
+      next = methods.filter(label => label !== change.label);
+      if (next.length === methods.length) return;
+    }
+    const patch = { [type]: next, updatedAt: Date.now() };
+    tx.set(ref, { ...(current.exists() ? current.data() : NO_CUSTOM_METHODS), ...patch });
   });
 }

@@ -48,7 +48,7 @@ test('two accounts, two businesses, revocation, reassignment and retry',
   await assert.rejects(selfRemoval({auth:{uid:a},data:{uid:b}}, {}, db, []),{code:'unauthenticated'});
   for(const path of ['phoneLinks/one','phoneLinks/two','phoneCodes/invite','phoneCalls/call','messages/m','aiUsage/alice/months/jan'])
     await put(path,{uid:a});
-  await put('aiUsage/_global',{total:42});
+  await put('aiUsage/_global',{total:42,last:{uid:a,model:'synthetic'}});
   let deleted=false;
   const auth={updateUser:async()=>assert.equal((await read('approvals/alice')).status,'blocked'),
     revokeRefreshTokens:async()=>{},deleteUser:async uid=>{assert.equal(uid,a);deleted=true;}};
@@ -69,5 +69,6 @@ test('two accounts, two businesses, revocation, reassignment and retry',
     'phoneCalls/call','messages/m','aiUsage/alice/months/jan'])assert.equal(await read(path),undefined,path);
   for(const path of ['phoneLinks/two','phoneCodes/invite'])assert.equal((await read(path)).uid,b);
   assert.equal((await read('aiUsage/_global')).total,42);
+  assert.equal((await read('aiUsage/_global')).last,undefined);
   assert.equal(await status(b,'users/bob/backupSecrets/key'),200);
 });

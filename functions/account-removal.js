@@ -1,6 +1,7 @@
 'use strict';
 const {createHmac, randomUUID} = require('node:crypto');
 const {HttpsError} = require('firebase-functions/v2/https');
+const {FieldValue} = require('firebase-admin/firestore');
 
 async function removeAccount(db, auth, uid) {
   if (!uid || uid.includes('/') || uid === '_global') throw new HttpsError('invalid-argument','Invalid account');
@@ -83,6 +84,13 @@ async function cleanup(db, auth, uid) {
   for (const name of ['users','usage','adminNotes','aiAccess','aiVault','aiUsage']) {
     await db.recursiveDelete(db.collection(name).doc(uid));
   }
+  // A global diagnostic may contain the deleted UID. Preserve aggregate costs
+  // and any newer diagnostic for another account.
+  const globalUsage = db.doc('aiUsage/_global');
+  await db.runTransaction(async tx => {
+    const row = await tx.get(globalUsage);
+    if (row.get('last')?.uid === uid) tx.update(globalUsage, {last: FieldValue.delete()});
+  });
   try { await auth.deleteUser(uid); }
   catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
 }

@@ -3,6 +3,7 @@ const {randomBytes,createCipheriv,createDecipheriv}=require('node:crypto');
 const {HttpsError}=require('firebase-functions/v2/https');
 const {FREE_MODELS}=require('./routing');
 const {resolveCloudflareAccount}=require('./cloudflare-account');
+const {checkApproval}=require('../access');
 
 function encryptionKey(){
   const key=Buffer.from(process.env.AI_VAULT_KEY || '', 'base64');
@@ -39,6 +40,7 @@ async function savePersonal(db,uid,input){
   const ref=db.collection('aiVault').doc(uid);
   const access=db.collection('aiAccess').doc(uid);
   return db.runTransaction(async tx=>{
+    await checkApproval(uid,db,tx);
     const record=(await tx.get(ref)).data();
     if((record?.revision??0)!==input.revision)throw new HttpsError('failed-precondition','המפתחות השתנו. יש לפתוח מחדש את ההגדרות.');
     const providers=record?open(uid,record):{};

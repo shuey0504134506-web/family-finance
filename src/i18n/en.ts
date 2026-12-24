@@ -1,5 +1,6 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "שיתוף הערות לפיתוח": "Share development notes",
   "המסך לא נטען. בדקו את החיבור ונסו שוב.": "Screen could not load. Check your connection and try again.",
   "הקבצים הועברו לשיתוף.": "Files shared.",
   "הטקסט והצילומים הועתקו. בדקו שכל הקבצים צורפו בהדבקה.": "Text and screenshots copied. Check that all files are attached when pasting.",

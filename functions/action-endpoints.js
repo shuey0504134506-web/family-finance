@@ -1,8 +1,8 @@
 'use strict';
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { requireActiveAccount, requirePhoneAccount, REGION, dayKey } = require('./access');
-const { secrets, providerMeter, usageTokens, takeAiQuota, cleanText } = require('./ai-runtime');
+const { getFirestore } = require('firebase-admin/firestore');
+const { requireActiveAccount, requirePhoneAccount, REGION } = require('./access');
+const { secrets, providerMeter, usageTokens, takeAiQuota, recordAccountTokens, cleanText } = require('./ai-runtime');
 const { personalConfig } = require('./ai/personal');
 
 exports.aiDraftActions = onCall(
@@ -84,20 +84,7 @@ async function draftActions(request, phoneSegments, authorize = requireActiveAcc
       const { result } = attempt;
       const tokens = usageTokens(result.usage ?? {});
       await attempt.report(result.status === 200 && result.drafts.length > 0, tokens, result.status);
-      if (tokens > 0) {
-        const ym = dayKey(Date.now()).slice(0, 7);
-        const add = FieldValue.increment(tokens);
-        await Promise.all([
-          getFirestore()
-            .collection('aiUsage')
-            .doc(uid)
-            .set({ tokens: { [ym]: add } }, { merge: true }),
-          getFirestore()
-            .collection('aiUsage')
-            .doc('_global')
-            .set({ tokens: { [ym]: add } }, { merge: true }),
-        ]).catch(() => undefined);
-      }
+      if (tokens > 0) await recordAccountTokens(getFirestore(), uid, tokens).catch(() => undefined);
       if (result.status !== 200) {
         if (result.status !== 422) recordProviderFailure(candidate, result.status);
         continue;

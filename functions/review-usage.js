@@ -1,18 +1,18 @@
 'use strict';
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { dayKey } = require('./access');
+const { getFirestore } = require('firebase-admin/firestore');
+const { checkApproval } = require('./access');
+const { recordAccountTokens } = require('./ai-runtime');
 /** שגיאת המודל האחרונה, לאבחון במסך הניהול (בלי תוכן הנתונים). */
-async function saveAiLast(last) {
-  const ref = getFirestore().collection('aiUsage').doc('_global');
+async function saveAiLast(last, db = getFirestore()) {
+  const ref = db.collection('aiUsage').doc('_global');
   try {
-    // update מחליף את כל השדה (set עם merge היה משאיר שדות ישנים, למשל שגיאה קודמת)
-    await ref.update({ last });
+    await db.runTransaction(async tx => {
+      await checkApproval(last.uid, db, tx);
+      // Replace the entire diagnostic field, including any older UID and error.
+      tx.set(ref, { last }, { mergeFields: ['last'] });
+    });
   } catch {
-    try {
-      await ref.set({ last }, { merge: true });
-    } catch {
-      // האבחון הוא עזר בלבד
-    }
+    // Diagnostics are auxiliary; never resurrect a deleted user's UID.
   }
 }
 
@@ -41,21 +41,8 @@ async function recordReviewUsage({ db, uid, usedModel, finishReason, lastUsage, 
       ms: Date.now() - startedMs,
     };
     console.log('aiAsk', JSON.stringify(metrics));
-    await saveAiLast({ ...metrics, uid });
-    if (tokens > 0) {
-      const ym = dayKey(Date.now()).slice(0, 7);
-      const add = FieldValue.increment(tokens);
-      await Promise.all([
-        db
-          .collection('aiUsage')
-          .doc(uid)
-          .set({ tokens: { [ym]: add } }, { merge: true }),
-        db
-          .collection('aiUsage')
-          .doc('_global')
-          .set({ tokens: { [ym]: add } }, { merge: true }),
-      ]);
-    }
+    await saveAiLast({ ...metrics, uid }, db);
+    await recordAccountTokens(db, uid, tokens);
   } catch {
     // המונה הוא עזר בלבד
   }

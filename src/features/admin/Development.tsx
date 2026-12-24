@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useState } from 'react';
 import { fileToBackground } from '../../services/homeBackground';
 import { suppressLock } from '../../services/lockSuppress';
+import { shareDevelopmentNotes } from '../../native/shareDevelopmentNotes';
 import {useRows,useHold,useWorkspaceAction} from './workspace';
 import {workspace,type Row} from '../../services/adminWorkspace';
 
@@ -75,14 +76,7 @@ export function Development() {
     const images = notes.flatMap((n) => (n.image ? [n.image] : []));
     try {
       if (share) {
-        const files = images.map((image, index) => {
-          if (!image.startsWith('data:image/jpeg;base64,')) throw Error();
-          const bytes = Uint8Array.from(atob(image.split(',')[1]), char => char.charCodeAt(0));
-          return new File([bytes], 'screen-' + (index + 1) + '.jpg', { type: 'image/jpeg' });
-        });
-        if (!navigator.canShare?.({ files })) throw Error();
-        suppressLock();
-        await navigator.share({ text: plain, files });
+        await shareDevelopmentNotes(plain, images);
         tell('הקבצים הועברו לשיתוף.');
         return;
       }
@@ -142,7 +136,7 @@ export function Development() {
         <button className="btn btn-outline" onClick={() => void copy(notes, true)}>
           העתקה עם הנחיות
         </button>
-        {typeof navigator.share === 'function' && notes.some(n => n.image) && (
+        {(Capacitor.isNativePlatform() || typeof navigator.share === 'function') && notes.some(n => n.image) && (
           <button className="btn btn-outline" onClick={() => void copy(notes, true, true)}>שיתוף עם צילומים כקבצים</button>
         )}
         <button

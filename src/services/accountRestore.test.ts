@@ -8,6 +8,8 @@ const fixture = vi.hoisted(() => ({
   transactionReadCounts: [] as number[],
   settingsWrites: vi.fn(),
   networkError: null as Error | null,
+  exportPasses: [] as Map<string, unknown>[],
+  exportPass: 0,
 }));
 
 vi.mock('../firebase/cacheFirst', () => ({ onSnapshot: vi.fn() }));
@@ -19,9 +21,13 @@ vi.mock('firebase/auth', () => ({}));
 vi.mock('firebase/firestore', () => ({
   doc: (_db: unknown, ...parts: string[]) => parts.join('/'),
   collection: (_db: unknown, ...parts: string[]) => parts.join('/'),
-  getDocs: async (p: string) => ({docs: [...fixture.stored.entries()]
-    .filter(([ref]) => ref.startsWith(p + '/') && !ref.slice(p.length + 1).includes('/'))
-    .map(([ref, data]) => ({id: ref.slice(p.length + 1), data: () => data}))}),
+  getDocs: async (p: string) => {
+    if (p.endsWith('/businessTransactions') && fixture.exportPasses.length) fixture.exportPass++;
+    const rows = fixture.exportPasses[fixture.exportPass - 1] ?? fixture.stored;
+    return {docs: [...rows.entries()]
+      .filter(([ref]) => ref.startsWith(p + '/') && !ref.slice(p.length + 1).includes('/'))
+      .map(([ref, data]) => ({id: ref.slice(p.length + 1), data: () => data}))};
+  },
   getDocFromServer: async () => ({data: () => undefined}),
   setDoc: fixture.settingsWrites,
   runTransaction: async (
@@ -64,6 +70,8 @@ beforeEach(() => {
   fixture.transactionReadCounts.length = 0;
   fixture.settingsWrites.mockReset();
   fixture.networkError = null;
+  fixture.exportPasses.length = 0;
+  fixture.exportPass = 0;
 });
 
 it('restores only missing documents, preserves receipts, and adds nothing on retry', async () => {
@@ -170,4 +178,26 @@ it('restores the undo log on a clean device without duplicating it', async () =>
   expect(await applyRestore(uid, parsed.plan, false)).toBe(1);
   expect(fixture.stored.get(path)).toEqual(merge);
   expect(await applyRestore(uid, parsed.plan, false)).toBe(0);
+});
+
+it('rejects a mixed export pass and retries until a move is observed consistently', async () => {
+  const business = `users/${uid}/businessTransactions`;
+  const moved = { amountAgorot: 10000, type: 'expense', businessId: 'synthetic-business' };
+  const before = { amountAgorot: 10000, type: 'expense' };
+  const mixed = new Map<string, unknown>([[`${household}/moved`, before], [`${business}/moved`, moved]]);
+  const consistent = new Map<string, unknown>([[`${business}/moved`, moved]]);
+  fixture.exportPasses.push(mixed, consistent, consistent);
+  const result = await exportAllData(uid, {requireComplete:true});
+  expect(fixture.exportPass).toBe(3);
+  expect(result.backup.data.householdTransactions).toEqual([]);
+  expect(result.backup.data.businessTransactions).toEqual([{id:'moved', ...moved}]);
+  expect(result.transactions).toHaveLength(1);
+});
+
+it('fails rather than export success if successive complete passes never stabilize', async () => {
+  for (const amountAgorot of [10000, 11000, 12000]) {
+    fixture.exportPasses.push(new Map<string, unknown>([[`users/${uid}/householdTransactions/moved`, {amountAgorot}]]));
+  }
+  await expect(exportAllData(uid, {requireComplete:true})).rejects.toMatchObject({code:'app/backup-incomplete'});
+  expect(fixture.exportPass).toBe(3);
 });

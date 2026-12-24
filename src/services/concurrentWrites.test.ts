@@ -41,8 +41,8 @@ it('applies stale device payment deltas exactly once and rejects an overpayment'
 });
 
 it('preserves the other payment list when a stale client adds a method', async () => {
-  await saveCustomMethods('u', 'income', { income:['A'], expense:[] });
-  await saveCustomMethods('u', 'expense', { income:[], expense:['B'] });
+  await saveCustomMethods('u', 'income', { kind:'add', label:'A' });
+  await saveCustomMethods('u', 'expense', { kind:'add', label:'B' });
   expect(state.get('users/u/settings/paymentMethods')).toMatchObject({income:['A'],expense:['B']});
 });
 
@@ -58,4 +58,16 @@ it('claims a suggestion once and advances the live cycle only once', async () =>
   expect(await runDueOrders('u', [order], '2026-11-30', 5)).toBe(0);
   await expect(saveStandingOrder('u', {...order,dayOfMonth:20,nextDue:'2026-11-20'}, order)).rejects.toThrow();
   expect(state.get('users/u/standingOrders/a')).toMatchObject({nextDue:'2026-12-05'});
+});
+
+it('merges same-list custom method operations against current data and is retry-safe', async () => {
+  const add = (label: string) => saveCustomMethods('u', 'income', {kind:'add',label});
+  const remove = (label: string) => saveCustomMethods('u', 'income', {kind:'remove',label});
+  await add('A'); await add('B'); await add('A');
+  await saveCustomMethods('u', 'expense', {kind:'add',label:'E'});
+  expect(state.get('users/u/settings/paymentMethods')).toMatchObject({income:['A','B'],expense:['E']});
+  await remove('A'); await add('C'); await remove('A');
+  expect(state.get('users/u/settings/paymentMethods')).toMatchObject({income:['B','C'],expense:['E']});
+  await expect(add('b')).rejects.toThrow();
+  expect(state.get('users/u/settings/paymentMethods')).toMatchObject({income:['B','C'],expense:['E']});
 });
