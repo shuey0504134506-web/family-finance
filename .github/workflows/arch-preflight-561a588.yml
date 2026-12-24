@@ -1,0 +1,44 @@
+name: Verify architecture production candidates
+on:
+  push:
+    branches: [checks/arch-preflight-561a588]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 561a58881469fec20aa4a5a956193dd9e7aeaccd
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scan server before installation
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan --version
+          clamscan -r --infected --fail-if-cvd-older-than=3 functions
+          npm ci --prefix functions --ignore-scripts
+          node --test functions/*.test.cjs functions/ai/*.test.cjs functions/ai/*.test.mjs pilot/*.test.cjs
+          npm ci
+      - name: Scan production web builds
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_PRIVACY_CONTACT_EMAIL: ${{ secrets.VITE_PRIVACY_CONTACT_EMAIL }}
+        run: |
+          set -euo pipefail
+          for path in / /family-finance/; do
+            VITE_BASE_PATH="$path" npx vite build
+            clamscan -r --infected --fail-if-cvd-older-than=3 dist
+          done
