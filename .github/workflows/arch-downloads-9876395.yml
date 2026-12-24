@@ -1,0 +1,23 @@
+name: Verify public architecture downloads
+on:
+  push:
+    branches: [checks/arch-downloads-9876395]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Compare public downloads to scanned hashes
+        run: |
+          set -euo pipefail
+          verify_download(){
+            for i in {1..15}; do
+              if curl --max-time 120 -fsSL "$2" -o "${2##*/}"; then break; fi
+              sleep 10
+            done
+            echo "$1  ${2##*/}" | sha256sum -c -
+          }
+          verify_download 2e022ffe1a617796c01d39837c31fadaaeaab788b7eff7494f7ef580b739863e https://github.com/shuey0504134506-web/family-finance/releases/download/desktop-v2.0.20/finance-desktop-portable-2.0.20-x64.exe
+          verify_download 96f58689680dfe804bd1bd59b7ed54d028156e395df158f5d8af812a47aea66d https://github.com/shuey0504134506-web/family-finance/releases/download/desktop-v2.0.20/finance-desktop-2.0.20-x64.exe
+          verify_download 0a59f85517f9220db7a11e1301c278ffa306b01de706046a7bd82442bcad53b8 https://github.com/shuey0504134506-web/family-finance/releases/download/android-v2.0.21/family-finance-2.0.21.apk
