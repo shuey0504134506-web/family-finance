@@ -50,3 +50,35 @@ it('keeps plain messages on the existing group endpoint', async () => {
   expect(api.sendNoticeToGroup).toHaveBeenCalledWith(['a', 'b'], 'Title', 'Hi', null);
   expect(api.sendStructuredNotice).not.toHaveBeenCalled();
 });
+
+it('reprepares and reconfirms an audience only after a definite scope-change rejection', async () => {
+  const send = createNoticeDelivery('owner');
+  const confirm = vi.fn().mockReturnValue(true);
+  vi.stubGlobal('window', { confirm });
+  api.makeStructuredNoticeId.mockReturnValueOnce('first').mockReturnValueOnce('second');
+  api.prepareStructuredBroadcast
+    .mockResolvedValueOnce({ requested: 3, eligible: 2, audienceKey: 'old' })
+    .mockResolvedValueOnce({ requested: 4, eligible: 3, audienceKey: 'new' });
+  const changed = Object.assign(Error('scope changed'), {
+    code: 'functions/failed-precondition', details: { reason: 'broadcast-scope-changed' },
+  });
+  api.sendStructuredNotice.mockRejectedValueOnce(changed).mockResolvedValueOnce({ sent: 3 });
+  await expect(send(draft, 'all')).rejects.toBe(changed);
+  expect(await send(draft, 'all')).toBe(3);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(api.sendStructuredNotice.mock.calls.map(([arg]) => [arg.operationId, arg.audienceKey])).toEqual([
+    ['first', 'old'], ['second', 'new'],
+  ]);
+});
+it('does not reconfirm or create another operation after an ambiguous broadcast response', async () => {
+  const send = createNoticeDelivery('owner');
+  const confirm = vi.fn().mockReturnValue(true);
+  vi.stubGlobal('window', { confirm });
+  api.makeStructuredNoticeId.mockReturnValue('first');
+  api.prepareStructuredBroadcast.mockResolvedValue({ requested: 3, eligible: 2, audienceKey: 'key' });
+  api.sendStructuredNotice.mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce({ sent: 2 });
+  await expect(send(draft, 'all')).rejects.toThrow('offline');
+  expect(await send(draft, 'all')).toBe(2);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(api.sendStructuredNotice.mock.calls[0][0]).toEqual(api.sendStructuredNotice.mock.calls[1][0]);
+});

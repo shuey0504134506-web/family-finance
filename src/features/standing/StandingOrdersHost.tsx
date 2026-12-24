@@ -1,4 +1,4 @@
-import {ChequeHost} from "../home/FutureScreen";
+import {ChequeHost} from "../home/ChequeHost";
 import {ScheduleHost} from "../debts/ScheduleHost";
 import { useEffect, useRef } from 'react';
 import { todayIso } from '../../domain/dates';

@@ -8,8 +8,6 @@ import { todayIso } from '../../domain/dates';
 import { useTransactionsUpTo } from '../../hooks/useTransactionsUpTo';
 import { FutureTransactionsCard } from './FutureTransactionsCard';
 import { ChequeScreen } from './ChequeScreen';
-export { ChequeHost } from './ChequeHost';
-export { ChequeSettings } from './ChequeSettings';
 
 export function FutureScreen() {
   const [params] = useSearchParams();

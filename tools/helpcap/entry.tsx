@@ -47,7 +47,7 @@ async function seed() {
   });
   // Fixture-only access: the fake callable still rejects every network request.
   if (new URLSearchParams(location.search).has('deferred-test')) {
-    await setDoc(doc(db, 'aiAccess', uid), { personal: true, actionsEnabled: true });
+    await setDoc(doc(db, 'aiAccess', uid), { personal: true, enabled: true, actionsEnabled: true });
   }
   const jobs: Array<Promise<void>> = [];
   const firstRun = doc(db, 'users', uid, 'settings', 'firstRun');

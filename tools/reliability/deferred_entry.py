@@ -21,10 +21,17 @@ def exercise(browser, origin, width):
         page.on("request", lambda req: requests.append(req.url))
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(origin + ENTRY + "?deferred-test#/household")
+        review = page.locator("button.ai-card").filter(has_text="סקירת AI")
+        action = page.locator("button.ai-card").filter(has_text="יצירת פעולות באמצעות AI")
+        expect(review).to_be_visible()
+        expect(action).to_be_enabled()
+        # Verify the transaction form chunk is not loaded by the initial Home.
+        assert not any("/assets/TransactionFormScreen-" in url for url in requests), requests
         page.get_by_role("button", name="הוספת הוצאה", exact=True).click()
         amount = page.locator("input[inputmode=decimal]")
         name = page.locator("form input").nth(1)
         amount.fill("12.34")
+        assert any("/assets/TransactionFormScreen-" in url for url in requests), requests
         name.fill("PARITY-DRAFT")
         assert not any("/assets/ActionComposer-" in url for url in requests), requests
         page.get_by_role("button", name="יצירת פעולות באמצעות AI", exact=True).click()

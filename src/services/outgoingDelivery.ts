@@ -29,8 +29,20 @@ export function createNoticeDelivery(adminUid: string) {
         pending = { key, attempt: to.length === 1 ? { ...base, uid: to[0] } : { ...base, uids: to } };
       }
     }
-    const result = await sendStructuredNotice(pending.attempt);
-    pending = undefined;
-    return result.sent;
+    const delivery = pending;
+    try {
+      const result = await sendStructuredNotice(delivery.attempt);
+      if (pending === delivery) pending = undefined;
+      return result.sent;
+    } catch (error) {
+      // Only a definite, server-reported audience change permits a new
+      // confirmation. Keep the original operation on ambiguous failures.
+      const failure = error as { code?: string; details?: { reason?: string } };
+      if (pending === delivery && delivery.attempt.broadcast && failure.code === 'functions/failed-precondition' &&
+          failure.details?.reason === 'broadcast-scope-changed') {
+        pending = undefined;
+      }
+      throw error;
+    }
   };
 }

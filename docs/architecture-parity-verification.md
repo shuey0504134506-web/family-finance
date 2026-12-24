@@ -159,3 +159,37 @@ emulator 1.22.0. Two synthetic accounts store receipts with the same entry ID;
 replacing and removing one account's receipt leaves the other's unchanged.
 The rules blob was unchanged and matched main `d5d4a2d57596c5845b2f1c883c567e510c58a943`.
 No rules were changed or deployed; this does not replace native restore tests.
+
+## 2026-12-24: deferred transaction routes and shared AI entry presentation
+
+Compared with main `0bbfbfe44a2a12c79846759703ff6e136cfe6331`, using
+experiment parent `159f7f3f3ca71784ade7a671333f4dfab84244a7`.
+The transaction list, add/edit form and future screen now load on demand
+with a local Suspense fallback. The two Home AI cards share their markup
+without combining their permissions, activity state or navigation.
+A definite server rejection for a changed broadcast audience clears the
+pending attempt so the administrator must confirm the fresh audience;
+an ambiguous response preserves the original operation ID.
+
+- TypeScript, ESLint and web production build passed; 815 web tests passed.
+- Windows TypeScript, 77 tests and Electron/renderer build passed; the
+  phone-target desktop renderer built. No installed package was tested.
+- Server suite: 225 passed, two skipped, zero failed. All 26 common Firebase
+  endpoint names, triggers and runtime options match main; the trial also
+  exposes the broadcast preflight callable.
+- Chromium synthetic comparison at 240/390/1200 px: add, edit, cancel,
+  receipt retention/removal, standing-order creation and custom payment
+  selection all match main. At each width the two AI cards are visible,
+  the form chunk and action composer are requested only when opened,
+  and closing the composer preserves the manual draft.
+- Vite-reported gzip size of the production entry JavaScript: main
+  443.45 kB; experiment parent 429.78 kB; this candidate 415.26 kB
+  (6.36% below main; 3.38% below parent). This is a chunk-size measurement,
+  not network, cold-start or installed-device timing. PWA precaching and
+  remaining large chunks still affect the total download.
+
+Structured broadcast currently rejects audiences beyond the 500-account
+bound; do not silently replace that safety limit with unconfirmed or
+partially delivered batches. Installed Android and Windows upgrade,
+encrypted-backup restore and live phone/provider acceptance remain
+unverified. No production deployment or merge is part of this pass.

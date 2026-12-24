@@ -1,5 +1,5 @@
 import {useSearchParams} from 'react-router-dom';
-import {ChequeSettings} from '../home/FutureScreen';
+import {ChequeSettings} from '../home/ChequeSettings';
 import {DataSection} from './DataSection';
 import {FormulasSection} from './FormulasSection';
 
