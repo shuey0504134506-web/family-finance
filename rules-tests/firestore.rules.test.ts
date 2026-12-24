@@ -848,3 +848,15 @@ it('propagates new images and explicit removal between independent clients of th
     expect((await getDoc(doc(first,path))).get('value')).toBeNull();
   }
 });
+
+it('denies ledger access and new support messages even if an inconsistent approval retains deletionPending', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(),'approvals/alice'),{status:'approved',deletionPending:true});
+    await setDoc(doc(ctx.firestore(),'users/alice/householdTransactions/tx1'),transaction());
+  });
+  await assertFails(getDoc(doc(alice(),'users/alice/householdTransactions/tx1')));
+  await assertFails(setDoc(doc(alice(),'users/alice/householdTransactions/tx2'),transaction({},'tx2')));
+  await assertFails(setDoc(doc(alice(),'messages/closed'),{uid:'alice',text:'synthetic',createdAt:Date.now()}));
+  await assertFails(setDoc(doc(alice(),'users/alice'),userProfile));
+  await assertSucceeds(setDoc(doc(bob(),'users/bob/householdTransactions/tx1'),transaction()));
+});

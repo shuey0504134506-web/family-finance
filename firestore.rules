@@ -40,9 +40,14 @@ service cloud.firestore {
              && get(/databases/$(database)/documents/config/approval).data.required == true;
     }
 
+    function accountNotDeleting(uid) {
+      return get(approvalPath(uid)).data.get('deletionPending', false) != true;
+    }
+
     function isReader(uid) {
       // בלי רשומה, get מחזיר ריק והבדיקה נכשלת: סגור כברירת מחדל
       return isOwner(uid)
+             && accountNotDeleting(uid)
              && (get(approvalPath(uid)).data.status == 'approved'
                  || (get(approvalPath(uid)).data.status == 'pending' && !approvalRequired()))
              && !paymentDue(get(approvalPath(uid)).data);
@@ -60,6 +65,7 @@ service cloud.firestore {
 
     function profileAccess(uid) {
       return isOwner(uid)
+             && accountNotDeleting(uid)
              && get(approvalPath(uid)).data.status in ['approved', 'pending']
              && !paymentDue(get(approvalPath(uid)).data);
     }
@@ -93,6 +99,7 @@ service cloud.firestore {
                     && request.resource.data.uid == request.auth.uid
                     && isNonEmptyString(request.resource.data.text, 2000)
                     && request.resource.data.createdAt is int
+                    && accountNotDeleting(request.auth.uid)
                     && get(approvalPath(request.auth.uid)).data.status in ['approved', 'pending'];
       allow read: if (request.auth != null && resource.data.uid == request.auth.uid) || isAdminUser();
       allow update, delete: if false;
