@@ -1,0 +1,38 @@
+name: Scan private Android trial 2.0.20
+on:
+  push:
+    branches: [checks/android-trial-51668828006]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Prepare ClamAV
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd
+          clamscan --version
+      - name: Verify source, checksum, Android identity and scan trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=51668828006
+          until [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)" == completed ]]; do sleep 10; done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e '.head_sha=="561a58881469fec20aa4a5a956193dd9e7aeaccd" and .head_branch=="experiment/architecture-parity" and .conclusion=="success"'
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n family-finance-apk
+          apk=family-finance-2.0.20.apk
+          sha256sum -c SHA256SUMS
+          sha256sum "$apk"
+          sdk="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$sdk/apksigner" verify --print-certs "$apk"
+          "$sdk/aapt" dump badging "$apk" | grep "^package: name='com.familyfinance.app' versionCode='120' versionName='2.0.20'"
+          "$sdk/aapt" dump permissions "$apk"
+          clamscan --max-scantime=900000 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes "$apk"
+          date -u
