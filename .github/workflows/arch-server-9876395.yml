@@ -1,0 +1,52 @@
+name: Deploy verified architecture server
+on:
+  push:
+    branches: [checks/arch-server-9876395]
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9876395e99c183dfc9c28159c9e2f77a2d023310
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check production source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = 9876395e99c183dfc9c28159c9e2f77a2d023310
+          test "$(git rev-parse HEAD:)" = 328acdfc010fb66329a0e7bff20cbafe929bd79e
+          npm ci --prefix functions --omit=dev --ignore-scripts
+          node -e "if(!require('./functions/ai/vault-mode')) process.exit(1)"
+          git diff --exit-code
+      - name: Deploy only the listed endpoints without deleting any others
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf '%s' "$KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset KEY
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$GOOGLE_APPLICATION_CREDENTIALS"
+          test "$(gcloud secrets versions describe latest --secret=AI_VAULT_KEY --project="$PROJECT_ID" --format='value(state)')" = ENABLED
+          names="adminAiUsage adminOverview adminPendingCount adminSetStatus adminApproveExisting adminSetPayment deleteOwnAccount adminDeleteAccount downloadNoticeFile voteNotice adminNoticePolls adminPrepareNoticeBroadcast adminSendNotice adminWorkspace adminListMessages adminReplyMessage adminDeleteMessage adminSetNote adminListLog saveAiKeys aiQuota cleanupAiKeys aiDraftActions aiTranscribeAction phoneExpense phoneTicket aiAsk"
+          targets=$(printf 'functions:%s,' $names)
+          if ! npx --yes firebase-tools@14 deploy --only "${targets%,}" --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/report"; then
+            grep -Fq "Functions successfully deployed but could not set up cleanup policy" "$RUNNER_TEMP/report" || exit 1
+          fi
+          gcloud functions list --project="$PROJECT_ID" --format=json > "$RUNNER_TEMP/list"
+          for fn in $names; do
+            jq -e --arg n "$fn" '.[]|select((.name|endswith("/europe-west1/functions/"+$n)) and .state=="ACTIVE")|.serviceConfig.revision' "$RUNNER_TEMP/list"
+          done
+          curl -fsS --max-time 50 -d '' "https://europe-west1-$PROJECT_ID.cloudfunctions.net/phoneExpense" | grep -q 'go_to_folder=hangup'
+          echo 'Phone rejected anonymous request'
