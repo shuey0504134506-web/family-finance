@@ -1,0 +1,30 @@
+name: Verify serving web and callable revisions
+on:
+  push:
+    branches: [checks/arch-live-9876395]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check entry bundles and unauthenticated access
+        env:
+          PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          check_web(){
+            curl -fsSL --retry 3 "$1?revision=9876395" -o index.html
+            grep -Fq "assets/$2" index.html
+            curl -fsSL --retry 3 "$1assets/$2" -o bundle.js
+            test "$(wc -c < bundle.js)" -gt 1400000
+            echo "$2 live"
+          }
+          check_web "https://$PROJECT_ID.web.app/" index-CA0yjg4Y.js
+          check_web "https://shuey0504134506-web.github.io/family-finance/" index-DKA3EPnN.js
+          for fn in adminPrepareNoticeBroadcast aiAsk; do
+            code=$(curl --max-time 60 -sS -o response -w '%{http_code}' -H 'Content-Type: application/json' -d '{"data":{}}' "https://europe-west1-$PROJECT_ID.cloudfunctions.net/$fn")
+            echo "$fn $code"
+            [[ "$code" == 401 || "$code" == 403 ]]
+            jq -e '.error.status=="UNAUTHENTICATED" or .error.status=="PERMISSION_DENIED"' response
+          done
