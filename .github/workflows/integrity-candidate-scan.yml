@@ -59,10 +59,6 @@ jobs:
           clamscan --version
           find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -print0 | xargs -0 -n1 -P3 clamscan --bytecode-timeout=180000 --max-scantime=1500000 --fail-if-cvd-older-than=3 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes 2>&1 | tee scan-results.txt
           if grep -Ei 'warning|timed out|failed to run|exceeded time|error:' scan-results.txt; then exit 1; fi
-          test "$(grep -Ec '^Infected files: 0
-          date -u
- scan-results.txt)" -eq 3
-          test "$(grep -Ec '^Scanned files: 1
-          date -u
- scan-results.txt)" -eq 3
+          test "$(grep -Ec '^Infected files: 0$' scan-results.txt)" -eq 3
+          test "$(grep -Ec '^Scanned files: 1$' scan-results.txt)" -eq 3
           date -u
