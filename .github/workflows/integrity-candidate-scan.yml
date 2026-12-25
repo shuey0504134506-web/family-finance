@@ -1,0 +1,60 @@
+name: Verify integrity candidate installers
+on:
+  push:
+    branches: [checks/integrity-scan-ba0e54f]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_REPO: ${{ github.repository }}
+      REVISION: ba0e54f336c0a5658fbe3f0e3d1d9b1a52f332b6
+      ANDROID_RUN: '51692206251'
+      WINDOWS_RUN: '51692531254'
+    steps:
+      - name: Download only successful exact-revision candidate builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in "$ANDROID_RUN" "$WINDOWS_RUN"; do
+            for attempt in {1..90}; do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)
+              if [[ "$state" == completed ]]; then break; fi
+              sleep 10
+            done
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            jq -e --arg sha "$REVISION" '.head_sha == $sha and .head_branch == "fix/main-integrity-20261225" and .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success"' <<< "$meta"
+          done
+          gh run download "$ANDROID_RUN" --name family-finance-apk --dir candidate/android
+          gh run download "$WINDOWS_RUN" --name finance-desktop-windows --dir candidate/windows
+          test "$(find candidate/android -type f -name '*.apk' | wc -l)" = 1
+          test "$(find candidate/windows -type f -name '*.exe' | wc -l)" = 2
+          (cd candidate/android && sha256sum -c SHA256SUMS)
+      - name: Verify Android identity, signing certificate, version and permissions
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          current=$(find candidate/android -type f -name '*.apk')
+          "$tools/apksigner" verify --verbose --print-certs "$current" | tee "$RUNNER_TEMP/verified-cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: dbbe2528639ca171ce407587391aae3b46b9d3ea150fcbfbf29570d37fafddc4' "$RUNNER_TEMP/verified-cert.txt"
+          "$tools/aapt" dump badging "$current" > "$RUNNER_TEMP/candidate.package"
+          grep "^package: name='com.familyfinance.app'" "$RUNNER_TEMP/candidate.package"
+          next=$(awk -F"'" '/^package:/{print $4}' "$RUNNER_TEMP/candidate.package")
+          test "$next" -gt 121
+          "$tools/aapt" dump permissions "$current"
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -exec sha256sum {} + | tee "$RUNNER_TEMP/verified-artifact-hashes.txt"
+      - name: ClamAV scan of exact APK, setup and portable executables
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/daily.cvd || test -f /var/lib/clamav/daily.cld
+          clamscan --version
+          find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -print0 | xargs -0 -n1 -P3 clamscan --bytecode-timeout=180000 --max-scantime=1500000 --fail-if-cvd-older-than=3 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes 2>&1 | tee scan-results.txt
+          ! grep -Ei 'warning|timed out|failed to run|exceeded time|error:' scan-results.txt
+          date -u
