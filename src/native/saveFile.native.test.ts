@@ -45,7 +45,7 @@ describe('native share parity for text and images', () => {
   it('shares image bytes without text encoding or a Download operation', async () => {
     expect(await saveImage('synthetic-receipt', png)).toBe('shared');
     expect(save).not.toHaveBeenCalled();
-    expect(write).toHaveBeenCalledExactlyOnceWith({ path: 'synthetic-receipt.png', data: 'aGVsbG8=', directory: 'CACHE' });
+    expect(write).toHaveBeenCalledExactlyOnceWith({ recursive: true, path: 'exports/synthetic-receipt.png', data: 'aGVsbG8=', directory: 'CACHE' });
     expect(share).toHaveBeenCalledExactlyOnceWith({
       title: 'synthetic-receipt.png', url: 'file:///cache/synthetic', dialogTitle: 'שמירת התמונה',
     });
@@ -56,9 +56,9 @@ describe('native share parity for text and images', () => {
     expect(await saveFile('synthetic.json', '{"a":1}', 'application/json')).toBe('saved-documents');
     expect(await saveImage('synthetic-receipt', png)).toBe('saved-documents');
     expect(write.mock.calls).toEqual([
-      [{ path: 'synthetic.json', data: '{"a":1}', directory: 'CACHE', encoding: 'utf8' }],
+      [{ recursive: true, path: 'exports/synthetic.json', data: '{"a":1}', directory: 'CACHE', encoding: 'utf8' }],
       [{ path: 'synthetic.json', data: '{"a":1}', directory: 'DOCUMENTS', encoding: 'utf8', recursive: true }],
-      [{ path: 'synthetic-receipt.png', data: 'aGVsbG8=', directory: 'CACHE' }],
+      [{ recursive: true, path: 'exports/synthetic-receipt.png', data: 'aGVsbG8=', directory: 'CACHE' }],
       [{ path: 'synthetic-receipt.png', data: 'aGVsbG8=', directory: 'DOCUMENTS', recursive: true }],
     ]);
   });

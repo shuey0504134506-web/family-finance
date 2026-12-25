@@ -4,6 +4,7 @@ import {
   getDocs,
   getDocsFromServer,
   setDoc,
+  runTransaction,
   updateDoc,
   writeBatch,
   type Unsubscribe,
@@ -32,14 +33,16 @@ export function subscribeBusinesses(
 }
 
 /** שמירת עסק (שינוי שם, או יצירת מסמך לעסק הראשון הישן). */
-export function saveBusiness(uid: string, business: Business): Promise<void> {
-  return setDoc(doc(db, 'users', uid, 'businesses', business.id), {
-    id: business.id,
-    excludeFromHousehold: business.excludeFromHousehold === true,
-    name: business.name.trim(),
-    sortOrder: business.sortOrder,
-    createdAt: business.createdAt,
-    updatedAt: Date.now(),
+export function saveBusiness(uid: string, business: Business, field: 'name' | 'excludeFromHousehold'): Promise<void> {
+  const ref = doc(db, 'users', uid, 'businesses', business.id);
+  const patch = { [field]: field === 'name' ? business.name.trim() : business.excludeFromHousehold === true,
+    updatedAt: Date.now() };
+  if (business.id !== DEFAULT_BUSINESS_ID) return updateDoc(ref, patch);
+  return runTransaction(db, async tx => {
+    const current = await tx.get(ref);
+    if (current.exists()) tx.set(ref, { ...current.data(), ...patch });
+    else tx.set(ref, { id: business.id, name: business.name.trim(), sortOrder: business.sortOrder,
+      createdAt: business.createdAt, excludeFromHousehold: business.excludeFromHousehold === true, ...patch });
   });
 }
 

@@ -1,4 +1,6 @@
 'use strict';
+const { getAuth } = require('firebase-admin/auth');
+const { verifySession } = require('../current-session');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { randomInt } = require('node:crypto');
 const { linesOf, linkedState, display } = require('./lines');
@@ -11,7 +13,7 @@ const vaultEnabled = require('../ai/vault-mode');
 
 module.exports = function installTicket(opts) {
   return onCall(opts, async (req) => {
-    if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in');
+    await verifySession(req, getAuth);
     const uid = req.auth.uid,
       b = req.data || {};
     const { db, c, hash } = await config();

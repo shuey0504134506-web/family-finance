@@ -1,16 +1,16 @@
 'use strict';
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { requireActiveAccount, REGION, dayKey } = require('./access');
-const { secrets, providerMeter, usageTokens, takeAiQuota, cleanText } = require('./ai-runtime');
+const { getFirestore } = require('firebase-admin/firestore');
+const { requireActiveAccount, requirePhoneAccount, REGION } = require('./access');
+const { secrets, providerMeter, usageTokens, takeAiQuota, recordAccountTokens, cleanText } = require('./ai-runtime');
 const { personalConfig } = require('./ai/personal');
 
 exports.aiDraftActions = onCall(
   { secrets, region: REGION, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5 },
   (request) => draftActions(request),
 );
-async function draftActions(request, phoneSegments) {
-  const uid = await requireActiveAccount(request);
+async function draftActions(request, phoneSegments, authorize = requireActiveAccount) {
+  const uid = await authorize(request);
   const cfg = await personalConfig(getFirestore(), uid, request.data);
   const raw = request.data ?? {};
   if (raw.consent !== true) throw new HttpsError('failed-precondition', 'יש לאשר שליחת הטקסט לספק AI.');
@@ -84,20 +84,7 @@ async function draftActions(request, phoneSegments) {
       const { result } = attempt;
       const tokens = usageTokens(result.usage ?? {});
       await attempt.report(result.status === 200 && result.drafts.length > 0, tokens, result.status);
-      if (tokens > 0) {
-        const ym = dayKey(Date.now()).slice(0, 7);
-        const add = FieldValue.increment(tokens);
-        await Promise.all([
-          getFirestore()
-            .collection('aiUsage')
-            .doc(uid)
-            .set({ tokens: { [ym]: add } }, { merge: true }),
-          getFirestore()
-            .collection('aiUsage')
-            .doc('_global')
-            .set({ tokens: { [ym]: add } }, { merge: true }),
-        ]).catch(() => undefined);
-      }
+      if (tokens > 0) await recordAccountTokens(getFirestore(), uid, tokens).catch(() => undefined);
       if (result.status !== 200) {
         if (result.status !== 422) recordProviderFailure(candidate, result.status);
         continue;
@@ -138,10 +125,11 @@ exports.aiTranscribeAction = onCall(
 );
 Object.assign(
   exports,
-  require('./phone/bridge')({ secrets, region: REGION, transcribe: transcribeAction, draftActions }),
+  require('./phone/bridge')({ secrets, region: REGION, transcribe: (req, wav, field) => transcribeAction(req, wav, field, requirePhoneAccount),
+    draftActions: (req, segments) => draftActions(req, segments, requirePhoneAccount) }),
 );
-async function transcribeAction(request, internalWav, field) {
-  const uid = await requireActiveAccount(request);
+async function transcribeAction(request, internalWav, field, authorize = requireActiveAccount) {
+  const uid = await authorize(request);
   const cfg = await personalConfig(getFirestore(), uid, request.data);
   const { audio, mime, lang, consent } = request.data ?? {};
   if (

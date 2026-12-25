@@ -61,28 +61,28 @@ describe('LocalDb', () => {
     db.set(`${col}/a`, { v: 1 });
     db.applyRemote(`${col}/a`, { v: 99 });
     expect(db.get(`${col}/a`)?.data).toEqual({ v: 1 });
-    db.ack(`${col}/a`, 'set', db.pendingRevision(`${col}/a`));
+    db.ackGroup(db.nextGroup()!.id);
     db.applyRemote(`${col}/a`, { v: 99 });
     expect(db.get(`${col}/a`)?.data).toEqual({ v: 99 });
   });
   it('ack לא מנקה אם נכתב שוב בינתיים (set אחרי delete)', () => {
     const db = new LocalDb(undefined, true);
     db.set(`${col}/a`, { v: 1 });
-    const revision = db.pendingRevision(`${col}/a`);
+    const id = db.nextGroup()!.id;
     db.delete(`${col}/a`);
-    db.ack(`${col}/a`, 'set', revision);
+    db.ackGroup(id);
     expect(db.pendingPaths()).toEqual([[`${col}/a`, 'delete']]);
   });
   it('keeps newer writes even when the same operation was already in flight', () => {
     const db = new LocalDb(undefined, true);
     const p = `${col}/a`;
     db.set(p, { v: 1 });
-    const first = db.pendingRevision(p);
+    const first = db.nextGroup()!.id;
     db.set(p, { v: 2 });
-    db.ack(p, 'set', first);
+    db.ackGroup(first);
     expect(db.pendingPaths()).toEqual([[p, 'set']]);
     expect(db.get(p)?.data.v).toBe(2);
-    db.ack(p, 'set', db.pendingRevision(p));
+    db.ackGroup(db.nextGroup()!.id);
     expect(db.pendingPaths()).toEqual([]);
   });
   it('state הולך הלוך-חזור דרך JSON', () => {
@@ -92,4 +92,44 @@ describe('LocalDb', () => {
     expect(copy.get(`${col}/a`)?.data).toEqual({ v: 1, s: 'שלום' });
     expect(copy.pendingPaths()).toHaveLength(1);
   });
+});
+
+it('persists immutable groups and captures read-only prerequisites', () => {
+  const db = new LocalDb(undefined, true);
+  const p = col + '/prior', q = col + '/new', category = 'users/u1/categories/c';
+  db.applyRemote(p, {v:1}); db.applyRemote(category, {active:true});
+  db.batch([() => db.delete(p), () => db.set(q,{v:1})], [{path:category, known:true, value:{active:true}}]);
+  const first = db.nextGroup()!;
+  expect(first.reads).toEqual([{path:category,known:true,value:{active:true}}, {path:p,known:true,value:{v:1}}, {path:q,known:true,value:null}]);
+  expect(first.writes).toEqual([{path:p,value:null},{path:q,value:{v:1}}]);
+  db.set(q,{v:2});
+  const reopened = new LocalDb(JSON.parse(JSON.stringify(db.state)),true);
+  expect(reopened.nextGroup()).toEqual(first);
+  reopened.ackGroup(first.id);
+  expect(reopened.nextGroup()?.reads).toEqual([{path:q,known:true,value:{v:1}}]);
+  expect(reopened.pendingPaths()).toEqual([[q,'set']]);
+});
+
+it('quarantines legacy queues even when an overlapping new edit is persisted', () => {
+  const p=col+'/old';
+  const db=new LocalDb({docs:{[p]:{v:1}},outbox:{[p]:'set'}},true);
+  db.set(p,{v:2});
+  const reopened=new LocalDb(JSON.parse(JSON.stringify(db.state)),true);
+  expect(reopened.hasLegacyPending()).toBe(true);
+  expect(reopened.pendingPaths()).toEqual([[p,'set']]);
+  expect(reopened.get(p)?.data).toEqual({v:2});
+});
+
+it('does not leave local writes or queue entries after an oversized batch', () => {
+  const db=new LocalDb(undefined,true);
+  expect(()=>db.batch(Array.from({length:401},(_,i)=>()=>db.set(col+'/'+i,{v:i})))).toThrow();
+  expect(db.state).toEqual({docs:{},outbox:{}});
+});
+
+it('bounds persistent queue size before mutation and preserves all older pending writes',()=>{
+  const db=new LocalDb(undefined,true);
+  for(let i=0;i<2000;i++)db.set(col+'/'+i,{v:i});
+  expect(()=>db.set(col+'/overflow',{v:2000})).toThrow('Pending sync queue full');
+  expect(db.get(col+'/overflow')).toBeNull();
+  expect(db.pendingGroupCount).toBe(2000);
 });

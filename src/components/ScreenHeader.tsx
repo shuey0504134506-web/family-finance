@@ -1,3 +1,4 @@
+import { listNotice } from '../native/listNotice';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, SearchIcon } from './icons';
 
@@ -48,7 +49,7 @@ function ExportList({rows,title}:{rows:string[][];title:string}){
     try{
       const {saveFile}=await import('../native/saveFile');
       const content=[title,...rows.map(row=>row.join(' · '))].join('\r\n');
-      await saveFile(title.replace(/[^\p{L}\p{N} -]/gu,'_').slice(0,70)+'.txt','\uFEFF'+content,'text/plain');
+      listNotice(await saveFile(title.replace(/[^\p{L}\p{N} -]/gu,'_').slice(0,70)+'.txt','\uFEFF'+content,'text/plain'));
     }catch{window.alert('שמירת הרשימה נכשלה. נסו שוב.');}
   }
   return <button type="button" className="icon-btn" disabled={!rows.length} aria-label="ייצוא רשימה" title="ייצוא רשימה" onClick={download}>

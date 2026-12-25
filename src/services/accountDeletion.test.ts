@@ -23,7 +23,7 @@ vi.mock('firebase/auth', () => ({
   deleteUser: async (user: User) => { fixture.events.push(`auth-delete:${user.uid}`); },
 }));
 vi.mock('firebase/firestore', () => ({}));
-import { deleteAccountAndData } from './accountService';
+import { requestEmailChange, deleteAccountAndData } from './accountService';
 
 const user = { uid: 'synthetic-owner', email: 'owner@example.invalid' } as User;
 beforeEach(() => {
@@ -65,4 +65,9 @@ it('does not query stored records when reauthentication fails', async () => {
   await expect(deleteAccountAndData(user, 'synthetic-password')).rejects.toThrow('synthetic bad credentials');
 
   expect(fixture.events).toEqual([]);
+});
+
+it('stops email change when reauthentication switches the account', async () => {
+  fixture.reauth.mockImplementationOnce(() => { fixture.auth.currentUser = { ...user, uid: 'other' }; });
+  await expect(requestEmailChange(user, 'secret', 'new@example.invalid')).rejects.toMatchObject({ code: 'auth/user-mismatch' });
 });

@@ -33,7 +33,7 @@ export async function saveFile(filename: string, content: string, mime: string, 
     if (await (base64 ? saveToDownloads(name, content, mime, true) : saveToDownloads(name, content, mime))) return 'saved-downloads';
     const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
     const written = await Filesystem.writeFile({
-      path: name,
+      path: 'exports/' + name, recursive: true,
       data: content,
       directory: Directory.Cache,
       encoding: base64 ? undefined : Encoding.UTF8,
@@ -74,7 +74,7 @@ export async function saveImage(baseName: string, dataUrl: string): Promise<Save
 
   if (Capacitor.isNativePlatform()) {
     const { Filesystem, Directory } = await import('@capacitor/filesystem');
-    const written = await Filesystem.writeFile({ path: name, data: parsed.base64, directory: Directory.Cache });
+    const written = await Filesystem.writeFile({ path: 'exports/' + name, recursive: true, data: parsed.base64, directory: Directory.Cache });
     try {
       const { Share } = await import('@capacitor/share');
       await Share.share({ title: name, url: written.uri, dialogTitle: 'שמירת התמונה' });

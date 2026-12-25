@@ -9,7 +9,6 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.OutputStream;
 
 final class ExportStorage {
     private ExportStorage() {}
@@ -24,9 +23,7 @@ final class ExportStorage {
             if (!dir.exists() && !dir.mkdirs()) {
                 return null;
             }
-            try (OutputStream out = new FileOutputStream(new File(dir, name))) {
-                out.write(bytes);
-            }
+            name = LegacyExport.save(dir, name, bytes);
         }
         return "Download/" + FOLDER + "/" + name;
     }

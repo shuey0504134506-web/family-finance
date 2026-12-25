@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {initializeApp,deleteApp}=require('firebase-admin/app');
 const {getFirestore}=require('firebase-admin/firestore');
-const {removeAccount,selfRemoval}=require('./account-removal');
+const {removeAccount,resumeRemoval,selfRemoval}=require('./account-removal');
 const {requirePhoneIdentity,checkBusinessSession}=require('./phone/authorization');
 const {accountMessage}=require('./phone/guided');
 
@@ -48,7 +48,7 @@ test('two accounts, two businesses, revocation, reassignment and retry',
   await assert.rejects(selfRemoval({auth:{uid:a},data:{uid:b}}, {}, db, []),{code:'unauthenticated'});
   for(const path of ['phoneLinks/one','phoneLinks/two','phoneCodes/invite','phoneCalls/call','messages/m','aiUsage/alice/months/jan'])
     await put(path,{uid:a});
-  await put('aiUsage/_global',{total:42});
+  await put('aiUsage/_global',{total:42,last:{uid:a,model:'synthetic'}});
   let deleted=false;
   const auth={updateUser:async()=>assert.equal((await read('approvals/alice')).status,'blocked'),
     revokeRefreshTokens:async()=>{},deleteUser:async uid=>{assert.equal(uid,a);deleted=true;}};
@@ -60,11 +60,15 @@ test('two accounts, two businesses, revocation, reassignment and retry',
   await put('phoneLinks/two',{uid:b});
   await put('phoneCodes/invite',{uid:b});
   db.recursiveDelete=original;
-  await removeAccount(db,auth,a);
+  const job = await read('accountRemovalJobs/alice');
+  await resumeRemoval(db,auth,a,job.id);
+  assert.equal(await read('accountRemovalJobs/alice'),undefined);
+  await resumeRemoval(db,{updateUser:async()=>assert.fail('stale event')},a,job.id);
   assert.equal(deleted,true);
   for(const path of ['users/alice/notificationEvents/event','users/alice/backupSecrets/key','phoneLinks/one',
     'phoneCalls/call','messages/m','aiUsage/alice/months/jan'])assert.equal(await read(path),undefined,path);
   for(const path of ['phoneLinks/two','phoneCodes/invite'])assert.equal((await read(path)).uid,b);
   assert.equal((await read('aiUsage/_global')).total,42);
+  assert.equal((await read('aiUsage/_global')).last,undefined);
   assert.equal(await status(b,'users/bob/backupSecrets/key'),200);
 });

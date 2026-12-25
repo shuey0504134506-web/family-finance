@@ -4,12 +4,13 @@ const {seal,open,savePersonal,personalConfig,changes}=require('./personal');
 const {recordProviderFailure,availableCandidate,candidatesFor}=require('./routing');
 process.env.AI_VAULT_KEY=require('node:crypto').randomBytes(32).toString('base64');
 const sample='synthetic-test-key-12345678';
-function store(){
+function store(approvedUid){
   const docs=new Map();
+  if(approvedUid)docs.set("approvals/"+approvedUid,{status:"approved"});
   return {docs,collection:name=>({doc:id=>{
     const path=name+'/'+id;
-    return {path,get:async()=>({data:()=>docs.get(path)})};
-  }}),runTransaction:fn=>fn({get:r=>r.get(),set:(r,v)=>docs.set(r.path,v),delete:r=>docs.delete(r.path)})};
+    return {path,get:async()=>({data:()=>docs.get(path),get:key=>docs.get(path)?.[key]})};
+  }}),runTransaction:fn=>fn({get:r=>r.get(),getAll:(...refs)=>Promise.all(refs.map(r=>r.get())),set:(r,v)=>docs.set(r.path,v),delete:r=>docs.delete(r.path)})};
 }
 test('encrypted credentials cannot be read by another UID or changed silently',()=>{
   const record=seal('one',{key:sample});
@@ -19,7 +20,7 @@ test('encrypted credentials cannot be read by another UID or changed silently',(
   assert.throws(()=>open('one',{...record,tag:''}));
 });
 test('no owner fallback, no keys in status, explicit removal and conflict handling',async()=>{
-  const db=store();
+  const db=store('one');
   db.docs.set('aiConfig/main',{apiKey:sample});
   await assert.rejects(personalConfig(db,'one'));
   const status=await savePersonal(db,'one',{revision:0,keys:{google:sample,groq:sample+'B'}});
@@ -110,7 +111,7 @@ test('Cloudflare invalid selection and rejected metadata access leave configurat
 });
 
 test('Cloudflare uses the exact selected account for a normal persistent save',async t=>{
-  const db=store();
+  const db=store('one');
   const stub=t.mock.method(globalThis,'fetch',async url=>{
     assert.equal(url,cloudflareBase+'/'+accountB+'/ai/models/search?per_page=1');
     return providerReply([]);
@@ -120,4 +121,28 @@ test('Cloudflare uses the exact selected account for a normal persistent save',a
   assert.equal(status.cloudflareAccountId,undefined);
   assert.equal((await personalConfig(db,'one')).providers.cloudflare.accountId,accountB);
   assert.equal(stub.mock.callCount(),1);
+});
+
+test('persistent key save rechecks approval after slow provider validation',async t=>{
+  const db=store('one');
+  let unblock,entered;
+  const held=new Promise(resolve=>{unblock=resolve;});
+  const started=new Promise(resolve=>{entered=resolve;});
+  t.mock.method(globalThis,'fetch',async()=>{entered();await held;return providerReply([]);});
+  const pending=savePersonal(db,'one',{revision:0,keys:{cloudflare:sample},cloudflareAccountId:accountA});
+  await started;
+  db.docs.set('approvals/one',{status:'blocked',deletionPending:true});
+  db.docs.delete('aiVault/one');
+  db.docs.delete('aiAccess/one');
+  unblock();
+  await assert.rejects(pending,{code:'permission-denied'});
+  assert.equal(db.docs.has('aiVault/one'),false);
+  assert.equal(db.docs.has('aiAccess/one'),false);
+});
+test('persistent AI keys cannot be recreated when deletion is pending',async()=>{
+  const db=store('one');
+  db.docs.set('approvals/one',{status:'approved',deletionPending:true});
+  await assert.rejects(savePersonal(db,'one',{revision:0,keys:{google:sample}}),{code:'permission-denied'});
+  assert.equal(db.docs.has('aiVault/one'),false);
+  assert.equal(db.docs.has('aiAccess/one'),false);
 });

@@ -75,7 +75,7 @@ export function OrderDetails({
       ...(finalMonth === undefined ? {} : { lastDueMonth: finalMonth }),
       updatedAt: Date.now(),
     };
-    saveStandingOrder(uid, nextOrder)
+    saveStandingOrder(uid, nextOrder, order)
       .then(() => setEditedCount(null))
       .catch(() => reportFailure('לא הצלחנו לשמור את הוראת הקבע. יש לנסות שוב.', 'standing'));
   };

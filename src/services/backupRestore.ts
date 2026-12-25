@@ -17,6 +17,7 @@ const RESTORE_COLLECTIONS = [
   ['householdTransactions', 'householdTransactions'],
   ['attachments', 'attachments'],
   ['extraSettings', 'settings'],
+  ['categoryMerges', 'categoryMerges'],
 ] as const;
 
 export interface NewDataPlan {
@@ -38,6 +39,7 @@ export async function planNewData(uid: string, plan: RestorePlan): Promise<NewDa
     categories: [],
     debts: [],
     standingOrders: [],
+    categoryMerges: [],
     budgets: [],
     tasks: [],
     shoppingItems: [],

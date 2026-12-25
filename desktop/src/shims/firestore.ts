@@ -4,6 +4,7 @@
  * ו-Vite מפנה אליה את הייבוא של firebase/firestore לכאן. הכל נקרא ונכתב למסד המקומי.
  */
 import { IncrementValue, parentOf, idOf, type LocalDb, type DocEntry, type QuerySpec, type Where } from '../db/localDb';
+import type { ReadBase } from '../db/outbox';
 import { activeDb, onDbSwap } from './registry';
 
 export type Unsubscribe = () => void;
@@ -101,12 +102,16 @@ interface LocalTransaction {
 }
 
 function beginLocalAttempt(db: LocalDb) {
-  const reads = new Map<string, string | undefined>();
+  const reads = new Map<string, ReadBase>();
+  let consistent = true;
   const writes: { ref: DocumentReference; data?: object }[] = [];
   const transaction: LocalTransaction = {
     get: async ref => {
       const entry = db.get(ref.path);
-      reads.set(ref.path, JSON.stringify(entry?.data));
+      const read: ReadBase = { path: ref.path, known: db.hydrated, value: entry?.data ?? null };
+      const previous = reads.get(ref.path);
+      if (previous && JSON.stringify(previous.value) !== JSON.stringify(read.value)) consistent = false;
+      if (!previous) reads.set(ref.path, read);
       return new DocumentSnapshot(ref, entry);
     },
     delete: ref => { writes.push({ ref }); },
@@ -114,9 +119,9 @@ function beginLocalAttempt(db: LocalDb) {
   };
   return {
     transaction,
-    readsUnchanged: () => [...reads].every(([path, value]) => JSON.stringify(db.get(path)?.data) === value),
+    readsUnchanged: () => consistent && [...reads].every(([path, read]) => JSON.stringify(db.get(path)?.data ?? null) === JSON.stringify(read.value)),
     apply: () => db.batch(writes.map(({ ref, data }) => () =>
-      data ? db.set(ref.path, data as Record<string, unknown>) : db.delete(ref.path))),
+      data ? db.set(ref.path, data as Record<string, unknown>) : db.delete(ref.path)), [...reads.values()]),
   };
 }
 
@@ -132,6 +137,7 @@ export async function runTransaction<T>(
     // A separate local write may have won while the callback awaited reads.
     if (!staged.readsUnchanged()) continue;
     staged.apply();
+    await db.persistLocalWrite();
     return result;
   }
   throw new Error('Concurrent local restore');
@@ -164,27 +170,36 @@ export function onSnapshot(r: DocumentReference | Ref, ...rest: unknown[]): Unsu
 
 // ---- כתיבה ----
 export async function setDoc(ref: DocumentReference, data: object, opts?: { merge?: boolean }): Promise<void> {
-  activeDb().set(ref.path, data as Record<string, unknown>, opts?.merge === true);
+  const db = activeDb();
+  db.set(ref.path, data as Record<string, unknown>, opts?.merge === true);
+  await db.persistLocalWrite();
 }
 export async function addDoc(ref: CollectionReference, data: object): Promise<DocumentReference> {
   const d = doc(ref);
-  activeDb().set(d.path, data as Record<string, unknown>);
+  const db = activeDb();
+  db.set(d.path, data as Record<string, unknown>);
+  await db.persistLocalWrite();
   return d;
 }
 export async function updateDoc(ref: DocumentReference, data: object): Promise<void> {
-  activeDb().update(ref.path, data as Record<string, unknown>);
+  const db = activeDb();
+  db.update(ref.path, data as Record<string, unknown>);
+  await db.persistLocalWrite();
 }
 export async function deleteDoc(ref: DocumentReference): Promise<void> {
-  activeDb().delete(ref.path);
+  const db = activeDb();
+  db.delete(ref.path);
+  await db.persistLocalWrite();
 }
 
 export function writeBatch(_db?: Firestore) {
+  const db = activeDb();
   const ops: (() => void)[] = [];
   const api = {
-    set(ref: DocumentReference, data: object, opts?: { merge?: boolean }) { ops.push(() => activeDb().set(ref.path, data as Record<string, unknown>, opts?.merge === true)); return api; },
-    update(ref: DocumentReference, data: object) { ops.push(() => activeDb().update(ref.path, data as Record<string, unknown>)); return api; },
-    delete(ref: DocumentReference) { ops.push(() => activeDb().delete(ref.path)); return api; },
-    async commit() { activeDb().batch(ops); },
+    set(ref: DocumentReference, data: object, opts?: { merge?: boolean }) { ops.push(() => db.set(ref.path, data as Record<string, unknown>, opts?.merge === true)); return api; },
+    update(ref: DocumentReference, data: object) { ops.push(() => db.update(ref.path, data as Record<string, unknown>)); return api; },
+    delete(ref: DocumentReference) { ops.push(() => db.delete(ref.path)); return api; },
+    async commit() { if (activeDb() !== db) throw Error('Account changed'); db.batch(ops); await db.persistLocalWrite(); },
   };
   return api;
 }

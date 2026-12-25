@@ -1,3 +1,4 @@
+import { getLang } from '../../i18n/lang';
 import { usePhonePairing } from './usePhonePairing';
 import { isLocalAccount } from '../../services/localAccount';
 import { useReadyAuth } from '../auth/AuthContext';
@@ -258,6 +259,8 @@ export function PhoneExpense({ uid }: { uid: string }) {
         </button>
       )}
       {ticket?.guided !== false ? (
+        <>
+        <PhoneGuide lists={ticket?.directSupported !== false} />
         <ol style={{ paddingInlineStart: '1.3em' }}>
           <li>לאחר החיבור אפשר לחייג ממספר גלוי ולבחור פעולה מיד.</li>
           <li>
@@ -281,6 +284,7 @@ export function PhoneExpense({ uid }: { uid: string }) {
               הקישו 5 לרשימת הקניות או 6 למשימות פתוחות. אחרי כל פריט הקישו 1 לסימון כנקנה או כבוצע, 2 למעבר לבא בלי סימון, 3 להשהיה או להמשך. לחזרה לתפריט הראשי הקישו 4. ללא הקשה ההקראה תמשיך אוטומטית.</li>
           )}
         </ol>
+        </>
       ) : (
         <ol style={{ paddingInlineStart: '1.3em' }}>
           <li>לאחר החיבור אפשר לחייג ממספר גלוי ולבחור פעולה מיד.</li>
@@ -301,4 +305,22 @@ export function PhoneExpense({ uid }: { uid: string }) {
       )}
     </div>
   );
+}
+
+function PhoneGuide({ lists }: { lists: boolean }) {
+  const en = getLang() === 'en';
+  const menu = en ? ['Add an entry', 'Monthly balance', 'Recent expenses', 'Recent income', 'Shopping list', 'Open tasks']
+    : ['הוספת פעולה', 'יתרת החודש', 'הוצאות אחרונות', 'הכנסות אחרונות', 'רשימת קניות', 'משימות פתוחות'];
+  const actions = en ? ['Expense', 'Income', 'Money debt', 'Goods debt', 'Task', 'Shopping']
+    : ['הוצאה', 'הכנסה', 'חוב כספי', 'חוב מצרכים', 'משימה', 'קניות'];
+  const keys = (items: string[]) => <div className="phone-keys">{items.map((item, index) =>
+    <div key={item}><kbd>{index + 1}</kbd>{item}</div>)}</div>;
+  return <section className="card stack">
+    <strong>{en ? 'Main phone menu' : 'התפריט הראשי בקו'}</strong>
+    {keys(menu.slice(0, lists ? 6 : 4))}
+    <strong>{en ? 'After pressing 1' : 'אחרי שלוחצים 1'}</strong>
+    {keys(actions)}
+    <div>{en ? 'Press 8 for more categories when offered. End a recording with #.' :
+      'בבחירת קטגוריה לחצו על 8 כשיש קטגוריות נוספות. בסיום הקלטה לחצו על סולמית.'}</div>
+  </section>;
 }

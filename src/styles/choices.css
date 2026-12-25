@@ -184,3 +184,16 @@ select.input:not(.input-error):not(:focus) {
 .settings-group+.settings-group{border-block-start:1px solid var(--border)}
 .settings-group[open]>summary,.defaults-block[open]>summary{margin-block-end:10px}
 .settings-content .inline-add{flex-wrap:wrap}
+
+.settings-form fieldset.lock-methods { padding-block: 6px; overflow: visible; }
+.settings-form .lock-methods > .check-row { display: flex; align-items: center; height: auto; min-height: 44px; }
+.settings-form .lock-methods input[type="radio"] { align-self: center; margin: 0; transform: none; position: static; }
+.phone-keys { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit,minmax(min(100%,135px),1fr)); }
+.phone-keys > div { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.phone-keys kbd { flex: none; padding: 5px 9px; border-radius: 8px; color: white; background: var(--navy); font: inherit; }
+#list-download-status {
+  position: fixed; inset-inline: 12px; bottom: calc(18px + env(safe-area-inset-bottom));
+  width: fit-content; margin: auto; max-width: calc(100% - 24px); z-index: 10000;
+  padding: 10px 16px; border-radius: 18px; background: #113653; color: white;
+  pointer-events: none; text-align: center; box-shadow: 0 4px 16px #0002;
+}

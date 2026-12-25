@@ -5,6 +5,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { requireAdmin, REGION } = require('./access');
 
 const { attach } = require('./notice-files');
+const { requireNotDeleting } = require('./notice-recipient');
 
 async function emailsFor(uids) {
   const out = new Map();
@@ -51,7 +52,9 @@ exports.adminReplyMessage = onCall({ region: REGION }, async (request) => {
   const file = await attach(db, request.data.file);
   const notice = { id: 'reply-' + id + '-' + now, title: 'תשובה מהמנהל', text: reply, createdAt: now, file };
   await db.runTransaction(async (tx) => {
-    const approval = await tx.get(approvalRef);
+    const [approval, message] = await tx.getAll(approvalRef, ref);
+    if (!message.exists || message.data()?.uid !== snap.data().uid || approval.data()?.deletionPending === true)
+      throw new HttpsError('not-found', 'ההודעה לא נמצאה.');
     tx.update(ref, { reply, repliedAt: now, file });
     if (approval.exists) tx.update(approvalRef, { notice, noticeHistory: FieldValue.arrayUnion(notice) });
   });
@@ -72,9 +75,13 @@ exports.adminSetNote = onCall({ region: REGION }, async (request) => {
   const { uid, text } = request.data ?? {};
   if (typeof uid !== 'string' || !uid) throw new HttpsError('invalid-argument', 'בקשה לא תקינה.');
   const body = typeof text === 'string' ? text.trim().slice(0, 500) : '';
-  const ref = getFirestore().collection('adminNotes').doc(uid);
+  const db = getFirestore();
+  const ref = db.collection('adminNotes').doc(uid);
   if (!body) await ref.delete();
-  else await ref.set({ text: body, updatedAt: Date.now() });
+  else await db.runTransaction(async tx => {
+    await requireNotDeleting(tx, db.collection('approvals').doc(uid));
+    tx.set(ref, { text: body, updatedAt: Date.now() });
+  });
   return { ok: true };
 });
 

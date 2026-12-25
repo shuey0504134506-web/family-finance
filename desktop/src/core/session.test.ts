@@ -128,3 +128,85 @@ it('flushLatest persists intervening edits and sync metadata before it resolves'
   expect(reopened.db.pendingPaths()).toEqual([[key, 'set']]);
   expect(reopened.lastSync).toBe(123);
 });
+
+it('freezes edits during lock and keeps the key usable after a failed write', async () => {
+  const st = memory();
+  const session = new Session(st, opts);
+  const account = await session.createOffline({ email: '', displayName: 'x' }, 'test');
+  const write = st.write;
+  st.write = async () => { throw Error('disk full'); };
+  const closing = account.lock();
+  expect(() => account.db.set('a/b', { n: 1 })).toThrow('locked');
+  await expect(closing).rejects.toThrow('disk full');
+  st.write = write;
+  account.db.set('a/b', { n: 2 });
+  await Promise.all([account.lock(), account.lock()]);
+  expect(() => account.db.delete('a/b')).toThrow('locked');
+  expect((await session.unlock(account.meta.id, 'test')).db.get('a/b')?.data.n).toBe(2);
+});
+
+it('encrypted recovery copy retains the immutable pending groups without plaintext ledger', async () => {
+  const original = memory();
+  const session = new Session(original, {iterations:1000,debounceMs:1});
+  const u = await session.createOnline({uid:'recover',email:'recover@example.com',displayName:'Recovery'},'password-123');
+  const path='users/recover/debts/d';
+  u.db.set(path,{note:'unique-private-debt-marker',amountAgorot:123});
+  const pending=u.db.nextGroup()!;
+  const copy=await u.exportEncryptedVault();
+  expect(copy).not.toContain('unique-private-debt-marker');
+  const recovered=memory();
+  await recovered.write('vault-recover.json',copy);
+  const opened=await new Session(recovered,{iterations:1000}).unlock('recover','password-123');
+  expect(opened.db.nextGroup()).toEqual(pending);
+  expect(opened.db.get(path)?.data).toEqual({note:'unique-private-debt-marker',amountAgorot:123});
+  await u.lock();
+  await expect(u.exportEncryptedVault()).rejects.toThrow();
+});
+
+it('refuses to create a vault over existing ciphertext even when the index was lost', async () => {
+  const st = memory();
+  const s = new Session(st, opts);
+  const user = { uid: 'synthetic-existing', email: 'example@example.invalid', displayName: 'Example' };
+  const a = await s.createOnline(user, 'old-password');
+  const name = `vault-${user.uid}.json`;
+  const path = `users/${user.uid}/householdTransactions/unsynced`;
+  a.db.set(path, { amountAgorot: 4299 });
+  await a.lock();
+  const previous = await st.read(name);
+  await st.remove('accounts.json');
+  await expect(s.createOnline(user, 'new-password')).rejects
+    .toMatchObject({ code: 'app/local-password-required' });
+  expect(await st.read(name)).toBe(previous);
+  const opened = await s.unlock(user.uid, 'old-password');
+  expect(opened.db.get(path)?.data.amountAgorot).toBe(4299);
+  expect(opened.db.pendingCount).toBe(1);
+  await opened.lock();
+});
+
+it('rejects a vault stored under a different account identifier', async () => {
+  const st = memory();
+  const s = new Session(st, opts);
+  const a = await s.createOnline({ uid: 'source', email: 'source@example.invalid', displayName: 'Source' }, 'same-password');
+  await a.lock();
+  const raw = (await st.read('vault-source.json'))!;
+  await st.write('vault-destination.json', raw);
+  await expect(s.unlock('destination', 'same-password')).rejects.toThrow('Vault account mismatch');
+  expect(await st.read('vault-destination.json')).toBe(raw);
+});
+
+it('allows only one competing creation for the same local vault', async () => {
+  const st = memory();
+  const s = new Session(st, opts);
+  const user = { uid: 'same-uid', email: 'example@example.invalid', displayName: 'Example' };
+  const results = await Promise.allSettled([
+    s.createOnline(user, 'first-password'),
+    s.createOnline(user, 'second-password'),
+  ]);
+  expect(results[0]?.status).toBe('fulfilled');
+  expect(results[1]?.status).toBe('rejected');
+  expect(await s.list()).toHaveLength(1);
+  await expect(s.unlock(user.uid, 'second-password')).rejects.toBeInstanceOf(WrongPassword);
+  const opened = await s.unlock(user.uid, 'first-password');
+  expect(opened.meta.uid).toBe(user.uid);
+  await opened.lock();
+});

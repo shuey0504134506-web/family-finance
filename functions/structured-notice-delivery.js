@@ -55,12 +55,16 @@ async function approvedBroadcastAudience(db, max) {
   return found.docs.map(doc => doc.id).filter(isRecipient);
 }
 
-async function stillApproved(tx, db, targets) {
+async function stillAvailable(tx, db, targets, requireApproved) {
   if (!targets.length) return targets;
   const selected = new Set(targets);
   const refs = targets.map(uid => db.collection('approvals').doc(uid));
-  const snapshot = await tx.getAll(...refs, { fieldMask: ['status'] });
-  return snapshot.flatMap(doc => doc.data()?.status === 'approved' && selected.delete(doc.id) ? [doc.id] : []);
+  const snapshot = await tx.getAll(...refs, { fieldMask: ['status', 'deletionPending'] });
+  return snapshot.flatMap(doc => {
+    const data = doc.data();
+    return data?.deletionPending !== true && (!requireApproved || data?.status === 'approved') && selected.delete(doc.id)
+      ? [doc.id] : [];
+  });
 }
 
 function multiResult(original, scope, adminUid, max) {
@@ -173,7 +177,7 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
           throw new HttpsError('failed-precondition', 'קבוצת הנמענים השתנתה. נדרש אישור מחדש',
             { reason: 'broadcast-scope-changed' });
         }
-        const targets = scope.kind === 'broadcast' ? await stillApproved(tx, db, candidates) : candidates;
+        const targets = await stillAvailable(tx, db, candidates, scope.kind === 'broadcast');
         if (!targets.length) throw noEligibleRecipients();
         const sent = targets.length;
         const requested = ids.length;
@@ -202,6 +206,8 @@ function structuredNoticeDelivery({ getAuth, getFirestore, FieldValue, logAction
         }
         return false;
       }
+      const approval = (await tx.get(db.collection('approvals').doc(uid))).data();
+      if (approval?.deletionPending === true) throw noEligibleRecipients();
       writeDelivery(tx, [uid], { recipientUid: uid });
       return true;
     });

@@ -103,14 +103,14 @@ export function PurposeSection() {
             label="שם העסק"
             value={business.name}
             fieldLabel="שם עסק"
-            onSave={(name) => saveBusiness(user.uid, { ...business, name }).catch(fail)}
+            onSave={(name) => saveBusiness(user.uid, { ...business, name }, 'name').catch(fail)}
           />
           <label className="check-row">
             <input
               type="checkbox"
               checked={!business.excludeFromHousehold}
               onChange={(e) =>
-                void saveBusiness(user.uid, { ...business, excludeFromHousehold: !e.target.checked }).catch(fail)
+                void saveBusiness(user.uid, { ...business, excludeFromHousehold: !e.target.checked }, 'excludeFromHousehold').catch(fail)
               }
             />
             לכלול את נטו העסק בהכנסות משק הבית

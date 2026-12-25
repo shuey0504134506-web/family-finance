@@ -1,4 +1,3 @@
-import { sendNotice, sendNoticeToGroup } from './adminService';
 import {
   makeStructuredNoticeId,
   prepareStructuredBroadcast,
@@ -11,11 +10,6 @@ export function createNoticeDelivery(adminUid: string) {
   let pending: { key: string; attempt: StructuredNoticeAttempt } | undefined;
   return async (draft: Draft, to: string[] | 'all') => {
     const { title, text, content, file } = draft;
-    if (!content.buttons.length && !content.poll) {
-      return to === 'all' || to.length === 1
-        ? sendNotice(to === 'all' ? to : to[0], title, text, file)
-        : sendNoticeToGroup(to, title, text, file);
-    }
     const key = JSON.stringify([draft, to]);
     if (pending?.key !== key) {
       const operationId = makeStructuredNoticeId();

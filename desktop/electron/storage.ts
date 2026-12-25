@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, BrowserWindow, dialog } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -40,6 +40,37 @@ export function registerStorage(handleAppRequest: RegisterRequest): void {
   });
   handleAppRequest('store:remove', async (_e, name: unknown) => {
     await fs.rm(resolveSafe(name), { force: true });
+  });
+  /** User explicitly chooses a destination. Only an existing encrypted vault may be copied. */
+  handleAppRequest('store:export-vault', async (event, name: unknown, language: unknown) => {
+    if (typeof name !== 'string' || !/^vault-[A-Za-z0-9_.-]{1,100}\.json$/.test(name)) throw Error('bad-vault-name');
+    const source = await fs.open(resolveSafe(name), 'r');
+    let contents: string;
+    try {
+      if ((await source.stat()).size > 200_000_000) throw Error('vault-too-large');
+      contents = await source.readFile('utf8');
+    } finally { await source.close(); }
+    const vault = JSON.parse(contents) as {v?:unknown;data?:{iv?:unknown;ct?:unknown};password?:{salt?:unknown;wrap?:{iv?:unknown;ct?:unknown}}};
+    const box = (value: {iv?:unknown;ct?:unknown} | undefined) =>
+      typeof value?.iv === 'string' && /^[A-Za-z0-9+/]{16}$/.test(value.iv)
+      && typeof value.ct === 'string' && value.ct.length >= 24 && /^[A-Za-z0-9+/]+={0,2}$/.test(value.ct);
+    if (vault.v !== 1 || !box(vault.data) || !box(vault.password?.wrap) || typeof vault.password?.salt !== 'string')
+      throw Error('not-encrypted-vault');
+    const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+    const english = language === 'en';
+    const options: Electron.SaveDialogOptions = {
+      title: english ? 'Save encrypted recovery vault' : 'שמירת כספת שחזור מוצפנת',
+      defaultPath: path.join(app.getPath('downloads'), `family-finance-pending-${Date.now()}.ffvault.json`),
+      filters: [{ name: english ? 'Encrypted vault' : 'כספת מוצפנת', extensions: ['json'] }],
+    };
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return false;
+    if (!result.filePath.toLowerCase().endsWith('.ffvault.json')) throw Error('bad-export-extension');
+    // Exclusive create: never overwrite another file, even if the dialog selected it.
+    const handle = await fs.open(result.filePath, 'wx', 0o600);
+    try { await handle.writeFile(contents, 'utf8'); await handle.sync(); }
+    finally { await handle.close(); }
+    return true;
   });
   handleAppRequest('store:where', () => dataDir());
 }

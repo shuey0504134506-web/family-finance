@@ -30,7 +30,7 @@ it('generates a local ID and uses the same immutable payload on intentional retr
   expect(call).toHaveBeenCalledTimes(1);
   await expect(sendStructuredNotice(attempt)).resolves.toEqual({ requested: 1, sent: 1, skipped: 0 });
   expect(functions).toHaveBeenCalledWith('fixture-app', 'europe-west1');
-  expect(create).toHaveBeenCalledWith(undefined, 'adminSendNotice', { timeout: 30_000 });
+  expect(create).toHaveBeenCalledWith(undefined, 'adminSendNoticeV2', { timeout: 30_000 });
   expect(call.mock.calls).toEqual([[attempt], [attempt]]);
 });
 

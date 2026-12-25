@@ -1,10 +1,11 @@
 import type { DocData } from '../db/localDb';
+import type { OutboxGroup } from '../db/outbox';
 
 /**
  * סנכרון בין המסד המקומי לענן. כללים:
  * 1. כתיבה מקומית שעוד לא עלתה (outbox) תמיד גוברת על מה שהענן מחזיר.
  * 2. מסמך שחסר בענן ואין עליו כתיבה ממתינה נמחק מקומית (נמחק במכשיר אחר).
- * 3. הכותב האחרון מנצח ברמת המסמך. אין מיזוג שדות.
+ * 3. Atomic groups compare their read prerequisites against the server; conflicts stay pending.
  * חשבון אופליין אינו מקבל מנוע סנכרון בכלל.
  */
 export type Target =
@@ -18,6 +19,7 @@ export interface Cloud {
   read(target: Target): Promise<Remote[]>;
   write(path: string, data: DocData): Promise<void>;
   remove(path: string): Promise<void>;
+  commitGroup?(uid: string, group: OutboxGroup): Promise<void>;
   /** האזנה בזמן אמת. מחזיר ביטול. onList מקבל את כל התוצאה הנוכחית. */
   watch(target: Target, onList: (list: Remote[]) => void, onError: (e: unknown) => void): () => void;
 }
@@ -26,7 +28,7 @@ export type SyncStatus =
   | { kind: 'idle'; pending: number; lastSync: number | null }
   | { kind: 'syncing'; pending: number; lastSync: number | null }
   | { kind: 'offline'; pending: number; lastSync: number | null }
-  | { kind: 'error'; pending: number; lastSync: number | null; failed: number };
+  | { kind: 'error'; pending: number; lastSync: number | null; failed: number; conflict?: 'legacy' | 'changed' };
 
 /** usage/{uid} נכתב בלבד: הכללים אוסרים קריאה (allow read: if false), ולכן הוא אינו יעד למשיכה. */
 export function targetsFor(uid: string): Target[] {
@@ -37,6 +39,7 @@ export function targetsFor(uid: string): Target[] {
     'householdProfile',
     'businesses',
     'categories',
+    'categoryMerges',
     'businessTransactions',
     'householdTransactions',
     'attachments',

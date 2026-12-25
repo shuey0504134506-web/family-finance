@@ -57,7 +57,7 @@ function PollTotals({ row }: { row: AdminPollResult }) {
     <span>סה״כ הצבעות: {total}</span>
     {row.options.map((option, index) => {
       const count = row.counts[index];
-      const percent = total ? Math.round(100 * (count / total)) : 0;
+      const percent = total ? Math.round((100 * count) / total) : 0;
       return <label key={index}>
         <span translate="no">{option}</span>{' · '}{count} ({percent}%)
         <progress aria-label={option} translate="no" max={total || 1} value={count} />

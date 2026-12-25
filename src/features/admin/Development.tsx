@@ -1,6 +1,8 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useState } from 'react';
 import { fileToBackground } from '../../services/homeBackground';
 import { suppressLock } from '../../services/lockSuppress';
+import { shareDevelopmentNotes } from '../../native/shareDevelopmentNotes';
 import {useRows,useHold,useWorkspaceAction} from './workspace';
 import {workspace,type Row} from '../../services/adminWorkspace';
 
@@ -11,6 +13,24 @@ const guide = `עבוד על Family Finance במאגר https://github.com/shuey0
 4. הוסף בדיקות רגרסיה. הרץ בדיקות טיפוסים, lint, בדיקות אוטומטיות ובנייה. בדוק לפי העניין כללי Firestore ופונקציות באמולטור, דפדפן, Android 12 ומעלה ו-Windows. תקן כשלים ובדוק שוב.
 5. בדוק את ההבדלים, צור commit ובקשת מיזוג. פרט לכל סעיף מה השתנה, מה אומת בפועל ומה נשאר לבדיקה. אל תמזג או תפרוס בלי אישור מפורש. לאחר אישור בדוק תלות בין שרת, כללים ולקוחות, הכן אפשרות חזרה, פרוס רק את הרכיבים שאושרו, אמת סריקות, עדכונים והורדות ודווח גרסאות וקישורים.`;
 type Note = Row & { image: string | null };
+
+const noteClipboard = registerPlugin<{ copy(data: { text: string; images: string[] }): Promise<void> }>('NoteClipboard');
+
+function copyText(text: string) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.cssText = 'position:fixed;top:0;opacity:0';
+  const previous = document.activeElement;
+  document.body.append(area);
+  try {
+    area.focus();
+    area.select();
+    if (!document.execCommand('copy')) throw Error('Clipboard unavailable');
+  } finally {
+    area.remove();
+    if (previous instanceof HTMLElement) previous.focus();
+  }
+}
 
 async function combined(images: string[]) {
   const canvas = document.createElement('canvas');
@@ -41,6 +61,7 @@ export function Development() {
   const { rows, more, loading, load, error } = useRows<Note>('development');
   const [text, write] = useState('');
   const [image, attach] = useState<string | null>(null);
+  const [manual, setManual] = useState('');
   const [selected, select] = useState<string[]>([]);
   const {busy,status,tell,run}=useWorkspaceAction('הפעולה נכשלה. בדקו את החיבור או את הקובץ ונסו שוב.');
   const hold = useHold();
@@ -48,11 +69,22 @@ export function Development() {
   function toggle(id: string) {
     select((old) => (old.includes(id) ? old.filter((k) => k !== id) : [...old, id]));
   }
-  async function copy(notes: Note[], withGuide = false) {
+  async function copy(notes: Note[], withGuide = false, share = false) {
+    setManual('');
     const parts = notes.map((n, i) => (notes.length > 1 ? i + 1 + '. ' + n.text : n.text));
     const plain = [...(withGuide ? [guide] : []), ...parts].join('\n\n');
     const images = notes.flatMap((n) => (n.image ? [n.image] : []));
     try {
+      if (share) {
+        await shareDevelopmentNotes(plain, images);
+        tell('הקבצים הועברו לשיתוף.');
+        return;
+      }
+      if (Capacitor.isPluginAvailable('NoteClipboard')) {
+        await noteClipboard.copy({ text: plain, images });
+        tell(images.length ? 'הטקסט והצילומים הועתקו. בדקו שכל הקבצים צורפו בהדבקה.' : 'הטקסט הועתק.');
+        return;
+      }
       if (!images.length) await navigator.clipboard.writeText(plain);
       else {
         const box = document.createElement('div');
@@ -81,11 +113,16 @@ export function Development() {
         ]);
       }
       tell(images.length ? 'הועתקו טקסט ותמונה. בדקו שהיישום המקבל הדביק את שניהם.' : 'הטקסט הועתק.');
-    } catch {
+    } catch (error) {
+      if (share) {
+        if ((error as Error)?.name !== 'AbortError') tell('שיתוף הקבצים לא זמין. אפשר לשמור כל צילום בנפרד.');
+        return;
+      }
       try {
-        await navigator.clipboard.writeText(plain);
-        tell('הועתק רק הטקסט. שמרו את הצילום בנפרד וצרפו אותו.');
+        try { await navigator.clipboard.writeText(plain); } catch { copyText(plain); }
+        tell(images.length ? 'הועתק רק הטקסט. שמרו את הצילום בנפרד וצרפו אותו.' : 'הטקסט הועתק.');
       } catch {
+        setManual(plain);
         tell('אין גישה ללוח. אפשר לסמן ולהעתיק ידנית.');
       }
     }
@@ -99,6 +136,9 @@ export function Development() {
         <button className="btn btn-outline" onClick={() => void copy(notes, true)}>
           העתקה עם הנחיות
         </button>
+        {(Capacitor.isNativePlatform() || typeof navigator.share === 'function') && notes.some(n => n.image) && (
+          <button className="btn btn-outline" onClick={() => void copy(notes, true, true)}>שיתוף עם צילומים כקבצים</button>
+        )}
         <button
           className="link-btn"
           disabled={busy}
@@ -188,6 +228,7 @@ export function Development() {
         </div>
       )}
       <div role="status">{status || error}</div>
+      {manual && <textarea readOnly className="input" rows={5} value={manual} onFocus={event => event.target.select()} />}
       {error && (
         <button className="link-btn" onClick={() => void load()}>
           רענון

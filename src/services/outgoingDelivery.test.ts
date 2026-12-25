@@ -45,10 +45,11 @@ it('preflights and requires approval of the eligible audience', async () => {
   );
   vi.unstubAllGlobals();
 });
-it('keeps plain messages on the existing group endpoint', async () => {
+it('requires receipts for plain messages too', async () => {
+  api.sendStructuredNotice.mockResolvedValueOnce({ sent: 2 });
   await createNoticeDelivery('owner')({ ...draft, content: { buttons: [] } }, ['a', 'b']);
-  expect(api.sendNoticeToGroup).toHaveBeenCalledWith(['a', 'b'], 'Title', 'Hi', null);
-  expect(api.sendStructuredNotice).not.toHaveBeenCalled();
+  expect(api.sendNoticeToGroup).not.toHaveBeenCalled();
+  expect(api.sendStructuredNotice).toHaveBeenCalledWith(expect.objectContaining({uids: ['a', 'b']}));
 });
 
 it('reprepares and reconfirms an audience only after a definite scope-change rejection', async () => {

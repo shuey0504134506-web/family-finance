@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,7 @@ const host = {
   handle: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   callbacks: new Map<string, (...args: unknown[]) => void>(),
   showOpenDialog: vi.fn(),
+  showSaveDialog: vi.fn(),
   fetch: vi.fn(),
   openPath: vi.fn(),
   userData: '',
@@ -59,7 +60,7 @@ vi.doMock('electron', () => {
       on: (name: string, fn: (...args: unknown[]) => void) => host.callbacks.set(name, fn),
       removeListener: (name: string) => host.callbacks.delete(name),
     },
-    dialog: { showOpenDialog: host.showOpenDialog, showMessageBox: vi.fn() },
+    dialog: { showOpenDialog: host.showOpenDialog, showSaveDialog: host.showSaveDialog, showMessageBox: vi.fn() },
     Menu: { setApplicationMenu: vi.fn() },
     session: { defaultSession: { on: vi.fn() } },
     net: { fetch: host.fetch },
@@ -145,4 +146,26 @@ it('requires the active app document and top frame for desktop capabilities', as
   expect(host.showOpenDialog).not.toHaveBeenCalled();
   expect(host.fetch).not.toHaveBeenCalled();
   expect(host.openPath).not.toHaveBeenCalled();
+});
+
+it('exports only an encrypted vault to the user-selected new file and refuses overwriting or foreign frames',async()=>{
+  const {createVault}=await import('../src/core/vault');
+  const vault=await createVault('synthetic-password','synthetic-private-marker',1000);
+  const raw=JSON.stringify(vault.file);
+  const win=host.window!, frame=win.webContents.mainFrame, event={sender:win.webContents,senderFrame:frame};
+  await invoke('store:write',event,'vault-synthetic.json',raw);
+  const target=path.join(host.userData,'selected.ffvault.json');
+  host.showSaveDialog.mockResolvedValueOnce({canceled:false,filePath:target});
+  expect(await invoke('store:export-vault',event,'vault-synthetic.json','en')).toBe(true);
+  expect(await readFile(target,'utf8')).toEqual(raw);
+  expect(raw).not.toContain('synthetic-private-marker');
+  expect(host.showSaveDialog).toHaveBeenCalledWith(win,expect.objectContaining({title:'Save encrypted recovery vault'}));
+  host.showSaveDialog.mockResolvedValueOnce({canceled:false,filePath:target});
+  await expect(invoke('store:export-vault',event,'vault-synthetic.json','en')).rejects.toThrow();
+  expect(await readFile(target,'utf8')).toEqual(raw);
+  host.showSaveDialog.mockResolvedValueOnce({canceled:true});
+  expect(await invoke('store:export-vault',event,'vault-synthetic.json','en')).toBe(false);
+  await invoke('store:write',event,'vault-plaintext.json','{"plaintext":"private"}');
+  await expect(invoke('store:export-vault',event,'vault-plaintext.json','en')).rejects.toThrow('not-encrypted-vault');
+  await expect(invoke('store:export-vault',{sender:win.webContents,senderFrame:{...frame,frameTreeNodeId:2}},'vault-synthetic.json','en')).rejects.toThrow('untrusted-app-frame');
 });

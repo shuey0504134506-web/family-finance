@@ -99,9 +99,11 @@ export async function changePassword(user: User, currentPassword: string, newPas
  */
 export async function requestEmailChange(user: User, currentPassword: string, newEmail: string): Promise<void> {
   requireOnline();
+  if (auth.currentUser?.uid !== user.uid) throw appError('auth/user-mismatch');
   await reauthenticate(user, currentPassword);
+  if (auth.currentUser?.uid !== user.uid) throw appError('auth/user-mismatch');
   auth.languageCode = getLang();
-  await verifyBeforeUpdateEmail(auth.currentUser ?? user, newEmail.trim());
+  await verifyBeforeUpdateEmail(auth.currentUser, newEmail.trim());
 }
 
 // ---------- מחיקת חשבון ----------

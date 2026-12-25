@@ -1,5 +1,7 @@
 import { collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { app, db } from '../firebase/config';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { BACKUP_COLLECTIONS, BACKUP_DIGEST_VERSION, digestBackupRows } from '../../functions/backup-digest.mjs';
 import { buildBackup, type BackupFile, type ExportTransaction } from '../domain/export';
 import type { Category, Transaction } from '../domain/types';
 import { activeBackupAccount, waitForBackupSync, appError } from './accountChecks';
@@ -37,6 +39,50 @@ export async function exportAllData(
     }
   };
 
+  const collect = () => Promise.all([
+    read<Transaction>('businessTransactions'),
+    read<Transaction>('householdTransactions'),
+    read<{ id: string; name?: string }>('businesses'),
+    read<Category>('categories'),
+    read<object>('budgets'),
+    read<object>('tasks'),
+    read<object>('shoppingItems'),
+    read<{ id: string }>('settings').then((list) => list.filter((s) => s.id !== 'firstRun')),
+    read<object>('debts'),
+    read<object>('standingOrders', true),
+    options.requireComplete ? read<object>('categoryMerges') : Promise.resolve([] as object[]),
+    options.withAttachments ? read<object>('attachments') : Promise.resolve([] as object[]),
+  ]);
+
+  let snapshot = await collect();
+  if (options.requireComplete) {
+    // Each verification pass starts after all reads in the previous pass finished.
+    for (let attempt = 0; ; attempt++) {
+      activeBackupAccount(uid);
+      if (!local) {
+        // Backend-first rollout: an older server must fail closed, not claim
+        // that two potentially mixed reads constitute a consistent snapshot.
+        const signature = httpsCallable<{uid:string;withAttachments:boolean},{version:number;hashes:string[]}>(
+          getFunctions(app, 'europe-west1'), 'backupSnapshotSignature', {timeout:180_000},
+        );
+        const {data} = await signature({uid,withAttachments:options.withAttachments === true});
+        activeBackupAccount(uid);
+        const hashes = await Promise.all(snapshot.map(digestBackupRows));
+        if (data.version !== BACKUP_DIGEST_VERSION || data.hashes?.length !== BACKUP_COLLECTIONS.length)
+          throw appError('app/backup-incomplete');
+        if (hashes.every((hash,i)=>hash === data.hashes[i])) break;
+        if (attempt >= 1) throw appError('app/backup-incomplete');
+        snapshot = await collect();
+        continue;
+      }
+      const next = await collect();
+      const stable = next.every((rows, i) => rows.length === snapshot[i].length &&
+        rows.every((row, j) => JSON.stringify(row) === JSON.stringify(snapshot[i][j])));
+      snapshot = next;
+      if (stable) break;
+      if (attempt >= 1) throw appError('app/backup-incomplete');
+    }
+  }
   const [
     businessTx,
     householdTx,
@@ -48,21 +94,9 @@ export async function exportAllData(
     settingsDocs,
     debts,
     standingOrders,
+    categoryMerges,
     attachments,
-  ] = await Promise.all([
-    read<Transaction>('businessTransactions'),
-    read<Transaction>('householdTransactions'),
-    read<{ id: string; name?: string }>('businesses'),
-    read<Category>('categories'),
-    read<object>('budgets'),
-    read<object>('tasks'),
-    read<object>('shoppingItems'),
-    read<{ id: string }>('settings').then((list) => list.filter((s) => s.id !== 'firstRun')),
-    read<object>('debts'),
-    read<object>('standingOrders', true),
-    // תמונות מצורפות כבדות, ולכן נכללות רק כשמבקשים (כולל בגיבוי אוטומטי)
-    options.withAttachments ? read<object>('attachments') : Promise.resolve([] as object[]),
-  ]);
+  ] = snapshot;
 
   const businessNames = new Map(businesses.map((b) => [b.id, (b as { name?: string }).name ?? '']));
   const legacyName = (await readLegacyBusinessName(uid)) ?? '';
@@ -82,6 +116,7 @@ export async function exportAllData(
     budgets,
     debts,
     standingOrders,
+    categoryMerges,
     tasks,
     shoppingItems,
     ...(options.withAttachments ? { attachments } : {}),

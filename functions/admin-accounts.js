@@ -4,6 +4,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { bulkApprovalUpdate } = require('./security');
 const { requireAdmin, logAction, ADMIN_EMAILS, REGION } = require('./access');
+const { requireNotDeleting } = require('./notice-recipient');
 
 const STATUSES = ['approved', 'pending', 'blocked'];
 
@@ -87,13 +88,17 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
   if (uid === request.auth.uid || ADMIN_EMAILS.includes(String(target.email ?? '').toLowerCase())) {
     throw new HttpsError('failed-precondition', 'אי אפשר להגדיר תשלום לחשבון המנהל.');
   }
-  const ref = getFirestore().collection('approvals').doc(uid);
+  const db = getFirestore();
+  const ref = db.collection('approvals').doc(uid);
   if (dueAt === null) {
-    await ref.set({ payment: FieldValue.delete() }, { merge: true });
+    await db.runTransaction(async tx => {
+      await requireNotDeleting(tx, ref);
+      tx.set(ref, { payment: FieldValue.delete() }, { merge: true });
+    });
     await logAction('payment:remove', uid, target.email, '');
     return { ok: true };
   }
-  if (typeof dueAt !== 'number' || !Number.isFinite(dueAt) || dueAt <= 0) {
+  if (!Number.isSafeInteger(dueAt) || dueAt <= 0 || dueAt > Date.UTC(10000, 0, 1) - 1) {
     throw new HttpsError('invalid-argument', 'מועד לא תקין.');
   }
   const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -108,12 +113,15 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
     if (!ok) throw new HttpsError('invalid-argument', 'קישור התשלום חייב להתחיל ב-https://');
   }
   const payment = {
-    dueAt: Math.round(dueAt),
+    dueAt,
     amountText: text(amountText, 60),
     url: link,
     message: text(message, 1000),
   };
-  await ref.set({ payment }, { merge: true });
+  await db.runTransaction(async tx => {
+    await requireNotDeleting(tx, ref);
+    tx.set(ref, { payment }, { merge: true });
+  });
   await logAction(
     'payment:set',
     uid,
@@ -125,7 +133,12 @@ exports.adminSetPayment = onCall({ region: REGION }, async (request) => {
 /**
  * מחיקת חשבון משאירה רשומת חסימה מינימלית למניעת גישה מסשן ישן.
  */
-const { removeAccount, selfRemoval } = require('./account-removal');
+const { removeAccount, selfRemoval, resumeRemoval } = require('./account-removal');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+exports.resumeAccountRemoval = onDocumentCreated(
+  {document:'accountRemovalJobs/{uid}', region:REGION, retry:true, timeoutSeconds:300},
+  event => resumeRemoval(getFirestore(), getAuth(), event.params.uid, event.data.get('id')),
+);
 exports.deleteOwnAccount = onCall({ region: REGION, timeoutSeconds: 300 }, (request) =>
   selfRemoval(request, getAuth(), getFirestore(), ADMIN_EMAILS),
 );

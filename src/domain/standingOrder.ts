@@ -57,7 +57,7 @@ export function dueDatesUpTo(order: Pick<StandingOrder, 'dayOfMonth' | 'nextDue'
 
 /** מזהה קבוע לפעולה שנוצרת אוטומטית: מכשיר נוסף שמריץ את אותו חיוב כותב לאותו מסמך ולא יוצר כפילות. */
 export function generatedTransactionId(orderId: string, date: IsoDate): string {
-  return `so_${orderId}_${date}`;
+  return `so_${orderId}_${yearMonthOfDate(date)}`;
 }
 
 /** הפעולה שנוצרת מההוראה בתאריך חיוב. */

@@ -27,6 +27,8 @@ const vaultName = (id: string) => `vault-${id}.json`;
 export class WrongPassword extends Error {}
 
 export class Unlocked {
+  private closing: Promise<void> | null = null;
+  private mutations: Promise<void> = Promise.resolve();
   private revision = 0;
   private chain: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -46,6 +48,7 @@ export class Unlocked {
   ) {
     this.lastSync = lastSync;
     db.onChange = () => { this.revision++; this.schedule(); };
+    db.onDurableWrite = () => this.flushLatest();
   }
 
   private schedule(): void {
@@ -67,6 +70,10 @@ export class Unlocked {
 
   /** כותב את כל המצב לקובץ (מוצפן, בכתיבה אטומית). */
   flush(): Promise<void> {
+    return this.closing ?? this.enqueueWrite();
+  }
+
+  private enqueueWrite(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     // Capture state when this queued write starts, not when it is enqueued.
     this.chain = this.chain
@@ -83,23 +90,43 @@ export class Unlocked {
     do { revision = this.revision; await this.flush(); } while (revision !== this.revision);
   }
 
-  async changePassword(newPassword: string): Promise<void> {
-    await this.flushLatest();
-    this.file = await changeVaultPassword(this.file, this.dataKey, newPassword);
-    await this.flush();
+  private mutate(task: () => Promise<void>): Promise<void> {
+    if (this.closing) return Promise.reject(new Error('Vault locked'));
+    this.mutations = this.mutations.catch(() => undefined).then(task);
+    return this.mutations;
   }
 
-  async setRecovery(questions: readonly RecoveryQuestion[], answers: readonly string[]): Promise<void> {
-    // Finish any queued data encryption before replacing the recovery wrapper;
-    // otherwise an older flush may overwrite the newly generated wrapper.
-    await this.flush();
-    this.file = await setVaultRecovery(this.file, this.dataKey, questions, answers);
-    this.recoveryAnswers = [...answers];
-    await this.flush();
+  changePassword(newPassword: string): Promise<void> {
+    return this.mutate(async () => {
+      await this.enqueueWrite();
+      this.file = await changeVaultPassword(this.file, this.dataKey, newPassword);
+      await this.enqueueWrite();
+    });
+  }
+
+  setRecovery(questions: readonly RecoveryQuestion[], answers: readonly string[]): Promise<void> {
+    return this.mutate(async () => {
+      // Finish any queued data encryption before replacing the recovery wrapper;
+      // otherwise an older flush may overwrite the newly generated wrapper.
+      await this.enqueueWrite();
+      this.file = await setVaultRecovery(this.file, this.dataKey, questions, answers);
+      this.recoveryAnswers = [...answers];
+      await this.enqueueWrite();
+    });
   }
 
   get recoveryQuestions(): RecoveryQuestion[] | null {
     return this.file.recovery?.questions ?? null;
+  }
+
+  /** Explicit offline recovery copy; never returns decrypted ledger or outbox content. */
+  async exportEncryptedVault(): Promise<string> {
+    if (this.closing) throw Error('Vault locked');
+    await this.flushLatest();
+    if (this.closing) throw Error('Vault locked');
+    const raw = await this.storage.read(vaultName(this.meta.id));
+    if (!raw || this.closing) throw Error('Vault unavailable');
+    return raw;
   }
 
   /** האם הסיסמה נכונה (לאימות מחדש לפני פעולות רגישות). */
@@ -108,23 +135,43 @@ export class Unlocked {
   }
 
   async updateMeta(patch: Partial<Pick<AccountMeta, 'email' | 'displayName'>>): Promise<void> {
-    Object.assign(this.meta, patch);
-    await this.flush();
+    return this.mutate(async () => {
+      Object.assign(this.meta, patch);
+      await this.enqueueWrite();
+    });
   }
 
   async lock(): Promise<void> {
-    await this.flush();
-    this.db.onChange = null;
-    this.dataKey.fill(0);
+    if (this.closing) return this.closing;
+    const resume = this.db.freezeWrites();
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.closing = this.mutations.then(async () => {
+      await this.enqueueWrite();
+      this.db.onChange = null;
+      this.db.onDurableWrite = null;
+      this.dataKey.fill(0);
+    }).catch(error => {
+      this.closing = null;
+      this.mutations = Promise.resolve();
+      resume();
+      throw error;
+    });
+    return this.closing;
   }
 }
 
 export class Session {
+  private readonly creating = new Set<string>();
+
   constructor(private readonly storage: Storage, private readonly opts: { iterations?: number; debounceMs?: number } = {}) {}
 
   async list(): Promise<AccountMeta[]> {
     const raw = await this.storage.read(INDEX);
     return raw ? (JSON.parse(raw) as AccountMeta[]) : [];
+  }
+
+  async hasVault(id: string): Promise<boolean> {
+    return (await this.storage.read(vaultName(id))) !== null;
   }
 
   async updateIndex(meta: AccountMeta): Promise<void> {
@@ -157,11 +204,27 @@ export class Session {
   }
 
   private async create(meta: AccountMeta, state: DbState, password: string): Promise<Unlocked> {
-    const payload: Payload = { meta, db: state, lastSync: null };
-    const { file, dataKey } = await createVault(password, JSON.stringify(payload), this.opts.iterations ?? DEFAULT_ITERATIONS);
-    await this.storage.write(vaultName(meta.id), JSON.stringify(file));
-    await this.addToIndex(meta);
-    return this.open(meta, state, file, dataKey, null);
+    const exists = () => Object.assign(new Error('Local vault already exists'), { code: 'app/local-password-required' });
+    if (this.creating.has(meta.id)) throw exists();
+    this.creating.add(meta.id);
+    try {
+      // The index is not proof that a vault is absent. A crash between writing
+      // the encrypted vault and its index must not let a subsequent login overwrite it.
+      if (await this.hasVault(meta.id)) throw exists();
+      const payload: Payload = { meta, db: state, lastSync: null };
+      const { file, dataKey } = await createVault(password, JSON.stringify(payload), this.opts.iterations ?? DEFAULT_ITERATIONS);
+      try {
+        if (await this.hasVault(meta.id)) throw exists();
+        await this.storage.write(vaultName(meta.id), JSON.stringify(file));
+        await this.addToIndex(meta);
+        return this.open(meta, state, file, dataKey, null);
+      } catch (error) {
+        dataKey.fill(0);
+        throw error;
+      }
+    } finally {
+      this.creating.delete(meta.id);
+    }
   }
 
   private async load(id: string): Promise<VaultFile> {
@@ -174,8 +237,19 @@ export class Session {
     const file = await this.load(id);
     let r;
     try { r = await unlockVault(file, password); } catch { throw new WrongPassword(); }
-    const p = JSON.parse(r.plaintext) as Payload;
+    const p = this.readPayload(id, r.plaintext, r.dataKey);
     return this.open(p.meta, p.db, file, r.dataKey, p.lastSync, p.recoveryAnswers);
+  }
+
+  private readPayload(id: string, plaintext: string, dataKey: Uint8Array): Payload {
+    try {
+      const p = JSON.parse(plaintext) as Payload;
+      if (p.meta?.id !== id || p.meta.uid !== id) throw new Error('Vault account mismatch');
+      return p;
+    } catch (error) {
+      dataKey.fill(0);
+      throw error;
+    }
   }
 
   async recoveryQuestions(id: string): Promise<RecoveryQuestion[] | null> {
@@ -187,8 +261,8 @@ export class Session {
     const file = await this.load(id);
     let r;
     try { r = await recoverVaultKey(file, answers); } catch { throw new WrongPassword(); }
+    const p = this.readPayload(id, r.plaintext, r.dataKey);
     const reset = await changeVaultPassword(file, r.dataKey, newPassword);
-    const p = JSON.parse(r.plaintext) as Payload;
     await this.storage.write(vaultName(id), JSON.stringify(reset));
     return this.open(p.meta, p.db, reset, r.dataKey, p.lastSync, p.recoveryAnswers);
   }

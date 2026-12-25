@@ -12,7 +12,7 @@ const db={collection:path=>({collection:path}),doc:path=>path==='phoneConfig/pai
 const original=Module._load;
 Module._load=function(name,...args){
   if(name==='firebase-functions/v2/https')return {onCall:(_,fn)=>fn,onRequest:(_,fn)=>fn};
-  if(name==='firebase-admin/auth')return {getAuth:()=>({getUser:async uid=>({uid,disabled:false})})};
+  if(name==='firebase-admin/auth')return {getAuth:()=>({verifyIdToken:async (uid,revoked)=>{assert.equal(revoked,true);return {uid}},getUser:async uid=>({uid,disabled:false})})};
   if(name==='firebase-admin/firestore')return {getFirestore:()=>db};
   if(name==='../ai/vault-mode')return false;
   return original.call(this,name,...args);
@@ -20,7 +20,7 @@ Module._load=function(name,...args){
 const {phoneTicket,phoneExpense}=require('../functions/phone/bridge')({});
 Module._load=original;
 const config={initialized:true,token:'fake',hook:'a'.repeat(64),did:'0770000000',guided:true,live:true};
-const ticket=body=>phoneTicket({auth:{uid:'sample'},data:body});
+const ticket=body=>phoneTicket({auth:{uid:'sample'},rawRequest:{get:()=>'Bearer sample'},data:body});
 let callId=0;
 const call=pin=>phoneExpense({method:'POST',is:()=>true,rawBody:Buffer.alloc(0),
   body:{ApiDID:config.did,ApiCallId:String(++callId),ApiPhone:'0500000000',secret:config.hook,pin}},

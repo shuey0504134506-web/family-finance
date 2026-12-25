@@ -80,6 +80,7 @@ export function TransactionForm({
   const [errors, setErrors] = useState<DraftErrors>({});
   // מונע שליחה כפולה גם אם לוחצים מהר מכפי שהמסך מתעדכן.
   const submitted = useRef(false);
+  const validating = useRef(false);
   // פרטים נוספים (תאריך, מטבע, אמצעי תשלום, מעשר) מוסתרים בהוספה, ופתוחים בעריכה.
   const [showDetails, setShowDetails] = useState(existing !== null);
 
@@ -115,7 +116,7 @@ export function TransactionForm({
   const [chequeDate, ask] = useState('');
   const onSubmit = async (event?: FormEvent, due?: string) => {
     event?.preventDefault();
-    if (submitted.current) return;
+    if (submitted.current || validating.current || !receipts.canSave()) return;
 
     const found = validateDraft(
       draft,
@@ -142,15 +143,17 @@ export function TransactionForm({
       reportFailure('הגדרות הצ׳קים לא נטענו. נסו שוב.');
       return;
     }
-    if (
-      !(await manualRate.ensure(
+    validating.current = true;
+    try {
+      if (!(await manualRate.ensure(
         mode === 'immediate' ? draft.date : (due ?? draft.date),
         draft.currency,
         getCurrency(),
-      ))
-    )
-      return;
-    if (submitted.current) return;
+      ))) return;
+    } finally {
+      validating.current = false;
+    }
+    if (submitted.current || !receipts.canSave()) return;
 
     const transaction = buildTransaction(
       { ...draft, standingOrder: !!draft.standingOrder && standingAllowed && !pending },
@@ -389,6 +392,8 @@ export function TransactionForm({
               )}
 
               <AttachmentsField
+                processing={receipts.processing}
+                setProcessing={receipts.setProcessing}
                 images={receipts.images}
                 onChange={receipts.setImages}
                 loading={receipts.loading}
@@ -399,7 +404,7 @@ export function TransactionForm({
           )}
 
           <p className="muted small">{`הפעולה תישמר ב: ${nameOf(space)}`}</p>
-          <button type="submit" className="btn btn-primary" disabled={finishing}>
+          <button type="submit" className="btn btn-primary" disabled={finishing || receipts.processing || receipts.loading}>
             {existing ? 'שמירת שינויים' : 'שמירה'}
           </button>
         </form>

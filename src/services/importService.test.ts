@@ -15,16 +15,15 @@ vi.mock('./transactionService', () => ({
 }));
 vi.mock('firebase/firestore', () => ({
   doc: (collection: string, id: string) => `${collection}/${id}`,
-  writeBatch: () => {
+  runTransaction: async (_db: unknown, run: (tx: unknown) => Promise<void>) => {
     const writes = new Map<string, unknown>();
-    return {
+    await run({
+      get: async (ref: string) => ({ exists: () => store.docs.has(ref) }),
       set: (ref: string, item: unknown) => { writes.set(ref, item); },
-      commit: () => {
-        store.sizes.push(writes.size);
-        for (const [ref, item] of writes) store.docs.set(ref, item);
-        return store.ack();
-      },
-    };
+    });
+    store.sizes.push(writes.size);
+    for (const [ref, item] of writes) store.docs.set(ref, item);
+    return store.ack();
   },
 }));
 
@@ -58,7 +57,7 @@ it('writes 200+200+1 in the requested business and reuses the same document ids 
     await expect(write.settled).resolves.toBeUndefined();
   }
   expect(vi.getTimerCount()).toBe(0);
-  expect(store.sizes).toEqual([200, 200, 1, 200, 200, 1]);
+  expect(store.sizes).toEqual([200, 200, 1, 0, 0, 0]);
   expect(store.docs.size).toBe(401);
   expect([...store.docs.keys()]).toEqual(items.map(t => `users/${uid}/businessTransactions/${t.id}`));
   expect(store.docs.get(`users/${uid}/businessTransactions/${items[0]!.id}`)).toEqual(items[0]);
@@ -87,4 +86,11 @@ it('rejects rather than reports queued if acknowledgment already failed', async 
   store.ack.mockRejectedValueOnce(error);
   await expect(commitImport(uid, HOUSEHOLD_SPACE, [row])).rejects.toBe(error);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('preserves edits made on another device before retry', async () => {
+  const ref = 'users/' + uid + '/householdTransactions/' + row.id;
+  store.docs.set(ref, { ...row, note: 'edited' });
+  await commitImport(uid, HOUSEHOLD_SPACE, [row]);
+  expect(store.docs.get(ref)).toMatchObject({ note: 'edited' });
 });

@@ -5,7 +5,8 @@ import { SyncNoticeProvider, useSyncNotice } from './features/sync/SyncNotice';
 import { describeError } from './services/authErrors';
 import { useLang } from './i18n/useLang';
 import { InstallReminder } from './features/install/InstallOffers';
-import { lazy, Suspense, type ComponentType } from 'react';
+import { Suspense, type ComponentType, type ComponentProps } from 'react';
+import { retryScreen } from './components/retryScreen';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { FullScreenMessage } from './components/FullScreenMessage';
 import { useAuth } from './features/auth/AuthContext';
@@ -40,36 +41,11 @@ import { Capacitor } from '@capacitor/core';
 
 /**
  * מסכים שאינם חלק מהכניסה הראשונה נטענים לפי הצורך, כדי שהחבילה הראשית תהיה קטנה וההפעלה מהירה.
- * אם הקובץ של המסך כבר לא קיים בשרת (פורסמה גרסה חדשה בזמן שהאפליקציה פתוחה), טוענים את האפליקציה מחדש פעם אחת.
  */
-const RELOAD_KEY = 'ff.chunkReload.v1';
 // The selected export retains its concrete props via M[K]; the constraint accepts any component.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function lazyScreen<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
-  return lazy(async () => {
-    try {
-      const module = await load();
-      try {
-        sessionStorage.removeItem(RELOAD_KEY);
-      } catch {
-        /* אחסון חסום */
-      }
-      return { default: module[name] };
-    } catch (error) {
-      let already = true;
-      try {
-        already = sessionStorage.getItem(RELOAD_KEY) === '1';
-        if (!already) sessionStorage.setItem(RELOAD_KEY, '1');
-      } catch {
-        already = true;
-      }
-      if (!already) {
-        window.location.reload();
-        return new Promise<never>(() => undefined);
-      }
-      throw error;
-    }
-  });
+  return retryScreen<ComponentProps<M[K]>>(async () => ({ default: (await load())[name] }));
 }
 const TransactionListScreen = lazyScreen(() => import('./features/transactions/TransactionListScreen'), 'TransactionListScreen');
 const TransactionFormScreen = lazyScreen(() => import('./features/transactions/TransactionFormScreen'), 'TransactionFormScreen');

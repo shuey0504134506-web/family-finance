@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { LocalDb, parentOf, type DocData } from '../db/localDb';
 import { SyncEngine, type Cloud, type Remote, type Target } from './engine';
+import { groupDigest, type OutboxGroup } from '../db/outbox';
+import { applyAtomicGroup } from './atomicCommit';
 
 class FakeCloud implements Cloud {
   docs = new Map<string, DocData>();
@@ -15,6 +17,19 @@ class FakeCloud implements Cloud {
   async read(t: Target) { this.check(); if (this.deniedRead.has(t.path)) throw Object.assign(new Error('x'), { code: 'permission-denied' }); return this.list(t); }
   async write(p: string, d: DocData) { this.check(); if (this.denied.has(p)) throw Object.assign(new Error('x'), { code: 'permission-denied' }); this.writes.push(p); this.docs.set(p, structuredClone(d)); this.fire(); }
   async remove(p: string) { this.check(); this.docs.delete(p); this.fire(); }
+  async commitGroup(uid: string, group: OutboxGroup) {
+    this.check();
+    const staged = new Map<string, DocData | null>();
+    // Mirror receipt+all-or-nothing transaction; no real provider calls.
+    await applyAtomicGroup({
+      read: async p => this.docs.get(p) ?? null,
+      write: (p,d) => { if(this.denied.has(p)) throw Object.assign(Error('denied'),{code:'permission-denied'}); staged.set(p,structuredClone(d)); },
+      remove: p => { if(this.denied.has(p)) throw Object.assign(Error('denied'),{code:'permission-denied'}); staged.set(p,null); },
+      receipt: (p,digest) => { staged.set(p,{digest}); },
+    },uid,group,await groupDigest(group),()=>undefined);
+    for(const [p,d] of staged){ if(d===null)this.docs.delete(p);else this.docs.set(p,d); if(!p.includes('/desktopSyncReceipts/'))this.writes.push(p); }
+    this.fire();
+  }
   watch(t: Target, cb: (l: Remote[]) => void) { const w = { t, cb }; this.watchers.push(w); return () => { this.watchers = this.watchers.filter((x) => x !== w); }; }
   fire() { for (const w of this.watchers) w.cb(this.list(w.t)); }
   private check() { if (this.down) throw Object.assign(new Error('net'), { code: 'unavailable' }); }
@@ -29,8 +44,8 @@ describe('SyncEngine', () => {
     const c = new FakeCloud();
     const { db, eng } = make(c);
     const path = `${tx}/race`;
-    const write = c.write.bind(c);
-    c.write = async (p, d) => { if (d.v === 1) db.set(p, { v: 2 }); await write(p, d); };
+    const write = c.commitGroup.bind(c);
+    c.commitGroup = async (uid, group) => { if (group.writes[0]?.value?.v === 1) db.set(path, { v: 2 }); await write(uid,group); };
     db.set(path, { v: 1 });
     await eng.syncNow();
     expect(db.get(path)?.data.v).toBe(2);
@@ -42,8 +57,8 @@ describe('SyncEngine', () => {
   it('does not continue cloud writes after the session is stopped', async () => {
     const c = new FakeCloud();
     const { db, eng } = make(c);
-    const write = c.write.bind(c);
-    c.write = async (p, d) => { await write(p, d); eng.stop(); };
+    const write = c.commitGroup.bind(c);
+    c.commitGroup = async (uid,group) => { await write(uid,group); eng.stop(); };
     db.set(`${tx}/one`, { v: 1 });
     db.set(`${tx}/two`, { v: 2 });
     await eng.syncNow();
@@ -122,18 +137,17 @@ describe('SyncEngine', () => {
     expect(seen.at(-1)).toBe('offline');
     expect(db.get(`${tx}/a`)).not.toBeNull();
   });
-  it('דחייה לצמיתות: approvals נזרקת, מסמך רגיל נשאר ומדווח כשגיאה', async () => {
+  it('rejecting one group does not publish later dependent groups', async () => {
     const c = new FakeCloud();
-    c.denied.add(`approvals/${U}`).add(`${tx}/bad`);
+    c.denied.add(`${tx}/bad`);
     const { db, eng } = make(c);
-    db.set(`approvals/${U}`, { status: 'pending' });
     db.set(`${tx}/bad`, { v: 1 });
     db.set(`${tx}/good`, { v: 1 });
     const seen: string[] = [];
     eng.onStatus((s) => seen.push(s.kind));
     await eng.syncNow();
-    expect(c.docs.has(`${tx}/good`)).toBe(true);
-    expect(db.pendingPaths().map(([p]) => p)).toEqual([`${tx}/bad`]);
+    expect(c.docs.has(`${tx}/good`)).toBe(false);
+    expect(db.pendingPaths().map(([p]) => p)).toEqual([`${tx}/bad`,`${tx}/good`]);
     expect(seen.at(-1)).toBe('error');
   });
   it('הודעות: נמשכות רק של המשתמש, ולא נמחקות הודעות של אחרים שלא אצלנו', async () => {
@@ -207,4 +221,96 @@ it('syncs account photos, background presets and explicit removal on Windows', a
   db.set(photo, { value: null });
   await eng.syncNow();
   expect(cloud.docs.get(photo)).toEqual({ value: null });
+});
+
+it('remote conflict leaves all writes in a multi-doc group pending and blocks dependent groups', async () => {
+  const cloud=new FakeCloud(), {db,eng}=make(cloud);
+  const p=tx+'/a', q=tx+'/b', category='users/u1/categories/c';
+  cloud.docs.set(p,{v:1}); cloud.docs.set(category,{active:true});
+  await eng.syncNow();
+  db.batch([()=>db.delete(p),()=>db.set(q,{v:1})],[{path:category,known:true,value:{active:true}}]);
+  db.set(q,{v:3});
+  cloud.docs.set(category,{active:false});
+  await eng.syncNow();
+  expect(cloud.docs.get(p)).toEqual({v:1});
+  expect(cloud.docs.has(q)).toBe(false);
+  expect(db.get(q)?.data).toEqual({v:3});
+  expect(db.pendingGroupCount).toBe(2);
+  expect(eng.status).toMatchObject({kind:'error',conflict:'changed'});
+});
+
+it('stale desktop debt conflicts instead of erasing a mobile payment', async () => {
+  const cloud=new FakeCloud(), {db,eng}=make(cloud);
+  const path='users/u1/debts/d';
+  const base={amountAgorot:100000,payments:[]};
+  const phone={amountAgorot:100000,payments:[{id:'phone',amountAgorot:10000}]};
+  const local={amountAgorot:100000,payments:[{id:'desktop',amountAgorot:20000}]};
+  cloud.docs.set(path,base); await eng.syncNow(); db.set(path,local);
+  cloud.docs.set(path,phone);
+  await eng.syncNow();
+  expect(cloud.docs.get(path)).toEqual(phone);
+  expect(db.get(path)?.data).toEqual(local);
+  expect(db.pendingGroupCount).toBe(1);
+  expect(eng.status).toMatchObject({kind:'error',conflict:'changed'});
+});
+
+it('a lost remote acknowledgement retries the same persistent receipt, then writes a newer local edit', async () => {
+  const cloud=new FakeCloud(), {db,eng}=make(cloud);
+  const path=tx+'/lost';db.set(path,{v:1});
+  const first=db.nextGroup()!;
+  const commit=cloud.commitGroup.bind(cloud);
+  cloud.commitGroup=async(uid,group)=>{await commit(uid,group);db.set(path,{v:2});throw Object.assign(Error('lost ack'),{code:'unavailable'});};
+  await eng.syncNow();
+  expect(db.pendingGroupCount).toBe(2);
+  expect(cloud.docs.get(path)).toEqual({v:1});
+  cloud.commitGroup=commit;
+  const copy=new LocalDb(JSON.parse(JSON.stringify(db.state)),true);
+  const reopened=make(cloud,copy);
+  expect(copy.nextGroup()?.id).toBe(first.id);
+  await reopened.eng.syncNow();
+  expect(cloud.writes).toEqual([path,path]);
+  expect(cloud.docs.get(path)).toEqual({v:2});
+  expect(copy.pendingCount).toBe(0);
+});
+
+it('unknown legacy queue stays pending instead of guessing a remote base',async()=>{
+  const path=tx+'/legacy';
+  const cloud=new FakeCloud();cloud.docs.set(path,{v:99});
+  const db=new LocalDb({docs:{[path]:{v:1}},outbox:{[path]:'set'}},true);
+  const {eng}=make(cloud,db); await eng.syncNow();
+  expect(cloud.docs.get(path)).toEqual({v:99});
+  expect(db.get(path)?.data).toEqual({v:1});
+  expect(eng.status).toMatchObject({kind:'error',conflict:'legacy'});
+});
+
+it('does not send a group before its encrypted persistence succeeds', async()=>{
+  const cloud=new FakeCloud(), db=new LocalDb(undefined,true);
+  db.set(tx+'/durability',{v:1});
+  const eng=new SyncEngine(db,cloud,U,null,()=>undefined,5,async()=>{throw Error('disk full')});
+  await eng.syncNow();
+  expect(cloud.writes).toEqual([]);
+  expect(db.pendingGroupCount).toBe(1);
+  expect(eng.status.kind).toBe('error');
+});
+
+it('continues local editing behind a blocked group without sending dependent or newer writes',async()=>{
+  const cloud=new FakeCloud(), {db,eng}=make(cloud);
+  const a=tx+'/conflict',b=tx+'/later';
+  cloud.docs.set(a,{v:1});await eng.syncNow();db.set(a,{v:2});cloud.docs.set(a,{v:3});
+  await eng.syncNow();expect(eng.status).toMatchObject({kind:'error',conflict:'changed'});
+  db.set(b,{v:4});
+  const copy=new LocalDb(JSON.parse(JSON.stringify(db.state)),true), restarted=make(cloud,copy);
+  await restarted.eng.syncNow();
+  expect(cloud.docs.get(a)).toEqual({v:3});expect(cloud.docs.has(b)).toBe(false);
+  expect(copy.get(a)?.data).toEqual({v:2});expect(copy.get(b)?.data).toEqual({v:4});
+  expect(copy.pendingGroupCount).toBe(2);
+});
+
+it('normal vault upgrade with zero pending keeps sync functional',async()=>{
+  const path=tx+'/existing', cloud=new FakeCloud();cloud.docs.set(path,{v:1});
+  const db=new LocalDb({docs:{[path]:{v:1}},outbox:{}},true);
+  const {eng}=make(cloud,db);
+  expect(db.hasLegacyPending()).toBe(false);
+  await eng.syncNow();db.set(path,{v:2});await eng.syncNow();
+  expect(cloud.docs.get(path)).toEqual({v:2});expect(db.pendingCount).toBe(0);
 });

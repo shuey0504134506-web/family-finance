@@ -13,12 +13,16 @@ it('retains both system alerts, suppresses same-day repeats and expires old noti
   expect(recordNotice(list, orders, now + 61 * 86400000)).toHaveLength(1);
 });
 
-it('keeps the existing same-day row and replaces previous-day matches for popups only', () => {
+it('upgrades a same-day non-popup and replaces previous-day matches for popups only', () => {
   const now = new Date(2026, 11, 3, 12).getTime();
   const later = new Date(2026, 11, 4, 12).getTime();
   const body = 'synthetic reminder';
   const old = recordNotice([], body, now, 'backup');
-  expect(recordNotice(old, body, now + 10, 'backup', true)).toEqual(old);
+  const upgraded = recordNotice(old, body, now + 10, 'backup', true);
+  expect(upgraded).toHaveLength(1);
+  expect(upgraded[0].popup).toBe(true);
+  expect(upgraded[0].id).not.toBe(old[0].id);
+  expect(recordNotice(upgraded, body, now + 20, 'backup', true)).toEqual(upgraded);
   const newer = recordNotice(old, body, later, 'backup', true);
   expect(newer).toHaveLength(1);
   expect(newer[0]).toMatchObject({ popup: true, date: later });

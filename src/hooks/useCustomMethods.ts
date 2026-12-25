@@ -6,7 +6,6 @@ import {
   choiceKey,
   choiceText,
   planCustomPaymentAdd,
-  planCustomPaymentRemoval,
   type PaymentChoice,
 } from '../domain/payment';
 import type { TransactionType } from '../domain/types';
@@ -55,7 +54,7 @@ export function usePaymentOptions(uid: string, type: TransactionType) {
     }
     const plan = planCustomPaymentAdd(label, custom, type);
     if (plan.kind === 'invalid') return plan.error;
-    saveCustomMethods(uid, plan.methods).catch(fail);
+    saveCustomMethods(uid, type, { kind: 'add', label }).catch(fail);
     select(plan.selection);
     return null;
   }
@@ -63,7 +62,7 @@ export function usePaymentOptions(uid: string, type: TransactionType) {
   function remove(choice: PaymentChoice) {
     if (choice.method !== 'other') return toggle(choice.method);
     if (!choice.label) return false;
-    saveCustomMethods(uid, planCustomPaymentRemoval(choice.label, custom, type)).catch(fail);
+    saveCustomMethods(uid, type, { kind: 'remove', label: choice.label }).catch(fail);
     return true;
   }
   return { options, hidden, add, remove, has: (key: string) => options.some(c => choiceKey(c) === key) };
