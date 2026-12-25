@@ -351,3 +351,67 @@ describe('רענון שחזור בכניסה', () => {
     expect(c.getState().phase).toBe('in');
   });
 });
+
+it('preserves unsynced local transactions when the account index is missing', async () => {
+  const storage = memory();
+  const cloud = new FakeCloudAuth();
+  let online = true;
+  const build = () => new Controller(storage, cloud, async () => undefined,
+    { iterations: 1000, debounceMs: 5 }, () => online);
+  const a = build();
+  await a.boot();
+  await a.signUpOnline(input, 'synthetic-password');
+  await a.syncNow();
+  const id = a.getState().me!.id;
+  const path = `users/${id}/householdTransactions/unsynced`;
+  online = false;
+  a.setOnline(false);
+  a.db!.set(path, { amountAgorot: 3199 });
+  await a.logout();
+  expect(cloud.docs.has(path)).toBe(false);
+  await storage.remove('accounts.json');
+
+  online = true;
+  const b = build();
+  await b.boot();
+  expect(b.getState().accounts).toEqual([]);
+  await b.firstOnlineLogin(input.email, 'synthetic-password');
+  expect(b.db!.get(path)?.data.amountAgorot).toBe(3199);
+  await b.logout();
+  expect(b.getState().accounts.map(row => row.id)).toContain(id);
+});
+
+it('never replaces an orphaned vault when the cloud and local passwords differ', async () => {
+  const storage = memory();
+  const cloud = new FakeCloudAuth();
+  let online = true;
+  const build = () => new Controller(storage, cloud, async () => undefined,
+    { iterations: 1000, debounceMs: 5 }, () => online);
+  const a = build();
+  await a.boot();
+  await a.signUpOnline(input, 'old-local-password');
+  await a.syncNow();
+  const id = a.getState().me!.id;
+  const path = `users/${id}/householdTransactions/unsynced`;
+  online = false;
+  a.setOnline(false);
+  a.db!.set(path, { amountAgorot: 4999 });
+  await a.logout();
+  const original = await storage.read(`vault-${id}.json`);
+  await storage.remove('accounts.json');
+  cloud.users.get(input.email)!.password = 'new-cloud-password';
+
+  online = true;
+  const b = build();
+  await b.boot();
+  await expect(b.firstOnlineLogin(input.email, 'new-cloud-password')).rejects
+    .toMatchObject({ code: 'app/local-password-required' });
+  expect(await storage.read(`vault-${id}.json`)).toBe(original);
+  expect(cloud.docs.has(path)).toBe(false);
+  expect(cloud.signedIn).toBeNull();
+  expect(b.getState().phase).toBe('picker');
+  expect(b.getState().accounts.map(row => row.id)).toContain(id);
+  await b.unlock(id, 'old-local-password');
+  expect(b.db!.get(path)?.data.amountAgorot).toBe(4999);
+  await b.logout();
+});

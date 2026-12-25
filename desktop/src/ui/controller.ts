@@ -84,10 +84,36 @@ export class Controller {
     if (!this.isOnline()) throw appErr('app/offline');
     const cu = await this.cloud.signIn(email, password);
     const existing = this.state.accounts.find((a) => a.id === cu.uid);
-    if (existing) {
-      try { await this.unlock(cu.uid, password); return; } catch (e) { if (!(e instanceof WrongPassword)) throw e; }
-      await this.cloud.signOut();
-      throw appErr('app/local-password-required');
+    if (existing || await this.session.hasVault(cu.uid)) {
+      let u: Unlocked;
+      try {
+        u = await this.session.unlock(cu.uid, password);
+      } catch (error) {
+        await this.cloud.signOut();
+        if (!(error instanceof WrongPassword)) throw error;
+        if (!existing) {
+          // Cloud sign-in has already authenticated this UID. Restore only its
+          // picker entry so the older local password can reopen the vault.
+          // Never modify the encrypted data without its local password.
+          await this.session.updateIndex({ id: cu.uid, uid: cu.uid, email: cu.email, displayName: cu.displayName, kind: 'online' });
+          this.set({ accounts: await this.session.list() });
+        }
+        throw appErr('app/local-password-required');
+      }
+      if (!existing) {
+        // The authenticated vault survived a missing index entry. Repair the
+        // index before entering it; never replace its ledger with a cloud copy.
+        try {
+          await this.session.updateIndex(u.meta);
+          this.set({ accounts: await this.session.list() });
+        } catch (error) {
+          await u.lock().catch(() => undefined);
+          await this.cloud.signOut();
+          throw error;
+        }
+      }
+      await this.enter(u, password);
+      return;
     }
     const u = await this.session.createOnline(cu, password);
     u.db.hydrated = false;

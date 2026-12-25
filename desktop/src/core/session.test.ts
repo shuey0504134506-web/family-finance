@@ -162,3 +162,51 @@ it('encrypted recovery copy retains the immutable pending groups without plainte
   await u.lock();
   await expect(u.exportEncryptedVault()).rejects.toThrow();
 });
+
+it('refuses to create a vault over existing ciphertext even when the index was lost', async () => {
+  const st = memory();
+  const s = new Session(st, opts);
+  const user = { uid: 'synthetic-existing', email: 'example@example.invalid', displayName: 'Example' };
+  const a = await s.createOnline(user, 'old-password');
+  const name = `vault-${user.uid}.json`;
+  const path = `users/${user.uid}/householdTransactions/unsynced`;
+  a.db.set(path, { amountAgorot: 4299 });
+  await a.lock();
+  const previous = await st.read(name);
+  await st.remove('accounts.json');
+  await expect(s.createOnline(user, 'new-password')).rejects
+    .toMatchObject({ code: 'app/local-password-required' });
+  expect(await st.read(name)).toBe(previous);
+  const opened = await s.unlock(user.uid, 'old-password');
+  expect(opened.db.get(path)?.data.amountAgorot).toBe(4299);
+  expect(opened.db.pendingCount).toBe(1);
+  await opened.lock();
+});
+
+it('rejects a vault stored under a different account identifier', async () => {
+  const st = memory();
+  const s = new Session(st, opts);
+  const a = await s.createOnline({ uid: 'source', email: 'source@example.invalid', displayName: 'Source' }, 'same-password');
+  await a.lock();
+  const raw = (await st.read('vault-source.json'))!;
+  await st.write('vault-destination.json', raw);
+  await expect(s.unlock('destination', 'same-password')).rejects.toThrow('Vault account mismatch');
+  expect(await st.read('vault-destination.json')).toBe(raw);
+});
+
+it('allows only one competing creation for the same local vault', async () => {
+  const st = memory();
+  const s = new Session(st, opts);
+  const user = { uid: 'same-uid', email: 'example@example.invalid', displayName: 'Example' };
+  const results = await Promise.allSettled([
+    s.createOnline(user, 'first-password'),
+    s.createOnline(user, 'second-password'),
+  ]);
+  expect(results[0]?.status).toBe('fulfilled');
+  expect(results[1]?.status).toBe('rejected');
+  expect(await s.list()).toHaveLength(1);
+  await expect(s.unlock(user.uid, 'second-password')).rejects.toBeInstanceOf(WrongPassword);
+  const opened = await s.unlock(user.uid, 'first-password');
+  expect(opened.meta.uid).toBe(user.uid);
+  await opened.lock();
+});
