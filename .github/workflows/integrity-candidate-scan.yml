@@ -40,7 +40,9 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           current=$(find candidate/android -type f -name '*.apk')
           "$tools/apksigner" verify --verbose --print-certs "$current" | tee "$RUNNER_TEMP/verified-cert.txt"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: dbbe2528639ca171ce407587391aae3b46b9d3ea150fcbfbf29570d37fafddc4' "$RUNNER_TEMP/verified-cert.txt"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/verified-cert.txt"
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/verified-cert.txt"
+          grep -Fx 'V2 Signer: certificate SHA-256 digest: dbbe2528639ca171ce407587391aae3b46b9d3ea150fcbfbf29570d37fafddc4' "$RUNNER_TEMP/verified-cert.txt"
           "$tools/aapt" dump badging "$current" > "$RUNNER_TEMP/candidate.package"
           grep "^package: name='com.familyfinance.app'" "$RUNNER_TEMP/candidate.package"
           next=$(awk -F"'" '/^package:/{print $4}' "$RUNNER_TEMP/candidate.package")
@@ -56,5 +58,11 @@ jobs:
           sudo freshclam || test -f /var/lib/clamav/daily.cvd || test -f /var/lib/clamav/daily.cld
           clamscan --version
           find candidate -type f \( -name '*.apk' -o -name '*.exe' \) -print0 | xargs -0 -n1 -P3 clamscan --bytecode-timeout=180000 --max-scantime=1500000 --fail-if-cvd-older-than=3 --max-filesize=900M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes 2>&1 | tee scan-results.txt
-          ! grep -Ei 'warning|timed out|failed to run|exceeded time|error:' scan-results.txt
+          if grep -Ei 'warning|timed out|failed to run|exceeded time|error:' scan-results.txt; then exit 1; fi
+          test "$(grep -Ec '^Infected files: 0
+          date -u
+ scan-results.txt)" -eq 3
+          test "$(grep -Ec '^Scanned files: 1
+          date -u
+ scan-results.txt)" -eq 3
           date -u
