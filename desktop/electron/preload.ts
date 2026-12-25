@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('desktopStore', {
     ipcRenderer.on('store:close-request', listener);
     return () => ipcRenderer.removeListener('store:close-request', listener);
   },
+  exportVault: (name: string, language: 'he' | 'en'): Promise<boolean> => ipcRenderer.invoke('store:export-vault', name, language),
   where: (): Promise<string> => ipcRenderer.invoke('store:where'),
 });
 

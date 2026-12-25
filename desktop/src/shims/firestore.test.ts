@@ -116,3 +116,28 @@ describe('local transaction attempts', () => {
     expect(observed).toEqual([['prior'], ['replacement']]);
   });
 });
+
+it('awaits encrypted local persistence and retains the queued change on failure', async()=>{
+ const local=new LocalDb(undefined,true);setActiveDb(local);
+ const ref=doc(db,'users','synthetic','debts','debt');
+ local.onDurableWrite=async()=>{throw Error('disk full')};
+ await expect(setDoc(ref,{amountAgorot:100})).rejects.toThrow('disk full');
+ expect(local.get(ref.path)?.data).toEqual({amountAgorot:100});
+ expect(local.pendingGroupCount).toBe(1);
+ let persisted=false;local.onDurableWrite=async()=>{persisted=true};
+ await setDoc(ref,{amountAgorot:200});
+ expect(persisted).toBe(true);expect(local.pendingGroupCount).toBe(2);
+});
+
+it('retains a transaction read-only prerequisite and pins batch to its original account',async()=>{
+ const local=new LocalDb(undefined,true),other=new LocalDb(undefined,true);
+ const prerequisite=doc(db,'users','synthetic','categories','category');
+ const target=doc(db,'users','synthetic','debts','debt');
+ local.applyRemote(prerequisite.path,{active:true});setActiveDb(local);
+ await runTransaction(db,async tx=>{await tx.get(prerequisite);tx.set(target,{amountAgorot:100})});
+ expect(local.nextGroup()?.reads).toEqual([{path:prerequisite.path,known:true,value:{active:true}},{path:target.path,known:true,value:null}]);
+ const batch=writeBatch(db);batch.delete(target);setActiveDb(other);
+ await expect(batch.commit()).rejects.toThrow('Account changed');
+ expect(local.get(target.path)?.data).toEqual({amountAgorot:100});
+ expect(other.pendingCount).toBe(0);
+});

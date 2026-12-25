@@ -18,6 +18,8 @@ import { derivedCandidates } from '../core/recovery';
 import type { CloudAuth, CloudUser } from '../sync/firebaseCloud';
 import type { Cloud, Remote, Target } from '../sync/engine';
 import { parentOf } from '../db/localDb';
+import { applyAtomicGroup } from '../sync/atomicCommit';
+import { groupDigest } from '../db/outbox';
 
 const memory = (): Storage => { const f = new Map<string, string>(); return { read: async (n) => f.get(n) ?? null, write: async (n, t) => void f.set(n, t), remove: async (n) => void f.delete(n) }; };
 
@@ -50,6 +52,11 @@ class FakeCloudAuth implements CloudAuth {
       async read(t: Target): Promise<Remote[]> { return [...docs].filter(([p, d]) => (t.kind === 'doc' ? p === t.path : parentOf(p) === t.path && (!t.where || d[t.where.field] === t.where.value))).map(([path, data]) => ({ path, data })); },
       async write(p, d) { docs.set(p, d); },
       async remove(p) { docs.delete(p); },
+      async commitGroup(uid,group) {
+        const staged=new Map<string,DocData|null>();
+        await applyAtomicGroup({read:async path=>docs.get(path)??null,write:(path,value)=>{staged.set(path,value)},remove:path=>{staged.set(path,null)},receipt:(path,digest)=>{staged.set(path,{digest})}},uid,group,await groupDigest(group),()=>undefined);
+        for(const [path,value] of staged) if(value===null)docs.delete(path);else docs.set(path,value);
+      },
       watch: () => () => undefined,
     };
   }

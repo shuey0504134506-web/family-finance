@@ -6,6 +6,7 @@ declare global {
       write(name: string, text: string): Promise<void>;
       remove(name: string): Promise<void>;
       onCloseRequest(handler: () => Promise<void>): () => void;
+      exportVault(name: string, language: 'he' | 'en'): Promise<boolean>;
       where(): Promise<string>;
     };
     desktopFiles?: {

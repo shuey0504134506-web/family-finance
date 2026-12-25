@@ -6,6 +6,8 @@
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 export type DocData = { [k: string]: Json };
 
+import { createGroup, encodedGroupBytes, type OutboxGroup, type ReadBase, type GroupWrite } from './outbox';
+
 export class IncrementValue {
   constructor(readonly by: number) {}
 }
@@ -13,6 +15,8 @@ export class IncrementValue {
 export interface DbState {
   docs: Record<string, DocData>;
   outbox: Record<string, 'set' | 'delete'>;
+  groups?: OutboxGroup[];
+  legacyOutbox?: Record<string, 'set' | 'delete'>;
 }
 
 export type Where = { field: string; op: '==' | '!=' | '<' | '<=' | '>' | '>=' | 'in' | 'array-contains'; value: unknown };
@@ -129,23 +133,45 @@ export class LocalDb {
   }
   private docs = new Map<string, DocData>();
   private outbox = new Map<string, 'set' | 'delete'>();
-  private revisions = new Map<string, number>();
-  private revision = 0;
+  private groups: OutboxGroup[] = [];
+  private groupBytes = 0;
+  private legacyOutbox = new Map<string, 'set' | 'delete'>();
+  private draft: { bases: Map<string, ReadBase>; writes: Map<string, GroupWrite> } | null = null;
+
   private listeners = new Set<Listener>();
   /** onChange נקרא אחרי כל שינוי מקומי או מרוחק, כדי לשמור לקובץ. */
   onChange: (() => void) | null = null;
+  /** Vault owner wires this to encrypted persistence; a user write is not acknowledged before it. */
+  onDurableWrite: (() => Promise<void>) | null = null;
+
+  persistLocalWrite(): Promise<void> { return this.onDurableWrite?.() ?? Promise.resolve(); }
   /** false עד שהמשיכה הראשונה מהענן הסתיימה (חשבון מקוון חדש במחשב). עד אז אסור להסיק שמסמך "חסר". */
   hydrated = true;
 
   constructor(state?: DbState, private readonly trackOutbox = false) {
     if (state) {
       for (const [p, d] of Object.entries(state.docs)) {this.docs.set(p, d);this.indexPath(p);}
-      for (const [p, o] of Object.entries(state.outbox ?? {})) this.outbox.set(p, o);
+      // Old vaults contain final paths but no atomic grouping or preconditions.
+      // Keep their complete local data and queue, never infer an original server state.
+      this.groups = structuredClone(state.groups ?? []);
+      this.groupBytes = this.groups.reduce((sum, group) => sum + encodedGroupBytes(group), 0);
+      const legacy = state.legacyOutbox ?? (state.groups === undefined ? state.outbox : {});
+      this.legacyOutbox = new Map(Object.entries(legacy));
+      this.rebuildOutbox();
+      // Any unexpected old pending path is also quarantined.
+      for (const [p, op] of Object.entries(state.outbox ?? {})) {
+        if (!this.outbox.has(p)) this.legacyOutbox.set(p, op);
+      }
+      this.rebuildOutbox();
     }
   }
 
   get state(): DbState {
-    return { docs: Object.fromEntries(this.docs), outbox: Object.fromEntries(this.outbox) };
+    return {
+      docs: Object.fromEntries(this.docs), outbox: Object.fromEntries(this.outbox),
+      ...(this.groups.length || this.legacyOutbox.size
+        ? { groups: structuredClone(this.groups), legacyOutbox: Object.fromEntries(this.legacyOutbox) } : {}),
+    };
   }
 
   get syncing(): boolean {
@@ -181,14 +207,44 @@ export class LocalDb {
     return spec.max === undefined ? rows : rows.slice(0, spec.max);
   }
 
+  private recordChange(path: string, value: DocData | null): OutboxGroup | null {
+    if (!this.trackOutbox) return null;
+    const base = { path, known: this.hydrated, value: this.get(path)?.data ?? null };
+    const write = { path, value: structuredClone(value) };
+    if (this.draft) {
+      if (!this.draft.bases.has(path)) this.draft.bases.set(path, base);
+      this.draft.writes.set(path, write);
+      return null;
+    }
+    const group = createGroup([base], [write]);
+    this.assertQueueCapacity(group);
+    return group;
+  }
+
+  private assertQueueCapacity(group: OutboxGroup): void {
+    // Bound local queue growth; if full retain the existing encrypted queue and
+    // reject the next mutation, rather than allow unbounded snapshots or data loss.
+    if (this.groups.length >= 2000 || this.groupBytes + encodedGroupBytes(group) > 32 * 1024 * 1024)
+      throw new Error('Pending sync queue full; export recovery copy before continuing');
+  }
+
+  private commitChange(group: OutboxGroup | null): void {
+    if (group) {
+      this.groups.push(group);
+      this.groupBytes += encodedGroupBytes(group);
+      for (const write of group.writes) this.outbox.set(write.path, write.value === null ? 'delete' : 'set');
+    }
+    this.touched();
+  }
+
   // ---- כתיבה (מקומית) ----
   set(path: string, data: Record<string, unknown>, merge = false): void {
     this.assertWritable();
     const base: DocData = merge && this.docs.has(path) ? structuredClone(this.docs.get(path)!) : {};
     mergeInto(base, data);
+    const group = this.recordChange(path, base);
     this.docs.set(path, base);this.indexPath(path);
-    this.mark(path, 'set');
-    this.touched();
+    this.commitChange(group);
   }
 
   update(path: string, patch: Record<string, unknown>): void {
@@ -197,45 +253,62 @@ export class LocalDb {
     if (!cur) throw Object.assign(new Error('not-found'), { code: 'not-found' });
     const next = structuredClone(cur);
     for (const [k, v] of Object.entries(patch)) setPath(next, k, v);
+    const group = this.recordChange(path, next);
     this.docs.set(path, next);
-    this.mark(path, 'set');
-    this.touched();
+    this.commitChange(group);
   }
 
   delete(path: string): void {
     this.assertWritable();
     if (!this.docs.has(path)) return;
+    const group = this.recordChange(path, null);
     this.docs.delete(path);this.collections.get(parentOf(path))?.delete(path);
-    this.mark(path, 'delete');
-    this.touched();
+    this.commitChange(group);
   }
 
-  /** כמה פעולות כתיבה כאחת (writeBatch): מדווח פעם אחת ורק אם הצליחו כולן. */
-  batch(ops: (() => void)[]): void {
+  /** Atomic local batch; a real server commit receives all writes plus all read prerequisites. */
+  batch(ops: (() => void)[], reads: readonly ReadBase[] = []): void {
     this.assertWritable();
+    if (this.silent) throw new Error('Nested batch');
     const snapshot = this.state;
-    const revisions = new Map(this.revisions);
+    let group: OutboxGroup | null = null;
     try {
       this.silent = true;
+      if (this.trackOutbox) this.draft = { bases: new Map(reads.map(read => [read.path, structuredClone(read)])), writes: new Map() };
       for (const op of ops) op();
+      if (this.draft?.writes.size) {
+        group = createGroup([...this.draft.bases.values()], [...this.draft.writes.values()]);
+        this.assertQueueCapacity(group);
+      }
     } catch (e) {
       this.docs = new Map(Object.entries(snapshot.docs));
       this.collections.clear();for(const path of this.docs.keys())this.indexPath(path);
-      this.outbox = new Map(Object.entries(snapshot.outbox));
-      this.revisions = revisions;
       throw e;
     } finally {
+      this.draft = null;
       this.silent = false;
     }
-    this.touched();
+    this.commitChange(group);
   }
   private silent = false;
 
-  private mark(path: string, op: 'set' | 'delete'): void {
-    if (this.trackOutbox) {
-      this.outbox.set(path, op);
-      this.revisions.set(path, ++this.revision);
-    }
+  private rebuildOutbox(): void {
+    this.outbox = new Map(this.legacyOutbox);
+    for (const group of this.groups) for (const write of group.writes)
+      this.outbox.set(write.path, write.value === null ? 'delete' : 'set');
+  }
+
+  get pendingGroupCount(): number { return this.groups.length; }
+  hasLegacyPending(): boolean { return this.legacyOutbox.size > 0; }
+  nextGroup(): OutboxGroup | undefined { return structuredClone(this.groups[0]); }
+
+  /** Acknowledge only the immutable FIFO group that the cloud committed. */
+  ackGroup(id: string): void {
+    this.assertWritable();
+    if (this.groups[0]?.id !== id) throw new Error('Outbox group changed');
+    this.groupBytes -= encodedGroupBytes(this.groups.shift()!);
+    this.rebuildOutbox();
+    this.touched();
   }
 
   // ---- יישום שינויים מהענן (בלי לסמן כממתין) ----
@@ -245,19 +318,6 @@ export class LocalDb {
     if (data === null) {this.docs.delete(path);this.collections.get(parentOf(path))?.delete(path);}
     else {this.docs.set(path, data);this.indexPath(path);}
     this.touched();
-  }
-
-  /** נקרא אחרי שהענן אישר כתיבה: מסיר מהתור רק אם לא נכתב שוב בינתיים. */
-  pendingRevision(path: string): number { return this.revisions.get(path) ?? 0; }
-  pendingOperation(path: string): 'set' | 'delete' | undefined { return this.outbox.get(path); }
-
-  ack(path: string, op: 'set' | 'delete', revision: number): void {
-    this.assertWritable();
-    if (this.outbox.get(path) === op && this.pendingRevision(path) === revision) {
-      this.outbox.delete(path);
-      this.revisions.delete(path);
-      this.touched();
-    }
   }
 
   pendingPaths(): [string, 'set' | 'delete'][] {

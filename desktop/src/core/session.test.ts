@@ -144,3 +144,21 @@ it('freezes edits during lock and keeps the key usable after a failed write', as
   expect(() => account.db.delete('a/b')).toThrow('locked');
   expect((await session.unlock(account.meta.id, 'test')).db.get('a/b')?.data.n).toBe(2);
 });
+
+it('encrypted recovery copy retains the immutable pending groups without plaintext ledger', async () => {
+  const original = memory();
+  const session = new Session(original, {iterations:1000,debounceMs:1});
+  const u = await session.createOnline({uid:'recover',email:'recover@example.com',displayName:'Recovery'},'password-123');
+  const path='users/recover/debts/d';
+  u.db.set(path,{note:'unique-private-debt-marker',amountAgorot:123});
+  const pending=u.db.nextGroup()!;
+  const copy=await u.exportEncryptedVault();
+  expect(copy).not.toContain('unique-private-debt-marker');
+  const recovered=memory();
+  await recovered.write('vault-recover.json',copy);
+  const opened=await new Session(recovered,{iterations:1000}).unlock('recover','password-123');
+  expect(opened.db.nextGroup()).toEqual(pending);
+  expect(opened.db.get(path)?.data).toEqual({note:'unique-private-debt-marker',amountAgorot:123});
+  await u.lock();
+  await expect(u.exportEncryptedVault()).rejects.toThrow();
+});

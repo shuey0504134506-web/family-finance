@@ -1,5 +1,16 @@
 /** מילון עברית -> אנגלית. מפתח: הטקסט העברי (רווחים מכווצים). {n} = ערך דינמי. */
 export const EN: Record<string, string> = {
+  "הקובץ המקומי יימחק. הנתונים שכבר סונכרנו נשארים בענן, אבל שינויים שעוד לא סונכרנו יאבדו. אם יש שינויים ממתינים, חזרו לחשבון ושמרו עותק מוצפן לפני ההסרה.": "The local file will be deleted. Synced data remains in the cloud, but unsynced changes will be lost. If changes are pending, return to the account and save an encrypted copy before removing it.",
+  "העותק המוצפן נשמר. שמרו עליו במקום בטוח.": "Encrypted copy saved. Keep it somewhere safe.",
+  "השמירה בוטלה.": "Saving was cancelled.",
+  "לא הצלחנו לייצא. הנתונים נשארו במחשב.": "Export failed. Your data remains on this computer.",
+  "נדרש בירור סנכרון · נשמר במחשב": "Sync needs review · saved on this computer",
+  "קיימים שינויים מגרסה קודמת שאין להם היסטוריית סנכרון מלאה.": "There are changes from an earlier version without a complete sync history.",
+  "הנתונים בשרת השתנו מאז העריכה במחשב.": "The server data changed since the edit on this computer.",
+  "השינויים נשמרו בכספת המקומית ולא דרסו נתונים בשרת. אפשר להמשיך לערוך במחשב; השינויים החדשים ימתינו לסנכרון. אין למחוק את החשבון או להתקין מחדש לפני בירור.": "Changes are saved in the local vault and did not overwrite server data. You can keep editing on this computer; new changes will wait for sync. Do not remove the account or reinstall before resolving this.",
+  "שמירת עותק מוצפן של השינויים": "Save an encrypted copy of changes",
+  "הקובץ כולל כספת מוצפנת לשחזור עתידי באמצעות סיסמת הכספת. עדיין אין ייבוא או מיזוג אוטומטי. שמרו גם את הכספת הקיימת; אין לשלוח את הקובץ או את הסיסמה לצד לא מוכר.": "The file contains an encrypted vault for future recovery with the vault password. Automatic import or merging is not yet available. Keep the existing vault too; never send the file or password to an unfamiliar party.",
+  "שמירת הכספת נכשלה. אל תסגרו את התוכנה עד שתוכלו לשמור עותק מוצפן.": "Vault saving failed. Do not close the program until you can save an encrypted copy.",
   "שיתוף הערות לפיתוח": "Share development notes",
   "המסך לא נטען. בדקו את החיבור ונסו שוב.": "Screen could not load. Check your connection and try again.",
   "הקבצים הועברו לשיתוף.": "Files shared.",

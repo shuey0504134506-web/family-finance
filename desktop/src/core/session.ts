@@ -48,6 +48,7 @@ export class Unlocked {
   ) {
     this.lastSync = lastSync;
     db.onChange = () => { this.revision++; this.schedule(); };
+    db.onDurableWrite = () => this.flushLatest();
   }
 
   private schedule(): void {
@@ -118,6 +119,16 @@ export class Unlocked {
     return this.file.recovery?.questions ?? null;
   }
 
+  /** Explicit offline recovery copy; never returns decrypted ledger or outbox content. */
+  async exportEncryptedVault(): Promise<string> {
+    if (this.closing) throw Error('Vault locked');
+    await this.flushLatest();
+    if (this.closing) throw Error('Vault locked');
+    const raw = await this.storage.read(vaultName(this.meta.id));
+    if (!raw || this.closing) throw Error('Vault unavailable');
+    return raw;
+  }
+
   /** האם הסיסמה נכונה (לאימות מחדש לפני פעולות רגישות). */
   async verifyPassword(password: string): Promise<boolean> {
     try { await unlockVault(this.file, password); return true; } catch { return false; }
@@ -137,6 +148,7 @@ export class Unlocked {
     this.closing = this.mutations.then(async () => {
       await this.enqueueWrite();
       this.db.onChange = null;
+      this.db.onDurableWrite = null;
       this.dataKey.fill(0);
     }).catch(error => {
       this.closing = null;

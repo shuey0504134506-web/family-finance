@@ -2,6 +2,7 @@ import type { LocalDb } from '../db/localDb';
 
 import { type SyncStatus, type Cloud, targetsFor, type Target, type Remote } from './syncTargets';
 import { isNetwork, isPermanent, DROP_ON_DENIED } from './syncErrors';
+import { syncConflict } from '../db/outbox';
 export { type Target, type Remote, type Cloud, type SyncStatus, targetsFor } from './syncTargets';
 
 export class SyncEngine {
@@ -10,7 +11,8 @@ export class SyncEngine {
   private again = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private offDb: (() => void) | null = null;
-  private failed = new Set<string>();
+  private failed = 0;
+  private conflict: 'legacy' | 'changed' | undefined;
   private stopped = true;
   private disposed = false;
   status: SyncStatus;
@@ -24,6 +26,7 @@ export class SyncEngine {
     private lastSync: number | null,
     private readonly onSynced: (at: number) => void = () => undefined,
     private readonly pushDelayMs = 1200,
+    private readonly persistPending: () => Promise<void> = async () => undefined,
   ) {
     this.status = { kind: 'idle', pending: db.pendingCount, lastSync };
   }
@@ -37,7 +40,7 @@ export class SyncEngine {
     const pending = this.db.pendingCount;
     this.status =
       kind === 'error'
-        ? { kind, pending, lastSync: this.lastSync, failed: this.failed.size }
+        ? { kind, pending, lastSync: this.lastSync, failed: this.failed, conflict: this.conflict }
         : ({ kind, pending, lastSync: this.lastSync } as SyncStatus);
     for (const l of [...this.listeners]) l(this.status);
   }
@@ -74,7 +77,7 @@ export class SyncEngine {
   }
 
   private schedulePush(): void {
-    if (this.timer || this.stopped || !this.online) return;
+    if (this.timer || this.stopped || !this.online || this.conflict) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.syncNow();
@@ -133,44 +136,53 @@ export class SyncEngine {
         }
       } while (this.again && !this.stopped);
       if (this.disposed) return;
+      this.db.hydrated = true;
+      if (this.failed > 0) { this.set('error'); return; }
       this.lastSync = Date.now();
       this.onSynced(this.lastSync);
-      this.db.hydrated = true;
-      this.set(this.failed.size > 0 ? 'error' : 'idle');
+      this.set('idle');
     } catch (e) {
+      if (!isNetwork(e)) this.failed = Math.max(this.failed, this.db.pendingCount, 1);
       this.set(isNetwork(e) ? 'offline' : 'error');
     }
   }
 
   private async push(): Promise<void> {
-    for (const [path, op] of this.db.pendingPaths()) {
+    this.failed = 0;
+    this.conflict = undefined;
+    if (this.db.hasLegacyPending()) {
+      this.failed = this.db.pendingCount;
+      this.conflict = 'legacy';
+      return;
+    }
+    // Bound one pass to the queue snapshot. Edits arriving during cloud I/O
+    // remain separate immutable groups, never overwritten by an acknowledgement.
+    for (let remaining = this.db.pendingGroupCount; remaining > 0; remaining--) {
       if (this.disposed) return;
-      // The queue may have changed while an earlier asynchronous write was in flight.
-      if (this.db.pendingOperation(path) !== op) continue;
-      const revision = this.db.pendingRevision(path);
+      const group = this.db.nextGroup();
+      if (!group) return;
       try {
-        if (op === 'set') {
-          const cur = this.db.get(path);
-          if (cur) await this.cloud.write(path, cur.data);
-          else {
-            this.db.ack(path, 'set', revision);
-            continue;
-          }
-        } else {
-          await this.cloud.remove(path);
-        }
+        if (!this.cloud.commitGroup) throw syncConflict('Atomic sync protocol unavailable');
+        // The local encrypted vault must durably contain the group before we send it.
+        await this.persistPending();
         if (this.disposed) return;
-        this.failed.delete(path);
-        this.db.ack(path, op, revision);
+        await this.cloud.commitGroup(this.uid, group);
       } catch (e) {
         if (this.disposed) return;
         if (isNetwork(e)) throw e;
-        if (isPermanent(e) && DROP_ON_DENIED(path)) {
-          this.db.ack(path, op, revision);
+        const only = group.writes.length === 1 && group.reads.length === 1 ? group.writes[0] : undefined;
+        if (only?.path === `usage/${this.uid}` && isPermanent(e) && DROP_ON_DENIED(only.path)) {
+          this.db.ackGroup(group.id);
           continue;
         }
-        this.failed.add(path);
+        this.failed = this.db.pendingCount;
+        this.conflict = (e as {code?:string})?.code === 'app/sync-conflict' ? 'changed' : undefined;
+        return;
       }
+      if (this.disposed) return;
+      this.db.ackGroup(group.id);
+      // A crash before this persistence may repeat the same receipt ID, which is idempotent.
+      await this.persistPending();
     }
   }
 

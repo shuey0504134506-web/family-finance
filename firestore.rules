@@ -457,6 +457,18 @@ service cloud.firestore {
     // ---------- הנתיבים ----------
 
     match /users/{uid} {
+      // Idempotent desktop atomic sync receipts: no financial fields, no update/delete/list.
+      // Owner only; the receipt does not grant permission to write any other document.
+      match /desktopSyncReceipts/{id} {
+        allow get: if profileAccess(uid);
+        allow create: if (isWriter(uid) || registering(uid)) && id.matches('[0-9a-f-]{36}')
+          && request.resource.data.keys().hasOnly(['digest', 'createdAt'])
+          && request.resource.data.keys().hasAll(['digest', 'createdAt'])
+          && request.resource.data.digest is string
+          && request.resource.data.digest.matches('[0-9a-f]{64}')
+          && request.resource.data.createdAt == request.time;
+      }
+
       match /notificationState/{id} {
         allow read: if isReader(uid);
         allow create, update: if isWriter(uid)
@@ -511,7 +523,8 @@ service cloud.firestore {
 
       match /settings/{settingsId} {
         allow read: if isReader(uid);
-        allow create, update: if (isWriter(uid) || (settingsId in ['firstRun','main'] && registering(uid)))
+        allow create, update: if (isWriter(uid) || (settingsId in ['firstRun','main'] && registering(uid)
+          && !exists(/databases/$(database)/documents/users/$(uid)/settings/$(settingsId))))
                               && ((settingsId == 'firstRun' && request.resource.data.keys().hasOnly(['completed']) && request.resource.data.completed is bool)
                                   || (settingsId == 'chequeMode' && request.resource.data.keys().hasOnly(['automatic']) && request.resource.data.automatic is bool)
                                   || (settingsId.matches('cheque_.{1,100}') && request.resource.data.keys().hasOnly(['kind','issued','scope','transaction'])
@@ -529,7 +542,8 @@ service cloud.firestore {
 
       match /businessProfile/{profileId} {
         allow read: if isReader(uid);
-        allow create, update: if (isWriter(uid) || registering(uid))
+        allow create, update: if (isWriter(uid) || (registering(uid)
+          && !exists(/databases/$(database)/documents/users/$(uid)/businessProfile/$(profileId))))
                               && profileId == 'main'
                               && validProfileDoc(request.resource.data);
         allow delete: if isWriter(uid);
@@ -537,7 +551,8 @@ service cloud.firestore {
 
       match /householdProfile/{profileId} {
         allow read: if isReader(uid);
-        allow create, update: if (isWriter(uid) || registering(uid))
+        allow create, update: if (isWriter(uid) || (registering(uid)
+          && !exists(/databases/$(database)/documents/users/$(uid)/householdProfile/$(profileId))))
                               && profileId == 'main'
                               && validProfileDoc(request.resource.data);
         allow delete: if isWriter(uid);

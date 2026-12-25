@@ -7,10 +7,12 @@ import {
   createUserWithEmailAndPassword, EmailAuthProvider, getAuth, reauthenticateWithCredential, sendPasswordResetEmail,
   signInWithEmailAndPassword, signOut, updatePassword, updateProfile, verifyBeforeUpdateEmail, reload, getIdToken, sendEmailVerification, type Auth,
 } from 'firebase-real/auth';
-import { collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, query, setDoc, where, type Firestore } from 'firebase-real/firestore';
+import { collection, deleteDoc, doc, getDocsFromServer, getDocFromServer, getFirestore, onSnapshot, query, runTransaction, serverTimestamp, setDoc, where, type Firestore } from 'firebase-real/firestore';
 import { getFunctions, httpsCallable } from 'firebase-real/functions';
 import type { DocData } from '../db/localDb';
 import type { Cloud, Remote, Target } from './engine';
+import { applyAtomicGroup, assertOwnedGroup } from './atomicCommit';
+import { assertGroup, groupDigest, stableJson, syncConflict } from '../db/outbox';
 import { getLang } from '../../../src/i18n/lang';
 
 export interface CloudUser { uid: string; email: string; displayName: string }
@@ -68,18 +70,73 @@ export function createFirebaseCloud(): CloudAuth {
     async read(t) {
       const { fs } = init();
       if (t.kind === 'doc') {
-        const s = await getDoc(doc(fs, t.path));
+        const s = await getDocFromServer(doc(fs, t.path));
         return s.exists() ? [{ path: t.path, data: s.data() as DocData }] : [];
       }
-      const s = await getDocs(queryOf(t));
+      const s = await getDocsFromServer(queryOf(t));
       return s.docs.map((d): Remote => ({ path: d.ref.path, data: d.data() as DocData }));
     },
     write: (path, data) => setDoc(doc(init().fs, path), data),
     remove: (path) => deleteDoc(doc(init().fs, path)),
+    async commitGroup(uid, group) {
+      const { fs } = init();
+      const checkAccount = () => { if (user().uid !== uid) throw syncConflict('Account changed'); };
+      checkAccount();
+      assertGroup(group);
+      // Approval bootstrap and write-only usage telemetry are intentionally separate
+      // singleton operations, never a fallback for financial or multi-doc writes.
+      const only = group.writes.length === 1 && group.reads.length === 1 ? group.writes[0] : undefined;
+      if (only?.path === `approvals/${uid}` && only.value?.status === 'pending') {
+        const ref = doc(fs, only.path);
+        await runTransaction(fs, async tx => {
+          const current = await tx.get(ref);
+          checkAccount();
+          if (!current.exists()) tx.set(ref, only.value!);
+        });
+        return;
+      }
+      if (only?.path === `usage/${uid}` && only.value) {
+        await setDoc(doc(fs, only.path), only.value);
+        return;
+      }
+      if (only?.path.startsWith('messages/') && only.path.split('/').length === 2 && only.value?.uid === uid
+          && group.reads[0]?.known && group.reads[0].value === null) {
+        // Message IDs are stable. Existing rows may have a server-only reply.
+        // Missing rows are not readable under the message rules, but create-only
+        // setDoc cannot overwrite an existing row even if its read was denied.
+        const ref = doc(fs, only.path);
+        try {
+          const snapshot = await getDocFromServer(ref);
+          checkAccount();
+          if (snapshot.exists()) {
+            const body = Object.fromEntries(Object.entries(snapshot.data() as DocData).filter(([key])=>['uid','email','text','createdAt'].includes(key)));
+            if (stableJson(body) !== stableJson(only.value)) throw syncConflict('Message ID already used');
+            return;
+          }
+        } catch (error) {
+          if ((error as {code?:string})?.code !== 'permission-denied') throw error;
+        }
+        checkAccount();
+        await setDoc(ref, only.value);
+        return;
+      }
+      assertOwnedGroup(uid, group);
+      const digest = await groupDigest(group);
+      checkAccount();
+      await runTransaction(fs, tx => applyAtomicGroup({
+        async read(path) {
+          const snap = await tx.get(doc(fs, path));
+          return snap.exists() ? snap.data() as DocData : null;
+        },
+        write: (path, value) => { tx.set(doc(fs, path), value); },
+        remove: path => { tx.delete(doc(fs, path)); },
+        receipt: (path, value) => { tx.set(doc(fs, path), {digest:value, createdAt:serverTimestamp()}); },
+      }, uid, group, digest, checkAccount));
+    },
     watch(t, onList, onError) {
       const { fs } = init();
       if (t.kind === 'doc') {
-        return onSnapshot(doc(fs, t.path), (s) => onList(s.exists() ? [{ path: t.path, data: s.data() as DocData }] : []), onError);
+        return onSnapshot(doc(fs, t.path), (s) => { if (!s.metadata.fromCache) onList(s.exists() ? [{ path: t.path, data: s.data() as DocData }] : []); }, onError);
       }
       return onSnapshot(queryOf(t), (s) => { if (!s.metadata.fromCache) onList(s.docs.map((d) => ({ path: d.ref.path, data: d.data() as DocData }))); }, onError);
     },

@@ -193,7 +193,7 @@ export class Controller {
       if (waitFirstPull) throw e;
       return;
     }
-    const engine = new SyncEngine(u.db, this.cloud.store(), u.meta.uid, u.lastSync, (at) => { u.lastSync = at; void u.flush().catch(() => undefined); });
+    const engine = new SyncEngine(u.db, this.cloud.store(), u.meta.uid, u.lastSync, (at) => { u.lastSync = at; void u.flush().catch(() => undefined); }, 1200, () => u.flushLatest());
     this.engine = engine;
     this.offEngine = engine.onStatus((s) => this.set({ sync: s }));
     if (waitFirstPull) {
@@ -214,6 +214,14 @@ export class Controller {
     beginRecoverySession(u.meta.uid, newPassword);
     this.set({ needsPasswordSync: false });
     this.connecting = this.connectCloud().catch(() => undefined);
+  }
+
+  async exportPendingVault(): Promise<string> {
+    const u = this.cur;
+    if (!u || u.meta.kind !== 'online' || !u.db.pendingCount) throw Error('No pending vault');
+    await u.exportEncryptedVault();
+    if (this.cur !== u) throw Error('Account changed');
+    return `vault-${u.meta.id}.json`;
   }
 
   /** שמירה מיידית של הקובץ (לפני סגירה) */
