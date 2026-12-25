@@ -8,6 +8,7 @@ permissions:
   actions: read
 jobs:
   browser_offline_flow:
+    if: ${{ false }} # Already passed on run 51834161662; retry native setup only.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -338,9 +339,10 @@ jobs:
         PY
         test -e /dev/kvm
         sudo chmod 666 /dev/kvm
-        "$ANDROID_HOME/emulator/emulator" -accel-check
         image='system-images;android-35;google_apis;x86_64'
-        sdkmanager --install "$image" < /dev/null
+        sdkmanager --install "emulator" "$image" < /dev/null
+        test -x "$ANDROID_HOME/emulator/emulator"
+        "$ANDROID_HOME/emulator/emulator" -accel-check
         printf 'no\n' | avdmanager create avd --name ffqa --package "$image" --force
         "$ANDROID_HOME/emulator/emulator" -avd ffqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
         epid=$!
