@@ -1,0 +1,363 @@
+name: Offline acceptance - exact integrity candidate APK
+'on':
+  push:
+    branches:
+    - checks/android-acceptance-a84d7cb
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser_offline_flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Download and verify exact unreleased APK
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51697999558")
+        jq -e '.head_sha=="a84d7cbc95351ad4a6892bd7cdc86f907f1313df" and .head_branch=="fix/main-integrity-20261225" and .event=="workflow_dispatch" and .status=="completed" and .conclusion=="success"' <<< "$meta" >/dev/null
+        gh run download 51697999558 --repo "$GITHUB_REPOSITORY" --name family-finance-apk --dir candidate
+        test "$(find candidate -type f -name '*.apk' | wc -l)" = 1
+        mv "$(find candidate -type f -name '*.apk')" "$RUNNER_TEMP/candidate.apk"
+        echo "353a80131cdadfa754c8fe0962fb6a5449c064ca37c9301dcbe218abeae0c431  $RUNNER_TEMP/candidate.apk" | sha256sum -c
+    - name: Extract exact offline renderer and install browser test runtime
+      run: |
+        set -euo pipefail
+        python3 - <<'PY2'
+        import os,pathlib,zipfile
+        root=pathlib.Path('candidate-public').resolve()
+        prefix='assets/public/'
+        with zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/candidate.apk') as z:
+            for name in z.namelist():
+                if not name.startswith(prefix+'offline/') or name.endswith('/'): continue
+                f=(root/name[len(prefix):]).resolve()
+                assert f.is_relative_to(root)
+                f.parent.mkdir(parents=True,exist_ok=True)
+                f.write_bytes(z.read(name))
+        assert (root/'offline/index.html').is_file()
+        print('Exact APK offline renderer extracted; no source rebuild')
+        PY2
+        python3 -m venv "$RUNNER_TEMP/qa-venv"
+        "$RUNNER_TEMP/qa-venv/bin/python" -m pip install --disable-pip-version-check playwright==1.56.0
+        "$RUNNER_TEMP/qa-venv/bin/python" -m playwright install --with-deps chromium
+    - name: Synthetic offline renderer expense import and recovery
+      run: |
+        cat > "$RUNNER_TEMP/browser.py" <<'PY2'
+        import datetime, json, mimetypes, pathlib, re, struct, sys, zlib
+        from urllib.parse import unquote, urlparse
+        from playwright.sync_api import sync_playwright, expect
+
+        root=pathlib.Path(sys.argv[1]).resolve()
+        origin='http://localhost'
+        entry=origin+'/offline/index.html'
+        pw='fixture-password-123'
+        recovery='fixture-backup-123'
+        merchant='FF QA Merchant'
+        date='2026-12-03'
+
+        def route(r):
+            u=urlparse(r.request.url)
+            if u.scheme!='http' or u.netloc!='localhost':
+                return r.abort()
+            path=(root / unquote(u.path).lstrip('/')).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                return r.fulfill(status=404,body='missing')
+            return r.fulfill(status=200,body=path.read_bytes(),content_type=mimetypes.guess_type(path)[0] or 'application/octet-stream')
+
+        def png():
+            def chunk(kind, data):
+                return struct.pack('!I',len(data))+kind+data+struct.pack('!I',zlib.crc32(kind+data)&0xffffffff)
+            raw=(b'\0'+bytes([22,90,140])*16)*16
+            return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',16,16,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+
+        def route_screen(p, path):
+            p.evaluate("path => location.hash = '#' + path",path)
+
+        def create(browser, label):
+            ctx=browser.new_context(viewport={'width':390,'height':844},locale='he-IL',accept_downloads=True,service_workers='block')
+            ctx.route('**/*', route)
+            p=ctx.new_page()
+            p.set_default_timeout(15000)
+            p.add_init_script("""(() => {
+              const originalSet=window.setInterval, originalClear=window.clearInterval, timers=new Map();
+              window.setInterval=function(fn,delay,...args){
+                const id=originalSet(fn,delay,...args);
+                if(delay===15*60*1000) timers.set(id,()=>fn(...args));
+                return id;
+              };
+              window.clearInterval=id=>{timers.delete(id);return originalClear(id)};
+              window.qaRetryBackup=()=>{
+                if(!timers.size) throw Error('No scheduled backup callback');
+                for(const run of timers.values()) run();
+              };
+            })()""")
+            p.goto(entry)
+            p.get_by_role('button',name='יצירת חשבון לא מקוון',exact=True).click()
+            p.get_by_label('שם פרטי',exact=True).fill('Fixture')
+            p.get_by_label('שם משפחה',exact=True).fill(label)
+            p.get_by_label('סיסמה',exact=True).fill(pw)
+            p.get_by_label('אימות סיסמה',exact=True).fill(pw)
+            p.get_by_role('button',name='המשך לשאלות שחזור').click()
+            for i in range(3): p.get_by_label('התשובה').nth(i).fill('fixture-answer-'+str(i))
+            p.get_by_role('button',name='יצירת החשבון').click()
+            dialog=p.locator('dialog.first-run')
+            try:
+                dialog.wait_for(state='visible',timeout=12000)
+                dialog.get_by_role('button',name='דילוג על הכול').click()
+                dialog.get_by_role('button',name='אישור',exact=True).click()
+                dialog.wait_for(state='hidden')
+            except Exception:
+                # Some phone builds omit the first-run step; require a real app screen.
+                if dialog.is_visible(): raise
+                p.locator('.app-shell').wait_for()
+            return ctx,p
+
+        def open_backup(p):
+            route_screen(p,'/settings')
+            p.get_by_role('button',name='ניהול האפליקציה',exact=True).click()
+            summary=p.get_by_text('גיבוי ושחזור',exact=True)
+            if not p.get_by_role('button',name='בחירת קובץ גיבוי (JSON)').is_visible(): summary.click()
+
+        def find(p):
+            route_screen(p,'/search')
+            p.locator('#search-text').fill(merchant)
+            results=p.locator('ul[aria-label="תוצאות חיפוש"] button')
+            expect(results).to_have_count(1,timeout=15000)
+            expect(results.first).to_contain_text(merchant)
+            expect(results.first).to_contain_text('42')
+            expect(results.first).to_contain_text('03/12')
+            return results
+
+        def check_receipt(p):
+            find(p).first.click()
+            p.get_by_role('button',name='עריכה: '+merchant,exact=False).click()
+            expect(p.locator('.att-thumb')).to_have_count(1,timeout=15000)
+            assert p.locator('.att-thumb img').get_attribute('src').startswith('data:image/')
+            print('PASS exactly one matching 42-unit entry and one receipt',flush=True)
+
+        def backup_bytes(p, button):
+            with p.expect_download(timeout=25000) as dl: p.get_by_role('button',name=button,exact=True).click()
+            data=pathlib.Path(dl.value.path()).read_bytes()
+            assert json.loads(data)['format']=='family-finance-encrypted-backup'
+            assert merchant.encode() not in data and recovery.encode() not in data
+            return data
+
+        with sync_playwright() as w:
+            browser=w.chromium.launch()
+            ctx,p=create(browser,'Original')
+            route_screen(p,'/household/add/expense')
+            p.get_by_label(re.compile('^סכום')).fill('42')
+            p.get_by_label('שם הספק / בית העסק').fill(merchant)
+            p.get_by_role('radiogroup',name='קטגוריה').get_by_role('radio',name='מזון',exact=True).click()
+            p.get_by_role('radiogroup',name='צורת תשלום').get_by_role('radio',name='מזומן',exact=True).click()
+            p.get_by_role('button',name='פרטים נוספים',exact=True).click()
+            p.locator('input[type=date]').fill(date)
+            p.locator('.attachments input[type=file]:not([capture])').set_input_files({'name':'fixture.png','mimeType':'image/png','buffer':png()})
+            expect(p.locator('.att-thumb')).to_have_count(1)
+            p.get_by_role('button',name='שמירה',exact=True).click()
+            expect(p.get_by_role('button',name='שמירה',exact=True)).not_to_be_visible()
+            find(p)
+            print('PASS manual expense with synthetic image',flush=True)
+
+            route_screen(p,'/household/import')
+            p.locator('input[type=file]').set_input_files({'name':'fixture.csv','mimeType':'text/csv','buffer':('תאריך,חובה,הערות\n17/12/2026,42,'+merchant).encode()})
+            row=p.locator('.imp-row').first
+            row.get_by_label('שם העסק').fill(merchant)
+            category=row.get_by_role('group',name='קטגוריה')
+            category.locator('button[aria-expanded]').click()
+            food=category.get_by_role('button',name='מזון',exact=True)
+            if food.get_attribute('aria-pressed')!='true': food.click()
+            else: category.locator('button[aria-expanded]').click()
+            row.locator('input[type=checkbox]').check()
+            p.get_by_role('tab',name='חדשות',exact=True).click()
+            expect(p.locator('.imp-row')).to_have_count(1)
+            row.locator('input[type=date]').fill(date)
+            p.get_by_text('יש לבדוק חשד לכפילות לאחר עריכה',exact=False).wait_for()
+            expect(p.locator('.imp-row')).to_have_count(0)
+            expect(p.get_by_role('button',name='ייבוא 0 פעולות')).to_be_disabled()
+            p.get_by_role('button',name='הוצאה מהייבוא').click()
+            find(p)
+            print('PASS date edit under new filter does not import duplicate',flush=True)
+
+            p.reload()
+            p.get_by_role('button',name='Fixture Original',exact=False).click()
+            p.locator('input[type=password]').fill(pw)
+            p.locator('button[type=submit]').click()
+            check_receipt(p)
+            print('PASS persisted after reload and unlock',flush=True)
+            open_backup(p)
+            p.get_by_text('הורדת קובץ גיבוי עם סיסמה',exact=True).click()
+            p.get_by_label('לכלול בגיבוי גם את תמונות הקבלות והתלושים (הקובץ יהיה גדול יותר)').check()
+            p.get_by_label('סיסמת שחזור לגיבוי',exact=True).fill(recovery)
+            p.get_by_label('אימות סיסמת שחזור',exact=True).fill(recovery)
+            encrypted=backup_bytes(p,'הורדת גיבוי מוצפן (JSON)')
+            print('PASS encrypted full backup downloaded',flush=True)
+
+            clean, q=create(browser,'Restore')
+            open_backup(q)
+            picker=q.locator('input[type=file][accept*="json"]')
+            for attempt in range(2):
+                picker.set_input_files({'name':'fixture-backup.json','mimeType':'application/json','buffer':encrypted})
+                password=q.get_by_label('סיסמת שחזור לפתיחת הגיבוי')
+                password.fill(recovery if attempt else 'fixture-wrong-password')
+                q.get_by_role('button',name='פתיחת גיבוי מוצפן').click()
+                if attempt==0:
+                    q.get_by_text('לא ניתן לפתוח את הגיבוי. סיסמת השחזור שגויה או שהקובץ פגום.').wait_for()
+                    password.fill(recovery)
+                    q.get_by_role('button',name='פתיחת גיבוי מוצפן').click()
+                q.get_by_text('נמצאו בקובץ',exact=False).wait_for()
+                button=q.get_by_role('button',name='שחזור',exact=True)
+                if attempt==0:
+                    q.get_by_text('1 פעולות משק בית',exact=True).wait_for()
+                    q.get_by_text('1 פעולות עם תמונות מצורפות',exact=True).wait_for()
+                    button.click()
+                    q.get_by_text('השחזור הושלם',exact=False).wait_for()
+                else: expect(button).to_be_disabled()
+            check_receipt(q)
+            print('PASS clean profile restore, wrong password, repeat without duplication',flush=True)
+            clean.close()
+
+            if p.get_by_label('סיסמת החשבון',exact=True).is_visible():
+                p.get_by_label('סיסמת החשבון',exact=True).fill(pw)
+                p.get_by_role('button',name='אימות סיסמת החשבון').click()
+            def activate(p, secret):
+                p.get_by_label('סיסמת שחזור לגיבוי אוטומטי').fill(secret)
+                p.get_by_label('אימות סיסמת הגיבוי השבועי').fill(secret)
+                p.get_by_role('button',name='שמירת הסיסמה והפעלת גיבוי שבועי').click()
+            activate(p,recovery)
+            latest=p.get_by_role('button',name='הורדת הגיבוי האחרון',exact=True)
+            latest.wait_for(timeout=25000)
+            previous=backup_bytes(p,'הורדת הגיבוי האחרון')
+            p.get_by_role('button',name='הפסקת גיבוי אוטומטי').click()
+            p.evaluate("""() => {
+              const add=IDBObjectStore.prototype.add;
+              IDBObjectStore.prototype.add=function(...args){
+                if(this.name!=='backups') return add.apply(this,args);
+                IDBObjectStore.prototype.add=add;
+                this.transaction.abort();
+              };
+            }""")
+            activate(p,'fixture-replacement-backup')
+            warning=p.get_by_text('הגיבוי האחרון נפתח בסיסמת השחזור הקודמת',exact=False)
+            warning.wait_for(timeout=25000)
+            p.get_by_text('לא הצלחנו להשלים את הגיבוי',exact=False).first.wait_for()
+            assert backup_bytes(p,'הורדת הגיבוי האחרון')==previous
+            print('PASS simulated failed first rotation preserved old encrypted bytes and warning',flush=True)
+            p.evaluate('window.qaRetryBackup()')
+            warning.wait_for(state='hidden',timeout=25000)
+            replacement=backup_bytes(p,'הורדת הגיבוי האחרון')
+            assert replacement!=previous
+            print('PASS scheduled retry replaces backup without waiting for old timestamp',flush=True)
+            ctx.close()
+            browser.close()
+        PY2
+        "$RUNNER_TEMP/qa-venv/bin/python" "$RUNNER_TEMP/browser.py" candidate-public
+  android_emulator_smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - name: Download and verify exact unreleased APK
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51697999558")
+        jq -e '.head_sha=="a84d7cbc95351ad4a6892bd7cdc86f907f1313df" and .head_branch=="fix/main-integrity-20261225" and .event=="workflow_dispatch" and .status=="completed" and .conclusion=="success"' <<< "$meta" >/dev/null
+        gh run download 51697999558 --repo "$GITHUB_REPOSITORY" --name family-finance-apk --dir candidate
+        test "$(find candidate -type f -name '*.apk' | wc -l)" = 1
+        mv "$(find candidate -type f -name '*.apk')" "$RUNNER_TEMP/candidate.apk"
+        echo "353a80131cdadfa754c8fe0962fb6a5449c064ca37c9301dcbe218abeae0c431  $RUNNER_TEMP/candidate.apk" | sha256sum -c
+    - name: Install exact APK in a disposable offline emulator
+      run: |
+        cat > "$RUNNER_TEMP/native.py" <<'PY2'
+        import re, subprocess, time, xml.etree.ElementTree as ET
+
+        pkg='com.familyfinance.app'
+        def adb(*args, timeout=30):
+            return subprocess.check_output(['adb',*args], text=True, timeout=timeout)
+
+        def dump():
+            adb('shell','uiautomator','dump','/sdcard/ff-qa-window.xml',timeout=25)
+            return ET.fromstring(adb('shell','cat','/sdcard/ff-qa-window.xml'))
+
+        def find(labels, timeout=90):
+            end=time.monotonic()+timeout
+            while time.monotonic()<end:
+                try:
+                    tree=dump()
+                    for node in tree.iter('node'):
+                        value=' '.join([node.get('text',''),node.get('content-desc','')])
+                        if any(label in value for label in labels):
+                            b=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
+                            if len(b)==4 and b[2]>b[0] and b[3]>b[1]:
+                                return b
+                except (subprocess.SubprocessError, ET.ParseError):
+                    pass
+                time.sleep(2)
+            raise RuntimeError('UI control not visible: '+repr(labels))
+
+        def tap(bounds):
+            x1,y1,x2,y2=bounds
+            adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+
+        def assert_offline():
+            assert adb('shell','settings','get','global','airplane_mode_on').strip()=='1'
+            net=adb('shell','dumpsys','connectivity')
+            assert re.search(r'Active default network:\s*(?:none|null)\b',net,re.I), 'No proof of absent default network; refusing to launch'
+
+        assert_offline()
+        # This is a disposable emulator only; no production login exists.
+        print(adb('shell','am','start','-W','-n',pkg+'/.MainActivity').strip())
+        assert adb('shell','pidof',pkg).strip()
+        tap(find(['חשבון לא מקוון (נשמר על הטלפון בלבד)','Offline account','כניסה לחשבון לא מקוון']))
+        find(['יצירת חשבון לא מקוון','Create offline account'])
+        assert_offline()
+        assert adb('shell','pidof',pkg).strip()
+        print('PASS signed candidate installed, fresh native launch, offline account entry visible with no default network',flush=True)
+        adb('shell','am','force-stop',pkg)
+        assert_offline()
+        print(adb('shell','am','start','-W','-n',pkg+'/.MainActivity').strip())
+        find(['חשבון לא מקוון','Offline account','יצירת חשבון לא מקוון','Create offline account'])
+        assert_offline()
+        print('PASS cold restart into available offline entry; no physical-device or Play Protect claim',flush=True)
+        PY2
+        set -euo pipefail
+        apt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+        "$apt/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/signer.txt"
+        grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/signer.txt"
+        grep -F 'dbbe2528639ca171ce407587391aae3b46b9d3ea150fcbfbf29570d37fafddc4' "$RUNNER_TEMP/signer.txt"
+        "$apt/aapt" dump badging "$RUNNER_TEMP/candidate.apk" | grep -E "^package:|^native-code:"
+        python3 - <<'PY'
+        import os,zipfile
+        with zipfile.ZipFile(os.environ['RUNNER_TEMP']+'/candidate.apk') as z:
+            abis={n.split('/')[1] for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
+            print('Embedded ABIs:',sorted(abis) or 'none (Java/web only)')
+            assert not abis or 'x86_64' in abis, 'No emulator-compatible native ABI'
+        PY
+        test -e /dev/kvm
+        sudo chmod 666 /dev/kvm
+        "$ANDROID_HOME/emulator/emulator" -accel-check
+        image='system-images;android-35;google_apis;x86_64'
+        sdkmanager --install "$image" < /dev/null
+        printf 'no\n' | avdmanager create avd --name ffqa --package "$image" --force
+        "$ANDROID_HOME/emulator/emulator" -avd ffqa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -wipe-data > "$RUNNER_TEMP/emulator.log" 2>&1 &
+        epid=$!
+        trap 'adb emu kill >/dev/null 2>&1 || true; kill "$epid" 2>/dev/null || true' EXIT
+        timeout 180 adb wait-for-device
+        for attempt in {1..90}; do
+          if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+          sleep 3
+        done
+        test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+        adb shell input keyevent 82
+        adb shell cmd connectivity airplane-mode enable
+        adb shell svc wifi disable
+        adb shell svc data disable
+        sleep 5
+        test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+        adb shell dumpsys connectivity | grep -Ei 'Active default network: *(none|null)' || { echo 'Cannot verify isolated offline network state'; exit 1; }
+        adb install "$RUNNER_TEMP/candidate.apk"
+        adb shell dumpsys package com.familyfinance.app | grep 'versionCode=123 '
+        python3 "$RUNNER_TEMP/native.py"
