@@ -38,8 +38,7 @@ test('session-only guided pairing, repeat caller, revocation and account gates',
   assert.match(await call(),/^read=/);
   for(const [key,value] of [
     ['approvals/sample',{status:'blocked'}],
-    ['approvals/sample',{status:'approved',payment:{dueAt:1}}],
-    ['phoneConfig/paired',{...config,guided:false}]
+    ['approvals/sample',{status:'approved',payment:{dueAt:1}}]
   ]){
     const old=data.get(key);data.set(key,value);
     await assert.rejects(ticket({status:true}));

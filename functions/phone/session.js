@@ -11,7 +11,6 @@ const vaultEnabled = require('../ai/vault-mode');
 // Household access is the default; access to businesses requires per-line approval.
 const allowsBusinesses = (line) => line.businessAccess === true;
 const digits = (x) => typeof x === 'string' && /^0[2-9]\d{7,8}$/.test(x);
-const catOK = (c) => c?.scope === 'household' && c.active === true && ['income', 'expense'].includes(c.type);
 const random = () => randomBytes(16).toString('hex');
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem' }).format(new Date());
 async function config() {
@@ -40,11 +39,7 @@ async function access(t, db, uid, ai = true) {
   if (grant?.actionsEnabled === true) {
     if (grant.personal === true) {
       if (grant.providers?.includes('groq')) return grant.actionsAt || 0;
-    } else if (
-      !vaultEnabled &&
-      (await get('phoneConfig/paired'))?.guided !== false &&
-      (await get('aiConfig/main'))?.actionsEnabled === true
-    )
+    } else if (!vaultEnabled && (await get('aiConfig/main'))?.actionsEnabled === true)
       return grant.actionsAt || 0;
   }
   if (ai === 'optional') return null;
@@ -57,9 +52,9 @@ const independent = (owner) =>
   (typeof owner?.epoch === 'string' && owner.epoch.startsWith('phone:')) ||
   linesOf(owner).some((line) => line.independent === true);
 const speechEpoch = (link) => (Object.hasOwn(link, 'speechEpoch') ? link.speechEpoch : link.epoch);
-async function validatePair(t, db, uid, owner, epoch, guidedMode) {
+async function validatePair(t, db, uid, owner, epoch) {
   if (!owner || owner.epoch !== epoch) return false;
-  if (guidedMode && independent(owner)) {
+  if (independent(owner)) {
     await access(t, db, uid, false);
     return true;
   }
@@ -83,6 +78,5 @@ module.exports = {
   digits,
   random,
   today,
-  catOK,
   allowsBusinesses,
 };
