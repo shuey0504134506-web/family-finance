@@ -26,7 +26,7 @@ module.exports = function installTicket(opts) {
       )
         fail();
       const file = await db.runTransaction(async (t) => {
-        await access(t, db, uid, c.guided === false);
+        await access(t, db, uid, false);
         const draft = (await t.get(db.doc('users/' + uid + '/notificationEvents/' + id))).data()?.phoneDraft;
         const name = draft?.recordings?.[field];
         if (typeof name !== 'string' || !/^[a-f0-9]{32}$/.test(name)) fail();
@@ -79,7 +79,7 @@ module.exports = function installTicket(opts) {
         return { cancelled: true };
       }
       if (b.resolve) {
-        await access(t, db, uid, c.guided === false);
+        await access(t, db, uid, false);
         if (!/^tel_[a-f0-9]{32}$/.test(b.resolve) || c.live !== true) fail();
         const base = 'users/' + uid + '/',
           ref = db.doc(base + 'notificationEvents/' + b.resolve);
@@ -98,13 +98,12 @@ module.exports = function installTicket(opts) {
         } else t.delete(ref);
         return { resolved: true };
       }
-      const guidedMode = c.guided !== false;
-      const speech = await access(t, db, uid, guidedMode ? 'optional' : true);
-      const valid = old && ((guidedMode && independent(old)) || (speech !== null && old.epoch === speech));
-      const epoch = valid ? old.epoch : guidedMode ? 'phone:' + random() : speech;
+      const speech = await access(t, db, uid, 'optional');
+      const valid = old && (independent(old) || (speech !== null && old.epoch === speech));
+      const epoch = valid ? old.epoch : 'phone:' + random();
       const transcription = vaultEnabled && speech !== null;
       if (b.businessAccess !== undefined) {
-        if (typeof b.businessAccess !== 'boolean' || old?.epoch !== epoch || c.guided === false) fail();
+        if (typeof b.businessAccess !== 'boolean' || old?.epoch !== epoch) fail();
         const line = stored.find((item) => display(item, uid, hash).id === b.lineId);
         if (!line) fail();
         const ref = db.doc('phoneLinks/' + line.number);
@@ -166,7 +165,7 @@ module.exports = function installTicket(opts) {
         last: lines[0]?.last || '',
         did: c.did,
         lines: lines.map((line) => ({ ...display(line, uid, hash), businessAccess: allowsBusinesses(line) })),
-        guided: c.guided !== false,
+        guided: true,
         transcription,
         dry: c.live !== true,
         pending: waiting,

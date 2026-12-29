@@ -10,6 +10,10 @@ on:
         description: Use in-memory keys only while Secret Manager is unavailable (no telephone transcription)
         type: boolean
         default: false
+      phone_only:
+        description: Deploy only the telephone functions (phoneExpense, phoneTicket)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,7 +69,8 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
           PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-        run: npx --yes firebase-tools@14 deploy --only functions --project "$PROJECT_ID" --non-interactive --force
+          TARGETS: ${{ inputs.phone_only && 'functions:phoneExpense,functions:phoneTicket' || 'functions' }}
+        run: npx --yes firebase-tools@14 deploy --only "$TARGETS" --project "$PROJECT_ID" --non-interactive --force
 
       - name: מחיקת המפתח הזמני
         if: always()
